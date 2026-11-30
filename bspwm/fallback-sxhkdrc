@@ -1,0 +1,15 @@
+# Atalhos mínimos de emergência (usados só se o rice falhar)
+super + Return
+	{ghostty,kitty,alacritty,xterm}
+super + t
+	ghostty || kitty || alacritty || xterm
+super + q
+	bspc node -c
+super + {h,j,k,l}
+	bspc node -f {west,south,north,east}
+super + {1-9,0}
+	bspc desktop -f ^{1-9,10}
+super + shift + r
+	bspc wm -r
+super + shift + e
+	bspc quit

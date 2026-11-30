@@ -1,0 +1,31 @@
+# Minimalista: sem blur/sombras/animações, barra fina no topo, tema Gruvbox.
+[appearance]
+gap = 4
+border_width = 1
+corner_radius = 6
+blur = false
+shadows = false
+animations = false
+
+[bar]
+position = "top"
+width = 30
+margin = 0
+length = 100
+opacity = 100
+radius = 0
+workspace_style = "numbers"
+show_seconds = false
+
+[launcher]
+width = 520
+radius = 6
+
+[theme]
+matugen = false
+static_theme = "gruvbox-dark"
+
+[terminal]
+opacity = 100
+blur = false
+padding = 8

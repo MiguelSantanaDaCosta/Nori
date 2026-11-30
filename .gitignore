@@ -1,0 +1,21 @@
+# compilação
+serp/target/
+bin/serp
+# configuração pessoal e estado local
+settings.toml
+settings.quebrado-*.toml
+backups/
+hooks/
+# gerado pelo `serp apply` (é recriado)
+generated/
+picom/picom.conf
+sxhkd/sxhkdrc
+dunst/dunstrc
+rofi/*.rasi
+eww/eww.yuck
+eww/vars.scss
+# lixo
+cv1.png
+__pycache__/
+*.serp-bak
+*.png.tmp

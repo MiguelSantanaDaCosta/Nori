@@ -1,0 +1,30 @@
+# Retrô: Gruvbox, quadradão, bordas grossas, barra embaixo, sem efeitos.
+[appearance]
+gap = 3
+border_width = 3
+corner_radius = 0
+blur = false
+shadows = false
+animations = false
+
+[bar]
+position = "bottom"
+width = 30
+margin = 0
+length = 100
+opacity = 100
+radius = 0
+workspace_style = "numbers"
+
+[launcher]
+radius = 0
+width = 520
+
+[theme]
+matugen = false
+static_theme = "gruvbox-dark"
+
+[terminal]
+opacity = 100
+blur = false
+padding = 6

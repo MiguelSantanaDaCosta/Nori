@@ -1,0 +1,25 @@
+# Cyber: Tokyo Night, barra no topo com números, cantos retos e bordas finas.
+[appearance]
+gap = 8
+border_width = 2
+corner_radius = 4
+
+[bar]
+position = "top"
+width = 32
+margin = 0
+length = 100
+opacity = 90
+radius = 0
+workspace_style = "numbers"
+show_seconds = false
+
+[launcher]
+radius = 4
+
+[theme]
+matugen = false
+static_theme = "tokyo-night"
+
+[terminal]
+opacity = 88

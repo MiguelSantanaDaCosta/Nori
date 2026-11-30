@@ -1,0 +1,18 @@
+# Vidro: muito blur, tudo translúcido e arredondado, cores do wallpaper.
+[appearance]
+gap = 14
+corner_radius = 22
+blur_strength = 10
+shadow_radius = 36
+
+[bar]
+margin = 12
+opacity = 55
+radius = 26
+
+[launcher]
+radius = 26
+opacity = 70
+
+[terminal]
+opacity = 65

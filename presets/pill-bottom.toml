@@ -1,0 +1,15 @@
+# Pílula: barra curta e flutuante embaixo, cantos bem redondos.
+[appearance]
+gap = 12
+corner_radius = 20
+
+[bar]
+position = "bottom"
+width = 40
+margin = 12
+length = 40
+opacity = 85
+radius = 22
+
+[launcher]
+radius = 24

@@ -1,0 +1,14 @@
+# Neon: bordas grossas, barra à direita, tema Dracula.
+[appearance]
+gap = 12
+border_width = 3
+corner_radius = 14
+
+[bar]
+position = "right"
+width = 40
+opacity = 80
+
+[theme]
+matugen = false
+static_theme = "dracula"

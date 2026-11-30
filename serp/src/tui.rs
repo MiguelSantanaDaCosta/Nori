@@ -1,0 +1,1409 @@
+use crate::{
+    apply, clip,
+    config::{AutoEntry, MonitorCfg, Settings},
+    display, motion, night,
+    fonts,
+    keybinds::{self, BINDS},
+    mock::{self, Focus, Mock},
+    palette::{self, Palette},
+    lists, paths, presets,
+    preview::{Previews, Slot},
+    schema::{self, Field, Kind, SECTIONS},
+};
+use anyhow::Result;
+use crate::icons;
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+use ratatui::{
+    DefaultTerminal, Frame,
+    crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind},
+    layout::{Constraint, Layout, Rect},
+    style::{Color, Modifier, Style},
+    text::{Line, Span},
+    widgets::{Block, Borders, Clear, List, ListItem, ListState, Paragraph, Wrap},
+};
+
+const MODS: [&str; 4] = ["super", "ctrl", "alt", "shift"];
+
+enum Target {
+    Path(String),
+    Wallpaper,
+    Tab,
+    MonAction(String),
+    MonField(String, &'static str),
+}
+
+#[derive(PartialEq)]
+enum Step {
+    Mods,
+    Key,
+}
+
+struct Capture {
+    id: &'static str,
+    step: Step,
+    mods: [bool; 4],
+    cur: usize,
+    pattern: bool,
+    suffix: String,
+}
+
+enum Mode {
+    Browse,
+    Text { path: String, title: String, buf: String },
+    Pick { target: Target, title: String, items: Vec<String>, filter: String, idx: usize, current: String },
+    Capture(Capture),
+    ConfirmQuit,
+    ConfirmClip,
+    /// tela alterada: confirmar em N segundos ou reverte sozinho
+    DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg> },
+}
+
+struct App {
+    s: Settings,
+    saved: Settings,
+    tab: usize,
+    sel: Vec<usize>,
+    mode: Mode,
+    status: Option<(String, bool)>,
+    accent: Color,
+    swatches: Vec<(String, Color)>,
+    /// paleta cacheada do último apply (matugen) — usada pela prévia
+    pal: Palette,
+    prev: Previews,
+    show_prev: bool,
+    side_rect: Rect,
+    presets: Vec<presets::Info>,
+    preset_cache: HashMap<String, Settings>,
+    /// wallpaper de um perfil completo carregado: aplicado ao salvar
+    pending_wall: Option<String>,
+    /// marco zero da demonstração animada de Movimento
+    t0: Instant,
+    /// saídas do xrandr (vazio se não houver servidor X)
+    outputs: Vec<display::Output>,
+    quit: bool,
+}
+
+fn hex(c: &str) -> Option<Color> {
+    let c = c.trim_start_matches('#');
+    if c.len() != 6 {
+        return None;
+    }
+    let n = u32::from_str_radix(c, 16).ok()?;
+    Some(Color::Rgb((n >> 16) as u8, (n >> 8) as u8, n as u8))
+}
+
+fn load_palette() -> (Color, Vec<(String, Color)>, Palette) {
+    let mut accent = Color::Magenta;
+    let mut sw = vec![];
+    let mut full = Palette::new();
+    if let Ok(t) = std::fs::read_to_string(paths::root().join("generated/palette.json")) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&t) {
+            if let Some(c) = v["colors"]["primary"].as_str().and_then(hex) {
+                accent = c;
+            }
+            if let Some(o) = v["colors"].as_object() {
+                for (k, val) in o {
+                    if let Some(h) = val.as_str() {
+                        full.insert(k.clone(), h.to_string());
+                    }
+                }
+            }
+            for role in ["bg", "surface", "surface_hi", "outline", "text", "primary", "secondary", "tertiary", "error"] {
+                if let Some(c) = v["colors"][role].as_str().and_then(hex) {
+                    sw.push((role.to_string(), c));
+                }
+            }
+        }
+    }
+    (accent, sw, full)
+}
+
+/// KeyCode -> nome do keysym no formato do sxhkd.
+fn keysym(code: KeyCode) -> Option<String> {
+    use ratatui::crossterm::event::{MediaKeyCode as M};
+    Some(match code {
+        KeyCode::Char(' ') => "space".into(),
+        KeyCode::Char(c) => match c {
+            ',' => "comma".into(),
+            '.' => "period".into(),
+            '/' => "slash".into(),
+            '\\' => "backslash".into(),
+            ';' => "semicolon".into(),
+            '\'' => "apostrophe".into(),
+            '-' => "minus".into(),
+            '=' => "equal".into(),
+            '[' => "bracketleft".into(),
+            ']' => "bracketright".into(),
+            '`' => "grave".into(),
+            c => c.to_lowercase().to_string(),
+        },
+        KeyCode::Enter => "Return".into(),
+        KeyCode::Tab | KeyCode::BackTab => "Tab".into(),
+        KeyCode::Backspace => "BackSpace".into(),
+        KeyCode::Delete => "Delete".into(),
+        KeyCode::Insert => "Insert".into(),
+        KeyCode::Home => "Home".into(),
+        KeyCode::End => "End".into(),
+        KeyCode::PageUp => "Prior".into(),
+        KeyCode::PageDown => "Next".into(),
+        KeyCode::Left => "Left".into(),
+        KeyCode::Right => "Right".into(),
+        KeyCode::Up => "Up".into(),
+        KeyCode::Down => "Down".into(),
+        KeyCode::PrintScreen => "Print".into(),
+        KeyCode::F(n) => format!("F{n}"),
+        KeyCode::Media(m) => match m {
+            M::PlayPause | M::Play | M::Pause => "XF86AudioPlay".into(),
+            M::TrackNext => "XF86AudioNext".into(),
+            M::TrackPrevious => "XF86AudioPrev".into(),
+            M::RaiseVolume => "XF86AudioRaiseVolume".into(),
+            M::LowerVolume => "XF86AudioLowerVolume".into(),
+            M::MuteVolume => "XF86AudioMute".into(),
+            _ => return None,
+        },
+        _ => return None,
+    })
+}
+
+fn centered(area: Rect, w: u16, h: u16) -> Rect {
+    let w = w.min(area.width);
+    let h = h.min(area.height);
+    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
+}
+
+fn pad(s: &str, n: usize) -> String {
+    let len = s.chars().count();
+    if len >= n { s.chars().take(n.saturating_sub(1)).collect::<String>() + " " } else { format!("{s}{}", " ".repeat(n - len)) }
+}
+
+impl App {
+    fn new(prev: Previews) -> Result<Self> {
+        let s = Settings::load()?;
+        let (accent, swatches, pal) = load_palette();
+        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
+        a.reload_presets();
+        a.refresh_accent();
+        Ok(a)
+    }
+
+    fn reload_presets(&mut self) {
+        self.presets = presets::list();
+        self.preset_cache = self.presets.iter().filter_map(|i| presets::read(i).ok().map(|p| (i.label(), p))).collect();
+    }
+
+    /// Configurações como ficariam com o preset sob o cursor (para a prévia).
+    fn preset_preview(&self) -> Option<Settings> {
+        let info = self.presets.get(self.sel[self.tab])?;
+        let raw = self.preset_cache.get(&info.label())?;
+        if info.full {
+            return Some(raw.clone());
+        }
+        let mut s = self.s.clone();
+        presets::merge(&mut s, raw);
+        Some(s)
+    }
+
+    /// Paleta da prévia: tema fixo atualiza na hora; com matugen usa a do último apply.
+    fn live_pal(&self) -> Palette {
+        if !self.s.theme.matugen {
+            if let Ok(p) = palette::builtin(&self.s.theme.static_theme) {
+                return p;
+            }
+        }
+        if self.pal.is_empty() {
+            return palette::builtin(&self.s.theme.static_theme).unwrap_or_default();
+        }
+        self.pal.clone()
+    }
+
+    fn refresh_accent(&mut self) {
+        if let Some(c) = self.live_pal().get("primary").and_then(|h| mock::hex(h)) {
+            self.accent = Color::Rgb(c.0, c.1, c.2);
+        }
+    }
+
+    fn dirty(&self) -> bool {
+        self.s != self.saved
+    }
+    fn is_keys(&self) -> bool {
+        self.tab == SECTIONS.len()
+    }
+    fn is_presets(&self) -> bool {
+        self.tab == SECTIONS.len() + 1
+    }
+    fn is_autostart(&self) -> bool {
+        self.tab == SECTIONS.len() + 2
+    }
+    fn is_rules(&self) -> bool {
+        self.tab == SECTIONS.len() + 3
+    }
+    fn is_monitors(&self) -> bool {
+        self.tab == SECTIONS.len() + 4
+    }
+    /// abas de lista editável (sem campos do esquema)
+    fn is_list(&self) -> bool {
+        self.is_keys() || self.is_presets() || self.is_autostart() || self.is_rules() || self.is_monitors()
+    }
+
+    /// nomes das linhas da aba Monitores: conectados primeiro, depois os só configurados
+    fn mon_rows(&self) -> Vec<String> {
+        let mut v: Vec<String> = display::connected(&self.outputs).iter().map(|o| o.name.clone()).collect();
+        for m in &self.s.monitors {
+            if !v.contains(&m.name) {
+                v.push(m.name.clone());
+            }
+        }
+        v
+    }
+
+    /// Garante config explícita (monta a partir dos monitores conectados) e altera um monitor.
+    fn set_mon(&mut self, name: &str, f: impl FnOnce(&mut MonitorCfg)) {
+        if self.s.monitors.is_empty() {
+            self.s.monitors = display::preset_extend(&self.outputs);
+        }
+        if !self.s.monitors.iter().any(|m| m.name == name) {
+            self.s.monitors.push(MonitorCfg { name: name.to_string(), ..Default::default() });
+        }
+        if let Some(m) = self.s.monitors.iter_mut().find(|m| m.name == name) {
+            f(m);
+        }
+    }
+
+    fn redetect(&mut self) {
+        self.outputs = display::query().unwrap_or_default();
+        let n = self.mon_rows().len();
+        self.say(if self.outputs.is_empty() { "Sem servidor X: abra o serp dentro da sessão gráfica".to_string() } else { format!("{n} saída(s) detectada(s)") }, !self.outputs.is_empty());
+    }
+
+    /// Aplica a configuração de tela e pede confirmação (reverte em 15 s se ninguém confirmar).
+    fn apply_display(&mut self, prev: Vec<MonitorCfg>) {
+        let before = display::query().unwrap_or_default();
+        let revert = if prev.is_empty() { display::snapshot(&before) } else { prev };
+        match display::apply(&self.s, false) {
+            Ok(Some(_)) => {
+                std::thread::sleep(Duration::from_millis(800));
+                display::refresh_session(&self.s);
+                self.outputs = display::query().unwrap_or_default();
+                self.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert };
+            }
+            Ok(None) => self.say("Nada a aplicar: configure um monitor primeiro", false),
+            Err(e) => self.say(format!("{e:#}"), false),
+        }
+    }
+
+    fn revert_display(&mut self, revert: Vec<MonitorCfg>) {
+        let mut tmp = self.s.clone();
+        tmp.monitors = revert;
+        let _ = display::apply(&tmp, false);
+        std::thread::sleep(Duration::from_millis(800));
+        display::refresh_session(&self.s);
+        self.s.monitors = self.saved.monitors.clone();
+        let _ = self.s.save();
+        self.outputs = display::query().unwrap_or_default();
+        self.say("Configuração de tela revertida", false);
+    }
+
+    /// Chamado a cada ciclo do laço: expira a confirmação de tela. Devolve true se mudou algo.
+    fn tick(&mut self) -> bool {
+        if let Mode::DisplayConfirm { deadline, .. } = &self.mode {
+            if Instant::now() >= *deadline {
+                if let Mode::DisplayConfirm { revert, .. } = std::mem::replace(&mut self.mode, Mode::Browse) {
+                    self.revert_display(revert);
+                }
+                return true;
+            }
+        }
+        false
+    }
+    fn tab_len(&self) -> usize {
+        if self.is_keys() {
+            BINDS.len()
+        } else if self.is_presets() {
+            self.presets.len().max(1)
+        } else if self.is_autostart() {
+            self.s.autostart.len().max(1)
+        } else if self.is_rules() {
+            self.s.rules.len().max(1)
+        } else if self.is_monitors() {
+            self.mon_rows().len().max(1)
+        } else {
+            SECTIONS[self.tab].fields.len()
+        }
+    }
+    fn field(&self) -> Option<&'static Field> {
+        if self.is_list() { None } else { SECTIONS[self.tab].fields.get(self.sel[self.tab]) }
+    }
+    fn say(&mut self, msg: impl Into<String>, ok: bool) {
+        self.status = Some((msg.into(), ok));
+    }
+
+    // ── salvar / aplicar ────────────────────────────────────────────────────
+    fn save_apply(&mut self) {
+        if let Some(w) = self.pending_wall.take() {
+            if let Err(e) = apply::set_wallpaper(&w) {
+                self.say(format!("wallpaper do perfil: {e:#}"), false);
+            }
+        }
+        let prev_mon = self.saved.monitors.clone();
+        let mon_changed = self.s.monitors != self.saved.monitors;
+        let r = self.s.save().and_then(|_| apply::run(&self.s, true));
+        match r {
+            Ok(rep) => {
+                self.saved = self.s.clone();
+                self.saved.monitors = prev_mon.clone();
+                if !mon_changed {
+                    self.saved.monitors = self.s.monitors.clone();
+                }
+                let (a, sw, pal) = load_palette();
+                self.accent = a;
+                self.swatches = sw;
+                self.pal = pal;
+                let extra = if rep.reloaded.is_empty() { "arquivos gerados (sem sessão bspwm ativa)".to_string() } else { format!("recarregado: {}", rep.reloaded.join(", ")) };
+                self.say(format!("Salvo e aplicado — paleta {} — {extra}", rep.palette_name), true);
+                if mon_changed {
+                    self.apply_display(prev_mon);
+                }
+            }
+            Err(e) => self.say(format!("Erro: {e:#}"), false),
+        }
+    }
+
+    // ── edição ──────────────────────────────────────────────────────────────
+    fn set(&mut self, path: &str, val: &str) {
+        if let Err(e) = self.s.set(path, val) {
+            self.say(format!("{e:#}"), false);
+        }
+    }
+
+    fn adjust(&mut self, dir: i32) {
+        let Some(f) = self.field() else { return };
+        let cur = self.s.get(f.path).unwrap_or_default();
+        match f.kind {
+            Kind::Bool => self.set(f.path, if cur == "true" { "false" } else { "true" }),
+            Kind::Int { min, max, step } => {
+                let v: i64 = cur.parse().unwrap_or(min as i64);
+                let n = (v + dir as i64 * step as i64).clamp(min as i64, max as i64);
+                self.set(f.path, &n.to_string());
+            }
+            Kind::Choice(list) => {
+                let i = list.iter().position(|x| *x == cur).unwrap_or(0) as i32;
+                let n = (i + dir).rem_euclid(list.len() as i32) as usize;
+                self.set(f.path, list[n]);
+            }
+            _ => {}
+        }
+    }
+
+    fn reset(&mut self) {
+        if self.is_presets() || self.is_autostart() || self.is_rules() || self.is_monitors() {
+            return;
+        }
+        if self.is_keys() {
+            let id = BINDS[self.sel[self.tab]].id;
+            self.s.keybinds.remove(id);
+            self.say("Atalho restaurado ao padrão", true);
+        } else if let Some(f) = self.field() {
+            if !f.path.is_empty() {
+                if let Some(d) = Settings::default().get(f.path) {
+                    self.set(f.path, &d);
+                }
+            }
+        }
+    }
+
+    fn activate(&mut self) {
+        if self.is_monitors() {
+            let rows = self.mon_rows();
+            if let Some(name) = rows.get(self.sel[self.tab]).cloned() {
+                let items = ["Resolução…", "Escala…", "Rotação…", "Posição…", "Definir como primário", "Ligar/Desligar", "Remover configuração"].iter().map(|x| x.to_string()).collect();
+                self.mode = Mode::Pick { target: Target::MonAction(name.clone()), title: format!("Monitor {name}"), items, filter: String::new(), idx: 0, current: String::new() };
+            } else {
+                self.redetect();
+            }
+            return;
+        }
+        if self.is_autostart() || self.is_rules() {
+            let i = self.sel[self.tab];
+            if self.is_autostart() {
+                match self.s.autostart.get(i) {
+                    Some(e) => self.mode = Mode::Text { path: format!("auto:edit:{i}"), title: "Comando".into(), buf: e.cmd.clone() },
+                    None => self.mode = Mode::Text { path: "auto:new".into(), title: "Novo comando de autostart".into(), buf: String::new() },
+                }
+            } else {
+                match self.s.rules.get(i) {
+                    Some(r) => self.mode = Mode::Text { path: format!("rule:edit:{i}"), title: "Regra: Classe | opacidade | estado | workspace".into(), buf: lists::fmt_rule(r) },
+                    None => self.mode = Mode::Text { path: "rule:new".into(), title: "Regra: Classe | opacidade | estado | workspace".into(), buf: String::new() },
+                }
+            }
+            return;
+        }
+        if self.is_presets() {
+            if let Some(info) = self.presets.get(self.sel[self.tab]).cloned() {
+                match presets::applied(&self.s, &info) {
+                    Ok(mut ns) => {
+                        if info.full && !ns.wallpaper.is_empty() {
+                            self.pending_wall = Some(std::mem::take(&mut ns.wallpaper));
+                        }
+                        self.s = ns;
+                        self.refresh_accent();
+                        let nota = if info.full { "perfil completo: TODAS as configurações foram substituídas" } else { "atalhos, apps, autostart e regras não mudam" };
+                        self.say(format!("'{}' carregado — revise e salve com 's' ({nota})", info.label()), true);
+                    }
+                    Err(e) => self.say(format!("{e:#}"), false),
+                }
+            }
+            return;
+        }
+        if self.is_keys() {
+            self.start_capture();
+            return;
+        }
+        let Some(f) = self.field() else { return };
+        let cur = self.s.get(f.path).unwrap_or_default();
+        match f.kind {
+            Kind::Bool => self.adjust(1),
+            Kind::Int { .. } | Kind::Text | Kind::Time | Kind::Bezier => {
+                self.mode = Mode::Text { path: f.path.into(), title: f.label.into(), buf: cur };
+            }
+            Kind::NightPreview => {
+                night::preview_detached(&self.s);
+                self.say("Mostrando o filtro por 6 segundos (com os valores atuais, mesmo sem salvar)…", true);
+            }
+            Kind::ClipStats => {}
+            Kind::ClipClear => self.mode = Mode::ConfirmClip,
+            Kind::InstallFonts => match fonts::install(None) {
+                Ok((c, k)) => self.say(format!("Fontes: {c} instalada(s), {k} já existiam — aparecem nos seletores"), true),
+                Err(e) => self.say(format!("{e:#}"), false),
+            },
+            Kind::Wallpaper => {
+                let dir = paths::expand(&self.s.theme.wallpaper_dir);
+                let items = list_images(&dir);
+                if items.is_empty() {
+                    self.say(format!("Nenhuma imagem em {}", dir.display()), false);
+                } else {
+                    self.mode = Mode::Pick { target: Target::Wallpaper, title: "Wallpaper".into(), items, filter: String::new(), idx: 0, current: String::new() };
+                }
+            }
+            kind => {
+                let items = schema::options(kind);
+                let idx = items.iter().position(|i| *i == cur).unwrap_or(0);
+                self.mode = Mode::Pick { target: Target::Path(f.path.into()), title: f.label.into(), items, filter: String::new(), idx, current: cur };
+            }
+        }
+    }
+
+    fn commit_list_edit(&mut self, path: &str, text: &str) {
+        let parts: Vec<&str> = path.split(':').collect();
+        let idx = parts.get(2).and_then(|x| x.parse::<usize>().ok());
+        if parts[0] == "auto" {
+            if text.is_empty() {
+                self.say("Comando vazio", false);
+                return;
+            }
+            match idx {
+                Some(i) if i < self.s.autostart.len() => self.s.autostart[i].cmd = text.to_string(),
+                _ => {
+                    self.s.autostart.push(AutoEntry { cmd: text.to_string(), enabled: true });
+                    self.sel[self.tab] = self.s.autostart.len() - 1;
+                }
+            }
+            self.say("Autostart atualizado (salve com 's')", true);
+        } else {
+            match lists::parse_rule(text) {
+                Ok(r) => {
+                    match idx {
+                        Some(i) if i < self.s.rules.len() => self.s.rules[i] = r,
+                        _ => {
+                            self.s.rules.push(r);
+                            self.sel[self.tab] = self.s.rules.len() - 1;
+                        }
+                    }
+                    self.say("Regra atualizada (salve com 's')", true);
+                }
+                Err(e) => self.say(format!("{e:#}"), false),
+            }
+        }
+    }
+
+    fn start_capture(&mut self) {
+        let b = &BINDS[self.sel[self.tab]];
+        let key = keybinds::key_of(&self.s, b).to_string();
+        let mut mods = [false; 4];
+        let parts: Vec<&str> = key.split('+').map(str::trim).collect();
+        for p in &parts {
+            if let Some(i) = MODS.iter().position(|m| m.eq_ignore_ascii_case(p)) {
+                mods[i] = true;
+            }
+        }
+        let pattern = keybinds::is_pattern(b);
+        let suffix = parts.last().map(|s| s.to_string()).unwrap_or_default();
+        self.mode = Mode::Capture(Capture { id: b.id, step: Step::Mods, mods, cur: 0, pattern, suffix });
+    }
+
+    fn set_keybind(&mut self, id: &'static str, combo: String) {
+        let default = BINDS.iter().find(|b| b.id == id).map(|b| b.key).unwrap_or("");
+        if keybinds::normalize(&combo) == keybinds::normalize(default) {
+            self.s.keybinds.remove(id);
+        } else {
+            self.s.keybinds.insert(id.to_string(), combo);
+        }
+        let c = keybinds::conflicts(&self.s, id);
+        if c.is_empty() {
+            self.say("Atalho alterado (salve com 's' para aplicar)", true);
+        } else {
+            self.say(format!("Atenção: mesma combinação de {} — um deles vai parar de funcionar", c.join(", ")), false);
+        }
+    }
+
+    // ── teclado ─────────────────────────────────────────────────────────────
+    fn on_key(&mut self, k: KeyEvent) {
+        if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
+            self.request_quit();
+            return;
+        }
+        let mode = std::mem::replace(&mut self.mode, Mode::Browse);
+        match mode {
+            Mode::Browse => self.key_browse(k),
+            Mode::Text { path, title, mut buf } => match k.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter => {
+                    if path.starts_with("auto:") || path.starts_with("rule:") {
+                        self.commit_list_edit(&path, buf.trim());
+                    } else if matches!(schema::find(&path).map(|f| f.kind), Some(Kind::Bezier)) {
+                        match motion::parse_bezier(buf.trim()) {
+                            Some(_) => self.set(&path, &buf.trim().to_string()),
+                            None => self.say("Curva inválida: use 4 números x1,y1,x2,y2 com x1 e x2 entre 0 e 1 (ex.: 0.34,1.56,0.64,1)", false),
+                        }
+                    } else if matches!(schema::find(&path).map(|f| f.kind), Some(Kind::Time)) {
+                        match night::validate_time(buf.trim()) {
+                            Ok(()) => self.set(&path, &buf.trim().to_string()),
+                            Err(e) => self.say(format!("{e:#}"), false),
+                        }
+                    } else if path == "preset:new" || path == "preset:new_full" {
+                        let name = buf.trim().to_string();
+                        let full = path == "preset:new_full";
+                        match presets::save(&self.s, &name, full) {
+                            Ok(()) => {
+                                self.reload_presets();
+                                let oque = if full { "Todas as configurações salvas como perfil" } else { "Visual atual salvo como preset" };
+                                self.say(format!("{oque} '{name}'"), true);
+                            }
+                            Err(e) => self.say(format!("{e:#}"), false),
+                        }
+                    } else if let Some(id) = path.strip_prefix("keybinds.") {
+                        if let Some(b) = BINDS.iter().find(|b| b.id == id) {
+                            self.set_keybind(b.id, buf.trim().to_string());
+                        }
+                    } else {
+                        self.set(&path, buf.trim());
+                    }
+                }
+                KeyCode::Backspace => {
+                    buf.pop();
+                    self.mode = Mode::Text { path, title, buf };
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::Text { path, title, buf };
+                }
+                _ => self.mode = Mode::Text { path, title, buf },
+            },
+            Mode::Pick { target, title, items, mut filter, mut idx, current } => {
+                let n = filtered(&items, &filter).len();
+                match k.code {
+                    KeyCode::Esc => return,
+                    KeyCode::Up => idx = idx.saturating_sub(1),
+                    KeyCode::Down => idx = (idx + 1).min(n.saturating_sub(1)),
+                    KeyCode::PageUp => idx = idx.saturating_sub(10),
+                    KeyCode::PageDown => idx = (idx + 10).min(n.saturating_sub(1)),
+                    KeyCode::Backspace => {
+                        filter.pop();
+                        idx = 0;
+                    }
+                    KeyCode::Char(c) => {
+                        filter.push(c);
+                        idx = 0;
+                    }
+                    KeyCode::Enter => {
+                        let f = filtered(&items, &filter);
+                        let chosen = f.get(idx).map(|s| s.to_string()).or_else(|| (!filter.is_empty()).then(|| filter.clone()));
+                        if let Some(c) = chosen {
+                            self.pick_done(&target, &c);
+                        }
+                        return;
+                    }
+                    _ => {}
+                }
+                self.mode = Mode::Pick { target, title, items, filter, idx, current };
+            }
+            Mode::Capture(c) => self.key_capture(c, k),
+            Mode::ConfirmClip => match k.code {
+                KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Enter => match clip::clear() {
+                    Ok(n) => self.say(format!("{n} item(ns) do histórico apagado(s)"), true),
+                    Err(e) => self.say(format!("{e:#}"), false),
+                },
+                _ => {}
+            },
+            Mode::DisplayConfirm { deadline, revert } => match k.code {
+                KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('y') | KeyCode::Enter => {
+                    self.saved.monitors = self.s.monitors.clone();
+                    self.say("Configuração de tela mantida", true);
+                }
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self.revert_display(revert),
+                _ => self.mode = Mode::DisplayConfirm { deadline, revert },
+            },
+            Mode::ConfirmQuit => match k.code {
+                KeyCode::Char('s') | KeyCode::Char('S') => {
+                    self.save_apply();
+                    self.quit = !self.dirty();
+                }
+                KeyCode::Char('d') | KeyCode::Char('D') => self.quit = true,
+                _ => {}
+            },
+        }
+    }
+
+    fn pick_done(&mut self, target: &Target, chosen: &str) {
+        match target {
+            Target::MonAction(name) => {
+                let name = name.clone();
+                let out = self.outputs.iter().find(|o| o.name == name).cloned();
+                let others: Vec<String> = display::connected(&self.outputs).iter().filter(|o| o.name != name).map(|o| o.name.clone()).collect();
+                let open = |this: &mut Self, field: &'static str, title: &str, items: Vec<String>| {
+                    this.mode = Mode::Pick { target: Target::MonField(name.clone(), field), title: title.to_string(), items, filter: String::new(), idx: 0, current: String::new() };
+                };
+                match chosen {
+                    "Resolução…" => {
+                        let mut items = vec!["auto (nativo)".to_string()];
+                        if let Some(o) = &out {
+                            for m in &o.modes {
+                                let rates: Vec<String> = m.rates.iter().take(3).map(|r| format!("{r:.0}")).collect();
+                                items.push(format!("{}x{}  ({} Hz){}", m.w, m.h, rates.join("/"), if m.preferred { "  ← nativo" } else { "" }));
+                            }
+                        }
+                        open(self, "mode", &format!("Resolução — {name}"), items);
+                    }
+                    "Escala…" => open(self, "scale", &format!("Escala (zoom da interface) — {name}"), ["100%  (normal)", "110%", "125%", "133%", "150%", "175%", "200%", "250%", "300%", "75%  (mais espaço)", "50%"].iter().map(|x| x.to_string()).collect()),
+                    "Rotação…" => open(self, "rotate", &format!("Rotação — {name}"), ["normal", "left", "right", "inverted"].iter().map(|x| x.to_string()).collect()),
+                    "Posição…" => {
+                        let mut items = vec!["automático (à direita do anterior)".to_string()];
+                        for o in &others {
+                            items.push(format!("à direita de {o}"));
+                            items.push(format!("à esquerda de {o}"));
+                            items.push(format!("acima de {o}"));
+                            items.push(format!("abaixo de {o}"));
+                            items.push(format!("espelhar {o}"));
+                        }
+                        open(self, "position", &format!("Posição — {name}"), items);
+                    }
+                    "Definir como primário" => {
+                        self.set_mon(&name, |c| c.primary = true);
+                        for m in self.s.monitors.iter_mut().filter(|m| m.name != name) {
+                            m.primary = false;
+                        }
+                        self.say(format!("{name} será o principal (salve com 's' para aplicar)"), true);
+                    }
+                    "Ligar/Desligar" => {
+                        self.set_mon(&name, |c| c.enabled = !c.enabled);
+                        self.say("Alterado (salve com 's' para aplicar)", true);
+                    }
+                    _ => {
+                        self.s.monitors.retain(|m| m.name != name);
+                        self.say("Configuração removida (a tela volta ao automático)", true);
+                    }
+                }
+            }
+            Target::MonField(name, field) => {
+                let name = name.clone();
+                let val = chosen.to_string();
+                match *field {
+                    "mode" => {
+                        let m = if val.starts_with("auto") { "auto".to_string() } else { val.split_whitespace().next().unwrap_or("auto").to_string() };
+                        self.set_mon(&name, |c| c.mode = m);
+                    }
+                    "scale" => {
+                        let n: u32 = val.chars().take_while(|c| c.is_ascii_digit()).collect::<String>().parse().unwrap_or(100);
+                        self.set_mon(&name, |c| c.scale = n);
+                    }
+                    "rotate" => self.set_mon(&name, |c| c.rotate = val),
+                    _ => {
+                        let pos = if val.starts_with("automático") {
+                            "auto".to_string()
+                        } else if let Some(o) = val.strip_prefix("à direita de ") {
+                            format!("right-of:{o}")
+                        } else if let Some(o) = val.strip_prefix("à esquerda de ") {
+                            format!("left-of:{o}")
+                        } else if let Some(o) = val.strip_prefix("acima de ") {
+                            format!("above:{o}")
+                        } else if let Some(o) = val.strip_prefix("abaixo de ") {
+                            format!("below:{o}")
+                        } else if let Some(o) = val.strip_prefix("espelhar ") {
+                            format!("same-as:{o}")
+                        } else {
+                            val
+                        };
+                        self.set_mon(&name, |c| c.position = pos);
+                    }
+                }
+                self.say("Alterado — veja o diagrama; salve com 's' para aplicar (pede confirmação)", true);
+            }
+            Target::Tab => {
+                if let Some(i) = (0..schema::tab_count()).find(|i| format!("{:>2}  {}", i + 1, schema::tab_name(*i)) == chosen) {
+                    self.goto_tab(i);
+                }
+            }
+            Target::Path(p) if matches!(schema::find(p).map(|f| f.kind), Some(Kind::Icon(_))) => {
+                // "(do pacote)" volta ao pacote; "<glifo>  nome" usa o glifo; texto digitado vale como está
+                let v = if chosen.starts_with("(do pacote)") { String::new() } else { chosen.split("  ").next().unwrap_or("").to_string() };
+                self.set(p, &v);
+            }
+            Target::Path(p) => self.set(p, chosen),
+            Target::Wallpaper => {
+                let dir = paths::expand(&self.s.theme.wallpaper_dir);
+                let file = dir.join(chosen);
+                let r = apply::set_wallpaper(&file.display().to_string()).and_then(|_| apply::run(&self.s, true));
+                match r {
+                    Ok(rep) => {
+                        let (a, sw, pal) = load_palette();
+                        self.accent = a;
+                        self.swatches = sw;
+                        self.pal = pal;
+                        self.say(format!("Wallpaper aplicado — paleta {}", rep.palette_name), true);
+                    }
+                    Err(e) => self.say(format!("Erro: {e:#}"), false),
+                }
+            }
+        }
+    }
+
+    fn key_capture(&mut self, mut c: Capture, k: KeyEvent) {
+        match c.step {
+            Step::Mods => match k.code {
+                KeyCode::Esc => return,
+                KeyCode::Left => c.cur = (c.cur + 3) % 4,
+                KeyCode::Right | KeyCode::Tab => c.cur = (c.cur + 1) % 4,
+                KeyCode::Char(' ') => c.mods[c.cur] = !c.mods[c.cur],
+                KeyCode::Char('e') => {
+                    let cur = BINDS.iter().find(|b| b.id == c.id).map(|b| keybinds::key_of(&self.s, b).to_string()).unwrap_or_default();
+                    self.mode = Mode::Text { path: format!("keybinds.{}", c.id), title: "Atalho (sintaxe sxhkd)".into(), buf: cur };
+                    return;
+                }
+                KeyCode::Enter => {
+                    if c.mods.iter().all(|m| !m) && c.pattern {
+                        self.say("Esse atalho precisa de pelo menos um modificador", false);
+                    } else if c.pattern {
+                        let combo = combine(&c.mods, &c.suffix);
+                        self.set_keybind(c.id, combo);
+                        return;
+                    } else {
+                        c.step = Step::Key;
+                    }
+                }
+                _ => {}
+            },
+            Step::Key => match k.code {
+                KeyCode::Esc => return,
+                code => {
+                    if let Some(sym) = keysym(code) {
+                        let mut mods = c.mods;
+                        if code == KeyCode::BackTab {
+                            mods[3] = true;
+                        }
+                        self.set_keybind(c.id, combine(&mods, &sym));
+                        return;
+                    }
+                    self.say("Tecla não reconhecida — use 'e' para digitar a combinação", false);
+                }
+            },
+        }
+        self.mode = Mode::Capture(c);
+    }
+
+    fn goto_tab(&mut self, i: usize) {
+        if i < schema::tab_count() {
+            self.tab = i;
+        }
+    }
+
+    /// Clique na lista de seções.
+    fn on_mouse(&mut self, m: MouseEvent) {
+        if !matches!(self.mode, Mode::Browse) {
+            return;
+        }
+        match m.kind {
+            MouseEventKind::Down(MouseButton::Left) => {
+                let r = self.side_rect;
+                if m.column > r.x && m.column < r.x + r.width.saturating_sub(1) && m.row > r.y {
+                    self.goto_tab((m.row - r.y - 1) as usize);
+                }
+            }
+            MouseEventKind::ScrollDown => self.tab = (self.tab + 1) % schema::tab_count(),
+            MouseEventKind::ScrollUp => self.tab = (self.tab + schema::tab_count() - 1) % schema::tab_count(),
+            _ => {}
+        }
+    }
+
+    fn request_quit(&mut self) {
+        if self.dirty() { self.mode = Mode::ConfirmQuit } else { self.quit = true }
+    }
+
+    fn key_browse(&mut self, k: KeyEvent) {
+        let n = self.tab_len();
+        match k.code {
+            KeyCode::Char('q') | KeyCode::Esc => self.request_quit(),
+            KeyCode::Tab | KeyCode::Char(']') => self.tab = (self.tab + 1) % schema::tab_count(),
+            KeyCode::BackTab | KeyCode::Char('[') => self.tab = (self.tab + schema::tab_count() - 1) % schema::tab_count(),
+            KeyCode::Char(c @ '1'..='9') => self.goto_tab(c as usize - '1' as usize),
+            KeyCode::Char('0') => self.goto_tab(9),
+            KeyCode::F(n @ 1..=12) => self.goto_tab(n as usize - 1),
+            KeyCode::PageDown => self.tab = (self.tab + 1) % schema::tab_count(),
+            KeyCode::PageUp => self.tab = (self.tab + schema::tab_count() - 1) % schema::tab_count(),
+            KeyCode::Up | KeyCode::Char('k') => self.sel[self.tab] = self.sel[self.tab].saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => self.sel[self.tab] = (self.sel[self.tab] + 1).min(n - 1),
+            KeyCode::Home => self.sel[self.tab] = 0,
+            KeyCode::End => self.sel[self.tab] = n - 1,
+            KeyCode::Left | KeyCode::Char('h') | KeyCode::Char('-') => self.adjust(-1),
+            KeyCode::Right | KeyCode::Char('l') | KeyCode::Char('+') => self.adjust(1),
+            KeyCode::Char(' ') if self.is_autostart() => {
+                let i = self.sel[self.tab];
+                if let Some(e) = self.s.autostart.get_mut(i) {
+                    e.enabled = !e.enabled;
+                }
+            }
+            KeyCode::Char(' ') => {
+                if matches!(self.field().map(|f| f.kind), Some(Kind::Bool)) { self.adjust(1) } else { self.activate() }
+            }
+            KeyCode::Enter => self.activate(),
+            KeyCode::Char('r') if self.is_monitors() => self.redetect(),
+            KeyCode::Char('m') | KeyCode::Char('e') | KeyCode::Char('x') | KeyCode::Char('i') if self.is_monitors() => {
+                if self.outputs.is_empty() {
+                    self.redetect();
+                    return;
+                }
+                let cfgs = match k.code {
+                    KeyCode::Char('m') => display::preset_mirror(&self.outputs),
+                    KeyCode::Char('e') => display::preset_extend(&self.outputs),
+                    KeyCode::Char('x') => display::preset_external(&self.outputs),
+                    _ => display::preset_internal(&self.outputs),
+                };
+                if cfgs.is_empty() {
+                    self.say("Nenhum monitor conectado", false);
+                } else {
+                    let prev = self.saved.monitors.clone();
+                    self.s.monitors = cfgs;
+                    if let Err(e) = self.s.save() {
+                        self.say(format!("{e:#}"), false);
+                    } else {
+                        self.apply_display(prev);
+                    }
+                }
+            }
+            KeyCode::Char('a') if self.is_monitors() => {
+                let prev = self.saved.monitors.clone();
+                match self.s.save() {
+                    Ok(()) => self.apply_display(prev),
+                    Err(e) => self.say(format!("{e:#}"), false),
+                }
+            }
+            KeyCode::Char('r') => self.reset(),
+            KeyCode::Char('s') => self.save_apply(),
+            KeyCode::Char('g') => {
+                let items: Vec<String> = (0..schema::tab_count()).map(|i| format!("{:>2}  {}", i + 1, schema::tab_name(i))).collect();
+                self.mode = Mode::Pick { target: Target::Tab, title: "Ir para a seção".into(), items, filter: String::new(), idx: self.tab, current: String::new() };
+            }
+            KeyCode::Char('p') => self.show_prev = !self.show_prev,
+            KeyCode::Char('n') | KeyCode::Char('a') if self.is_autostart() => self.mode = Mode::Text { path: "auto:new".into(), title: "Novo comando de autostart".into(), buf: String::new() },
+            KeyCode::Char('n') | KeyCode::Char('a') if self.is_rules() => self.mode = Mode::Text { path: "rule:new".into(), title: "Regra: Classe | opacidade | estado | workspace".into(), buf: String::new() },
+            KeyCode::Char('d') if self.is_autostart() || self.is_rules() => {
+                let i = self.sel[self.tab];
+                if self.is_autostart() && i < self.s.autostart.len() {
+                    self.s.autostart.remove(i);
+                } else if self.is_rules() && i < self.s.rules.len() {
+                    self.s.rules.remove(i);
+                }
+                self.sel[self.tab] = i.min(self.tab_len().saturating_sub(1)).min(i);
+                if self.sel[self.tab] >= self.tab_len() {
+                    self.sel[self.tab] = 0;
+                }
+            }
+            KeyCode::Char('n') if self.is_presets() => self.mode = Mode::Text { path: "preset:new".into(), title: "Nome do novo preset (só o visual)".into(), buf: String::new() },
+            KeyCode::Char('N') if self.is_presets() => self.mode = Mode::Text { path: "preset:new_full".into(), title: "Nome do perfil completo (TODAS as configurações)".into(), buf: String::new() },
+            KeyCode::Char('d') if self.is_presets() => {
+                if let Some(info) = self.presets.get(self.sel[self.tab]).cloned() {
+                    match presets::delete(&info) {
+                        Ok(()) => {
+                            self.reload_presets();
+                            self.sel[self.tab] = self.sel[self.tab].min(self.presets.len().saturating_sub(1));
+                            self.say(format!("'{}' apagado", info.label()), true);
+                        }
+                        Err(e) => self.say(format!("{e:#}"), false),
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // ── desenho ─────────────────────────────────────────────────────────────
+    fn draw(&mut self, f: &mut Frame) {
+        let area = f.area();
+        let [title, body, foot] = Layout::vertical([Constraint::Length(1), Constraint::Min(5), Constraint::Length(3)]).areas(area);
+        let acc = Style::new().fg(self.accent);
+
+        let dirty = if self.dirty() { Span::styled("  ● alterações não salvas", Style::new().fg(Color::Yellow)) } else { Span::raw("") };
+        f.render_widget(Paragraph::new(Line::from(vec![Span::styled(" serp ", acc.add_modifier(Modifier::BOLD | Modifier::REVERSED)), Span::raw(" configurador do bspwm-serp"), dirty])), title);
+
+        let [side, main] = Layout::horizontal([Constraint::Length(22), Constraint::Min(30)]).areas(body);
+        self.side_rect = side;
+        let tabs: Vec<ListItem> = (0..schema::tab_count()).map(|i| ListItem::new(format!(" {:>2} {}", if i == 9 { 0 } else { i + 1 }, schema::tab_name(i)))).collect();
+        f.render_stateful_widget(
+            List::new(tabs).block(Block::new().borders(Borders::ALL).title(" Seções ").border_style(acc)).highlight_style(Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD)),
+            side,
+            &mut ListState::default().with_selected(Some(self.tab)),
+        );
+
+        self.draw_main(f, main);
+        self.draw_footer(f, foot);
+
+        let mode = std::mem::replace(&mut self.mode, Mode::Browse);
+        match &mode {
+            Mode::Browse => {}
+            Mode::Text { title, buf, .. } => {
+                let r = centered(area, 64, 5);
+                f.render_widget(Clear, r);
+                f.render_widget(Paragraph::new(vec![Line::from(format!(" {buf}█")), Line::raw(""), Line::styled(" Enter confirma · Esc cancela", Style::new().add_modifier(Modifier::DIM))]).block(Block::bordered().title(format!(" {title} ")).border_style(acc)), r);
+            }
+            Mode::Pick { target, title, items, filter, idx, current } => self.draw_pick(f, area, target, title, items, filter, *idx, current),
+            Mode::Capture(c) => self.draw_capture(f, area, c),
+            Mode::ConfirmClip => {
+                let r = centered(area, 58, 6);
+                f.render_widget(Clear, r);
+                let (n, b, _) = clip::stats();
+                f.render_widget(Paragraph::new(vec![Line::raw(format!(" Apagar TODO o histórico do clipboard? ({n} itens, {} KB)", b / 1024)), Line::raw(""), Line::raw(" Isso não pode ser desfeito."), Line::raw(" [s] apagar   [outra tecla] cancelar")]).block(Block::bordered().title(" Limpar histórico ").border_style(Style::new().fg(Color::Red))), r);
+            }
+            Mode::DisplayConfirm { deadline, .. } => {
+                let left = deadline.saturating_duration_since(Instant::now()).as_secs() + 1;
+                let r = centered(area, 64, 7);
+                f.render_widget(Clear, r);
+                f.render_widget(Paragraph::new(vec![Line::raw(" A configuração de tela mudou."), Line::raw(" Se você não está enxergando isto, espere: ela volta sozinha."), Line::raw(""), Line::styled(format!(" Revertendo em {left} s se não confirmar"), Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)), Line::raw(" [s] manter   [n] reverter agora")]).block(Block::bordered().title(" Manter esta tela? ").border_style(Style::new().fg(Color::Yellow))), r);
+            }
+            Mode::ConfirmQuit => {
+                let r = centered(area, 56, 5);
+                f.render_widget(Clear, r);
+                f.render_widget(Paragraph::new(vec![Line::raw(" Há alterações não salvas."), Line::raw(""), Line::raw(" [s] salvar e sair   [d] descartar   [outra] voltar")]).block(Block::bordered().title(" Sair ").border_style(Style::new().fg(Color::Yellow))), r);
+            }
+        }
+        self.mode = mode;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn draw_pick(&mut self, f: &mut Frame, area: Rect, target: &Target, title: &str, items: &[String], filter: &str, idx: usize, current: &str) {
+        let acc = Style::new().fg(self.accent);
+        let list = filtered(items, filter);
+        let sel = (!list.is_empty()).then(|| idx.min(list.len() - 1));
+        let hovered = sel.map(|i| list[i].clone());
+        let kind = match target {
+            Target::Path(p) => schema::find(p).map(|x| x.kind),
+            Target::Wallpaper => Some(Kind::Wallpaper),
+            Target::Tab | Target::MonAction(_) | Target::MonField(..) => None,
+        };
+        let has_prev = matches!(kind, Some(Kind::Font | Kind::MonoFont | Kind::Theme | Kind::Wallpaper)) && area.width >= 100;
+        let (w, h) = if has_prev { (area.width.saturating_sub(6).min(132), area.height.saturating_sub(4).min(34)) } else { (56, (list.len() as u16 + 4).clamp(6, 22)) };
+        let r = centered(area, w, h);
+        f.render_widget(Clear, r);
+        let blk = Block::bordered().title(format!(" {title} ")).border_style(acc);
+        let inner = blk.inner(r);
+        f.render_widget(blk, r);
+        let (lpane, ppane) = if has_prev {
+            let [a, b] = Layout::horizontal([Constraint::Length(40), Constraint::Min(20)]).areas(inner);
+            (a, Some(b))
+        } else {
+            (inner, None)
+        };
+        let [fl, ll] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(lpane);
+        let hint = if list.is_empty() && !filter.is_empty() { "  Enter usa o texto" } else { "" };
+        f.render_widget(Paragraph::new(vec![Line::from(vec![Span::styled(" ❯ ", acc), Span::raw(format!("{filter}█")), Span::styled(hint, Style::new().add_modifier(Modifier::DIM))])]), fl);
+        let rows: Vec<ListItem> = list.iter().map(|i| ListItem::new(if i == current { format!(" ✓ {i}") } else { format!("   {i}") })).collect();
+        f.render_stateful_widget(List::new(rows).highlight_style(Style::new().fg(Color::Black).bg(self.accent)), ll, &mut ListState::default().with_selected(sel));
+
+        if let (Some(pp), Some(name)) = (ppane, hovered) {
+            let pp = Rect { x: pp.x + 1, width: pp.width.saturating_sub(1), ..pp };
+            self.draw_preview_pane(f, pp, kind, &name);
+        }
+    }
+
+    fn draw_preview_pane(&mut self, f: &mut Frame, area: Rect, kind: Option<Kind>, name: &str) {
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        let pal = self.live_pal();
+        let pc = |k: &str, d: &str| pal.get(k).cloned().unwrap_or_else(|| d.to_string());
+        let [img_area, info] = Layout::vertical([Constraint::Min(4), Constraint::Length(4)]).areas(area);
+        match kind {
+            Some(Kind::Theme) => {
+                if let Ok(tp) = palette::builtin(name) {
+                    f.render_widget(Mock { s: &self.s, pal: &tp, focus: Focus::None }, area);
+                }
+            }
+            Some(Kind::Font | Kind::MonoFont) if !self.prev.graphics() => {
+                let t = std::env::var("TERM_PROGRAM").or_else(|_| std::env::var("TERM")).unwrap_or_default();
+                let msg = format!(" A prévia de fonte precisa de um terminal com gráficos (ghostty, kitty).\n Este ({t}) só tem halfblocks, onde texto vira ruído.\n\n Você ainda pode escolher a fonte pelo nome.");
+                f.render_widget(Paragraph::new(msg).style(dim).wrap(Wrap { trim: false }), area);
+            }
+            Some(Kind::Font | Kind::MonoFont) => {
+                self.prev.request_font(name, &pc("bg", "#1e1e2e"), &pc("text", "#cdd6f4"), &pc("primary", "#cba6f7"));
+                let key = Previews::font_key(name);
+                if !self.prev.render(f, img_area, &key) {
+                    let msg = match self.prev.slot(&key) {
+                        Some(Slot::Failed(e)) => format!(" {e}"),
+                        _ => " renderizando prévia…".to_string(),
+                    };
+                    f.render_widget(Paragraph::new(Line::styled(msg, dim)).wrap(Wrap { trim: true }), img_area);
+                }
+                let icons = if self.prev.has_icons(name) {
+                    Span::styled(" ícones Nerd Font: sim ✓", Style::new().fg(Color::Green))
+                } else {
+                    Span::styled(" ícones Nerd Font: não — a barra usa a Symbols Nerd Font como fallback", Style::new().fg(Color::Yellow))
+                };
+                f.render_widget(Paragraph::new(vec![Line::styled(format!(" {name}"), Style::new().fg(self.accent).add_modifier(Modifier::BOLD)), Line::from(icons), Line::styled(format!(" ligaduras: {}  ·  imagem via {}", if crate::themes::has_ligatures(name) { "✔ provável" } else { "não" }, self.prev.protocol_name()), dim)]), info);
+            }
+            Some(Kind::Wallpaper) => {
+                let path = paths::expand(&self.s.theme.wallpaper_dir).join(name).display().to_string();
+                self.prev.request_wall(&path, &self.s);
+                let key = Previews::wall_key(&path);
+                if !self.prev.render(f, img_area, &key) {
+                    let msg = match self.prev.slot(&key) {
+                        Some(Slot::Failed(e)) => format!(" {e}"),
+                        _ => " carregando…".to_string(),
+                    };
+                    f.render_widget(Paragraph::new(Line::styled(msg, dim)), img_area);
+                }
+                let mut spans = vec![Span::raw(" ")];
+                match self.prev.slot(&key) {
+                    Some(Slot::Ready { palette: Some(p), .. }) => {
+                        for role in ["bg", "surface", "primary", "secondary", "tertiary", "text"] {
+                            if let Some(c) = p.get(role).and_then(|h| mock::hex(h)) {
+                                spans.push(Span::styled("      ", Style::new().bg(Color::Rgb(c.0, c.1, c.2))));
+                                spans.push(Span::raw(" "));
+                            }
+                        }
+                        spans.push(Span::styled(" paleta do matugen", dim));
+                    }
+                    _ if self.prev.is_pending(&key) => spans.push(Span::styled("calculando paleta…", dim)),
+                    _ => {}
+                }
+                f.render_widget(Paragraph::new(vec![Line::styled(format!(" {name}"), Style::new().fg(self.accent).add_modifier(Modifier::BOLD)), Line::from(spans)]), info);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw_capture(&self, f: &mut Frame, area: Rect, c: &Capture) {
+        let r = centered(area, 80, 11);
+        f.render_widget(Clear, r);
+        let desc = BINDS.iter().find(|b| b.id == c.id).map(|b| b.desc).unwrap_or("");
+        let acc = Style::new().fg(self.accent);
+        let mut mods = vec![Span::raw(" ")];
+        for (i, m) in MODS.iter().enumerate() {
+            let on = if c.mods[i] { "[x]" } else { "[ ]" };
+            let st = if c.step == Step::Mods && c.cur == i { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
+            mods.push(Span::styled(format!(" {on} {m} "), st));
+            mods.push(Span::raw(" "));
+        }
+        let hint: Vec<Line> = if c.step == Step::Mods {
+            vec![Line::styled(" ←/→ escolhe · Espaço liga/desliga · Enter segue", Style::new().add_modifier(Modifier::DIM)), Line::styled(" e = digitar a combinação à mão (teclas XF86, Esc…) · Esc cancela", Style::new().add_modifier(Modifier::DIM))]
+        } else {
+            vec![Line::styled(" Agora pressione a tecla principal…", acc.add_modifier(Modifier::BOLD)), Line::styled(" (Esc cancela)", Style::new().add_modifier(Modifier::DIM))]
+        };
+        let preview = if c.pattern { combine(&c.mods, &c.suffix) } else { combine(&c.mods, "…") };
+        let mut lines = vec![Line::raw(format!(" {desc}")), Line::raw(""), Line::from(mods), Line::raw(""), Line::from(vec![Span::raw(" Resultado: "), Span::styled(preview, acc.add_modifier(Modifier::BOLD))]), Line::raw("")];
+        lines.extend(hint);
+        f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Remapear atalho ").border_style(acc)), r);
+    }
+
+    fn draw_main(&self, f: &mut Frame, full: Rect) {
+        let acc = Style::new().fg(self.accent);
+        let want_prev = self.show_prev && !self.is_keys() && !self.is_autostart() && !self.is_rules();
+        let (area, pv) = if want_prev && full.width >= 112 {
+            let [a, b] = Layout::horizontal([Constraint::Length(68), Constraint::Min(30)]).areas(full);
+            (a, Some(b))
+        } else if want_prev && full.height >= 36 {
+            let [a, b] = Layout::vertical([Constraint::Min(14), Constraint::Length(16)]).areas(full);
+            (a, Some(b))
+        } else {
+            (full, None)
+        };
+        if let Some(pa) = pv {
+            let blk = Block::new().borders(Borders::ALL).title(" Prévia ao vivo ").border_style(acc);
+            let inner = blk.inner(pa);
+            f.render_widget(blk, pa);
+            let focus = match schema::tab_name(self.tab) {
+                "Barra" | "Ícones" => Focus::Bar,
+                "Launcher" => Focus::Launcher,
+                "Canvas" => Focus::Canvas,
+                _ => Focus::None,
+            };
+            if schema::tab_name(self.tab) == "Movimento" {
+                let pal = self.live_pal();
+                f.render_widget(mock::MotionDemo { m: &self.s.motion, on: self.s.appearance.animations, t: self.t0.elapsed().as_secs_f32(), pal: &pal }, inner);
+            } else if self.is_monitors() {
+                let pal = self.live_pal();
+                // layout planejado a partir das configurações; sem config, mostra o estado atual
+                let layout: Vec<display::Placed> = match display::plan(&self.s, &self.outputs) {
+                    Some(p) => p.layout,
+                    None => display::connected(&self.outputs)
+                        .iter()
+                        .filter_map(|o| o.geo.map(|(w, h, x, y)| display::Placed { name: o.name.clone(), x, y, w, h, primary: o.primary, zoom: 100, mirror_of: None }))
+                        .collect(),
+                };
+                if layout.is_empty() {
+                    f.render_widget(Paragraph::new(" Diagrama indisponível (sem servidor X).").style(Style::new().add_modifier(Modifier::DIM)), inner);
+                } else {
+                    f.render_widget(mock::MonitorsMock { layout: &layout, pal: &pal }, inner);
+                }
+            } else if let (true, Some(ps)) = (self.is_presets(), self.preset_preview()) {
+                // mostra o preset sob o cursor aplicado, com as cores dele
+                let pal = if ps.theme.matugen { self.live_pal() } else { palette::builtin(&ps.theme.static_theme).unwrap_or_else(|_| self.live_pal()) };
+                f.render_widget(Mock { s: &ps, pal: &pal, focus }, inner);
+            } else {
+                let pal = self.live_pal();
+                f.render_widget(Mock { s: &self.s, pal: &pal, focus }, inner);
+            }
+        }
+        let blk = Block::new().borders(Borders::ALL).title(format!(" {} ", schema::tab_name(self.tab))).border_style(acc);
+        let inner = blk.inner(area);
+        f.render_widget(blk, area);
+
+
+        let show_sw = self.tab < SECTIONS.len() && SECTIONS[self.tab].name == "Tema" && !self.swatches.is_empty();
+        let (list_area, sw_area) = if show_sw {
+            let [a, b] = Layout::vertical([Constraint::Min(3), Constraint::Length(3)]).areas(inner);
+            (a, Some(b))
+        } else {
+            (inner, None)
+        };
+
+        let mut rows: Vec<ListItem> = vec![];
+        let mut visual = 0usize;
+        if self.is_presets() {
+            for (i, info) in self.presets.iter().enumerate() {
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let name = &info.name;
+                let tag = if info.builtin { "embutido" } else if info.full { "perfil completo" } else { "visual" };
+                let sum = self.preset_cache.get(&info.label()).map(|p| format!("barra {} · gap {} · {}", p.bar.position, p.appearance.gap, if p.theme.matugen { "matugen".to_string() } else { p.theme.static_theme.clone() })).unwrap_or_default();
+                rows.push(ListItem::new(Line::from(vec![Span::raw(format!(" {}", pad(name, 16))), Span::styled(pad(tag, 17), Style::new().add_modifier(Modifier::DIM)), Span::styled(sum, Style::new().fg(self.accent))])));
+            }
+        } else if self.is_monitors() {
+            let names = self.mon_rows();
+            if names.is_empty() {
+                rows.push(ListItem::new(Line::styled("  (nenhuma saída detectada — rode o serp dentro da sessão gráfica; 'r' detecta de novo)", Style::new().add_modifier(Modifier::DIM))));
+            } else {
+                rows.push(ListItem::new(Line::styled(format!(" {}{}{}{}{}", pad("Saída", 12), pad("Resolução", 13), pad("Escala", 8), pad("Rotação", 10), "Posição"), Style::new().add_modifier(Modifier::DIM))));
+            }
+            for (i, name) in names.iter().enumerate() {
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let out = self.outputs.iter().find(|o| &o.name == name);
+                let cfg = self.s.monitors.iter().find(|m| &m.name == name);
+                let connected = out.map(|o| o.connected).unwrap_or(false);
+                let cur = out.and_then(|o| o.geo).map(|(w, h, _, _)| format!("{w}x{h}")).unwrap_or_else(|| "—".into());
+                let mode = cfg.map(|c| if c.mode == "auto" { cur.clone() } else { c.mode.clone() }).unwrap_or(cur);
+                let (scale, rot, pos, on, prim) = cfg.map(|c| (format!("{}%", c.scale), c.rotate.clone(), c.position.clone(), c.enabled, c.primary)).unwrap_or(("100%".into(), "normal".into(), "auto".into(), true, out.map(|o| o.primary).unwrap_or(false)));
+                let dim = if connected && on { Style::new() } else { Style::new().add_modifier(Modifier::DIM) };
+                let tag = format!("{}{}{}", if prim { " ★principal" } else { "" }, if !on { " (desligado)" } else { "" }, if !connected { " (desconectado)" } else { "" });
+                rows.push(ListItem::new(Line::from(vec![Span::styled(format!(" {}{}{}{}{}", pad(name, 12), pad(&mode, 13), pad(&scale, 8), pad(&rot, 10), pos), dim), Span::styled(tag, Style::new().fg(self.accent))])));
+            }
+        } else if self.is_autostart() {
+            if self.s.autostart.is_empty() {
+                rows.push(ListItem::new(Line::styled("  (vazio — pressione n para adicionar um comando)", Style::new().add_modifier(Modifier::DIM))));
+            }
+            for (i, e) in self.s.autostart.iter().enumerate() {
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let (mark, st) = if e.enabled { ("[x]", Style::new()) } else { ("[ ]", Style::new().add_modifier(Modifier::DIM)) };
+                rows.push(ListItem::new(Line::from(vec![Span::styled(format!(" {mark} "), Style::new().fg(self.accent)), Span::styled(e.cmd.clone(), st)])));
+            }
+        } else if self.is_rules() {
+            if self.s.rules.is_empty() {
+                rows.push(ListItem::new(Line::styled("  (vazio — pressione n; descubra a classe com `xprop WM_CLASS`)", Style::new().add_modifier(Modifier::DIM))));
+            } else {
+                rows.push(ListItem::new(Line::styled(format!(" {}{}{}{}", pad("Classe", 26), pad("Opacidade", 12), pad("Estado", 12), "Workspace"), Style::new().add_modifier(Modifier::DIM))));
+            }
+            for (i, r) in self.s.rules.iter().enumerate() {
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let ws = if r.desktop.is_empty() { "—".to_string() } else { r.desktop.clone() };
+                rows.push(ListItem::new(Line::from(vec![Span::raw(format!(" {}", pad(&r.class, 26))), Span::styled(pad(&format!("{}%", r.opacity), 12), Style::new().fg(self.accent)), Span::raw(pad(&r.state, 12)), Span::raw(ws)])));
+            }
+        } else if self.is_keys() {
+            let mut last = "";
+            for (i, b) in BINDS.iter().enumerate() {
+                if b.group != last {
+                    rows.push(ListItem::new(Line::styled(format!(" {}", b.group), acc.add_modifier(Modifier::BOLD))));
+                    last = b.group;
+                }
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let key = keybinds::key_of(&self.s, b);
+                let modified = self.s.keybinds.contains_key(b.id);
+                let conflict = !keybinds::conflicts(&self.s, b.id).is_empty();
+                let mut spans = vec![Span::raw(format!("   {}", pad(b.desc, 36))), Span::styled(pad(key, 36), if modified { Style::new().fg(Color::Yellow) } else { Style::new() })];
+                if conflict {
+                    spans.push(Span::styled("⚠ conflito", Style::new().fg(Color::Red)));
+                } else if modified {
+                    spans.push(Span::styled("alterado", Style::new().add_modifier(Modifier::DIM)));
+                }
+                rows.push(ListItem::new(Line::from(spans)));
+            }
+        } else {
+            for (i, fld) in SECTIONS[self.tab].fields.iter().enumerate() {
+                if i == self.sel[self.tab] {
+                    visual = rows.len();
+                }
+                let active = schema::is_active(&self.s, fld);
+                let dim = if active { Style::new() } else { Style::new().add_modifier(Modifier::DIM) };
+                let (val, vst) = self.value_text(fld);
+                let note = if active { "" } else { "  (inativo)" };
+                rows.push(ListItem::new(Line::from(vec![Span::styled(format!(" {}", pad(fld.label, 34)), dim), Span::styled(val, vst.patch(dim)), Span::styled(note, Style::new().add_modifier(Modifier::DIM))])));
+            }
+        }
+        f.render_stateful_widget(List::new(rows).highlight_style(Style::new().add_modifier(Modifier::REVERSED)), list_area, &mut ListState::default().with_selected(Some(visual)));
+
+        if let Some(a) = sw_area {
+            let mut spans = vec![Span::raw(" ")];
+            for (name, c) in &self.swatches {
+                spans.push(Span::styled("      ", Style::new().bg(*c)));
+                spans.push(Span::styled(format!(" {name} "), Style::new().add_modifier(Modifier::DIM)));
+            }
+            f.render_widget(Paragraph::new(vec![Line::raw(" Paleta atual"), Line::from(spans)]).wrap(Wrap { trim: false }), a);
+        }
+    }
+
+    fn value_text(&self, f: &Field) -> (String, Style) {
+        let v = self.s.get(f.path).unwrap_or_default();
+        if f.path == "fonts.mono" {
+            let lig = if crate::themes::has_ligatures(&v) { "  ✔lig" } else { "" };
+            return (format!("{v}{lig}"), Style::new().fg(self.accent));
+        }
+        if f.path == "motion.preset" {
+            let tag = if self.s.motion.matches_preset() { String::new() } else { "  (personalizado)".to_string() };
+            return (format!("◀ {v} ▶{tag}"), Style::new().fg(self.accent));
+        }
+        match f.kind {
+            Kind::Bool => if v == "true" { ("● ligado".into(), Style::new().fg(Color::Green)) } else { ("○ desligado".into(), Style::new().fg(Color::DarkGray)) },
+            Kind::Int { .. } => (format!("◀ {v} {} ▶", f.unit), Style::new().fg(self.accent)),
+            Kind::Choice(_) => (format!("◀ {v} ▶"), Style::new().fg(self.accent)),
+            Kind::Icon(role) => {
+                let own = !v.trim().is_empty();
+                (format!("{}   {}", icons::effective(&self.s, role), if own { "(personalizado)" } else { "(do pacote)" }), Style::new().fg(self.accent))
+            }
+            Kind::NightPreview => ("Enter para ver".into(), Style::new().fg(self.accent)),
+            Kind::ClipClear => ("Enter para apagar tudo".into(), Style::new().fg(Color::Red)),
+            Kind::ClipStats => {
+                let (n, b, old) = clip::stats();
+                (format!("{n} itens · {} KB · mais antigo há {}", b / 1024, clip::age(old)), Style::new().fg(self.accent))
+            }
+            Kind::InstallFonts => ("Enter para instalar".into(), Style::new().fg(self.accent)),
+            Kind::Wallpaper => {
+                let cur = std::fs::read_to_string(paths::wallpaper_state()).ok().and_then(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string()));
+                (cur.unwrap_or_else(|| "(nenhum)".into()), Style::new().fg(self.accent))
+            }
+            _ => (v, Style::new().fg(self.accent)),
+        }
+    }
+
+    fn draw_footer(&self, f: &mut Frame, area: Rect) {
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        let help = if self.is_monitors() {
+            " Enter edita o monitor · m duplica (projetor) · e estende · x só externo · i só interna · a aplica · r detecta de novo · s salva+aplica".to_string()
+        } else if self.is_autostart() {
+            " Enter edita · n adiciona · d apaga · Espaço liga/desliga · roda no login do bspwm (não repete se já estiver aberto)".to_string()
+        } else if self.is_rules() {
+            " Enter edita · n adiciona · d apaga · formato: Classe | opacidade | tiled/floating/fullscreen | workspace 1-10".to_string()
+        } else if self.is_presets() {
+            " Enter carrega (sem salvar) · n salva o VISUAL como preset · N salva TUDO como perfil completo · d apaga (só os seus)".to_string()
+        } else if self.is_keys() {
+            let b = &BINDS[self.sel[self.tab]];
+            format!(" Padrão: {}   ·   Enter remapeia, r restaura", b.key)
+        } else {
+            self.field().map(|x| format!(" {}", x.help)).unwrap_or_default()
+        };
+        let status = match &self.status {
+            Some((m, true)) => Line::styled(format!(" ✓ {m}"), Style::new().fg(Color::Green)),
+            Some((m, false)) => Line::styled(format!(" ✗ {m}"), Style::new().fg(Color::Red)),
+            None => Line::raw(""),
+        };
+        let keys = " ↑↓ campo · ←→ valor · Enter editar · g ir p/ seção · Tab/F1-F12/mouse · r padrão · p prévia · s salvar+aplicar · q sair";
+        f.render_widget(Paragraph::new(vec![Line::styled(help, dim), status, Line::styled(keys, dim)]), area);
+    }
+}
+
+fn combine(mods: &[bool; 4], key: &str) -> String {
+    let mut parts: Vec<&str> = MODS.iter().zip(mods).filter(|(_, on)| **on).map(|(m, _)| *m).collect();
+    parts.push(key);
+    parts.join(" + ")
+}
+
+fn filtered(items: &[String], filter: &str) -> Vec<String> {
+    let f = filter.to_lowercase();
+    items.iter().filter(|i| i.to_lowercase().contains(&f)).cloned().collect()
+}
+
+fn list_images(dir: &std::path::Path) -> Vec<String> {
+    let mut v: Vec<String> = std::fs::read_dir(dir)
+        .map(|rd| {
+            rd.flatten()
+                .filter(|e| e.path().is_file())
+                .filter(|e| matches!(e.path().extension().and_then(|x| x.to_str()).map(|s| s.to_lowercase()).as_deref(), Some("jpg" | "jpeg" | "png" | "webp")))
+                .map(|e| e.file_name().to_string_lossy().to_string())
+                .collect()
+        })
+        .unwrap_or_default();
+    v.sort();
+    v
+}
+
+pub fn run() -> Result<()> {
+    let mut term: DefaultTerminal = ratatui::init();
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), EnableMouseCapture);
+    let res = (|| -> Result<()> {
+        let mut app = App::new(Previews::new())?;
+        let mut redraw = true;
+        while !app.quit {
+            if redraw {
+                term.draw(|f| app.draw(f))?;
+                redraw = false;
+            }
+            if event::poll(Duration::from_millis(60))? {
+                match event::read()? {
+                    Event::Key(k) if k.kind == KeyEventKind::Press => {
+                        app.on_key(k);
+                        app.refresh_accent();
+                    }
+                    Event::Mouse(m) => {
+                        app.on_mouse(m);
+                        app.refresh_accent();
+                    }
+                    _ => {}
+                }
+                redraw = true;
+            }
+            if app.prev.poll() {
+                redraw = true;
+            }
+            // confirmação de tela: expira sozinha e precisa redesenhar a contagem
+            if app.tick() || matches!(app.mode, Mode::DisplayConfirm { .. }) || schema::tab_name(app.tab) == "Movimento" {
+                redraw = true;
+            }
+        }
+        Ok(())
+    })();
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), DisableMouseCapture);
+    ratatui::restore();
+    res
+}

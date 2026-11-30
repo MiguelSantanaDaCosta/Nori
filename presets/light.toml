@@ -1,0 +1,14 @@
+# Claro: cores do wallpaper no modo claro.
+[appearance]
+gap = 10
+shadow_radius = 18
+
+[bar]
+opacity = 94
+
+[theme]
+matugen = true
+mode = "light"
+
+[terminal]
+opacity = 92

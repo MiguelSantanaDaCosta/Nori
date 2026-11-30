@@ -1,0 +1,220 @@
+# Exemplo de configuração do serp (valores padrão). Copie para settings.toml ou apenas rode `serp`.
+monitors = []
+autostart = []
+rules = []
+
+[appearance]
+gap = 10
+border_width = 2
+corner_radius = 16
+blur = true
+blur_strength = 6
+shadows = true
+shadow_radius = 24
+animations = true
+inactive_opacity = 100
+focus_follows_mouse = true
+cursor_theme = "default"
+cursor_size = 24
+
+[bar]
+enabled = true
+position = "left"
+width = 44
+margin = 8
+length = 98
+opacity = 88
+radius = 18
+monitor = "primary"
+workspace_style = "dots"
+clock_24h = true
+show_seconds = true
+
+[bar.modules]
+power = true
+workspaces = true
+media = true
+clock = true
+weather = true
+keyboard = true
+network = true
+bluetooth = true
+volume = true
+battery = true
+git = false
+containers = false
+ports = false
+vpn = false
+disks = false
+resources = false
+
+[launcher]
+width = 620
+radius = 18
+opacity = 100
+lines = 8
+position = "center"
+icons = true
+icon_theme = "Papirus-Dark"
+placeholder = "Pesquise apps ou digite um comando..."
+
+[theme]
+matugen = true
+mode = "dark"
+scheme = "scheme-tonal-spot"
+prefer = "saturation"
+static_theme = "catppuccin-mocha"
+wallpaper_dir = "~/Pictures/Wallpapers"
+wallpaper_mode = "last"
+slideshow = false
+slideshow_min = 30
+
+[fonts]
+ui = "Iosevka Nerd Font"
+ui_size = 13
+mono = "Iosevka Nerd Font"
+mono_size = 13
+ligatures = true
+
+[terminal]
+command = "ghostty"
+opacity = 85
+blur = true
+padding = 12
+
+[apps]
+file_manager = "nemo"
+browser = "brave"
+
+[weather]
+enabled = false
+unit = "metric"
+location = "auto"
+interval_min = 15
+
+[icons]
+pack = "material"
+power = ""
+prev = ""
+play = ""
+pause = ""
+next = ""
+wifi = ""
+wifi_off = ""
+bluetooth = ""
+bluetooth_off = ""
+volume = ""
+volume_muted = ""
+battery = ""
+battery_charging = ""
+
+[canvas]
+enabled = false
+monitor = "primary"
+position = "top-right"
+margin_x = 32
+margin_y = 32
+scale = 100
+opacity = 100
+style = "rings"
+see_through = true
+clock = true
+cpu = true
+ram = true
+disk = true
+temp = false
+weather = true
+media = false
+
+[motion]
+preset = "suave"
+speed = 100
+curve = "ease-out"
+bezier = "0.16,1,0.3,1"
+slide_px = 48
+open = true
+open_style = "zoom"
+open_ms = 220
+open_scale = 90
+close = true
+close_style = "zoom"
+close_ms = 160
+close_scale = 92
+geometry = true
+geometry_ms = 280
+focus = true
+focus_ms = 180
+workspace = true
+workspace_ms = 300
+popups = true
+popup_style = "zoom"
+popup_ms = 180
+popup_scale = 92
+
+[night]
+enabled = false
+start = "20:00"
+end = "06:30"
+temperature = 3500
+day_temperature = 6500
+brightness = 90
+transition_min = 30
+
+[clipboard]
+enabled = true
+retention_days = 3
+max_entries = 300
+max_item_kb = 256
+images = true
+auto_paste = false
+primary = false
+
+[screenshot]
+dir = "~/Pictures/Screenshots"
+save = true
+copy = true
+notify = true
+freeze = true
+cursor = false
+delay = 0
+on_release = false
+remember = false
+video_dir = "~/Videos"
+video_fps = 60
+video_desktop_audio = true
+video_mic = false
+
+[dev]
+interval = 5
+engine = "auto"
+proxy_host = "127.0.0.1"
+proxy_port = 8080
+icon_git = "󰊢"
+icon_containers = "󰡨"
+icon_ports = "󰣳"
+icon_vpn = "󰖂"
+icon_disks = "󰋊"
+icon_resources = "󰓅"
+
+[apps_theme]
+nvim = true
+vscode = true
+vscode_activate = false
+vscode_fonts = false
+qt = true
+gtk_sync = true
+
+[display]
+on_connect = "extend"
+hotplug = true
+workspaces = "primary"
+
+[notifications]
+position = "auto"
+timeout = 6
+width = 340
+icon_size = 48
+max_visible = 5
+progress_bar = true
+
+[keybinds]

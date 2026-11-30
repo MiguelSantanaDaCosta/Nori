@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# bspwm-serp — bspwmrc (inspirado no Serpantinum do ilyamiro)
+SERP="$HOME/.config/bspwm-serp"
+export SERP
+# sessão X pura (startx): o eww escolhe X11/Wayland por esta variável, que vem como "tty"
+export XDG_SESSION_TYPE=x11
+
+# ── à prova de falha ─────────────────────────────────────────────────────────
+# settings.toml quebrado é recuperado do último backup; sem o binário do serp, sobe o modo mínimo
+if [ -x "$SERP/bin/serp" ]; then
+  "$SERP/bin/serp" safe-boot >/dev/null 2>&1
+else
+  exec bash "$SERP/bspwm/fallback.sh" "serp ausente em $SERP/bin"
+fi
+
+# ── wallpaper do login + gera configs (cores, picom, barra, atalhos) do settings.toml ──
+"$SERP/bin/serp" wallpaper boot || FAILED="wallpaper boot"
+# layout de monitores salvo (o X volta ao padrão a cada login) + vigia de hotplug
+"$SERP/bin/serp" display boot
+
+# ── monitores / workspaces ───────────────────────────────────────────────────
+# principal = o do xrandr; os demais vêm depois
+primary="$(xrandr --query 2>/dev/null | awk '/ primary/ {print $1; exit}')"
+mons=()
+[ -n "$primary" ] && bspc query -M --names | grep -qx "$primary" && mons+=("$primary")
+for m in $(bspc query -M --names); do [ "$m" = "$primary" ] || mons+=("$m"); done
+ws_mode="$("$SERP/bin/serp" get display.workspaces 2>/dev/null)"
+if [ "$ws_mode" = split ] && [ "${#mons[@]}" -gt 1 ]; then
+  # divide os 10 workspaces entre os monitores (1-5 / 6-10…); numeração global
+  n=${#mons[@]}; per=$((10 / n)); extra=$((10 % n)); next=1
+  for m in "${mons[@]}"; do
+    cnt=$per; [ "$extra" -gt 0 ] && { cnt=$((cnt + 1)); extra=$((extra - 1)); }
+    bspc monitor "$m" -d $(seq "$next" $((next + cnt - 1)))
+    next=$((next + cnt))
+  done
+else
+  bspc monitor "${mons[0]}" -d 1 2 3 4 5 6 7 8 9 10
+  for m in "${mons[@]:1}"; do bspc monitor "$m" -d "$m"; done
+fi
+
+# ── geometria ────────────────────────────────────────────────────────────────
+# A barra do eww reserva a lateral esquerda via struts, não precisa de padding.
+bspc config border_width         2
+bspc config window_gap           10
+bspc config top_padding          0
+bspc config bottom_padding       0
+bspc config left_padding         0
+bspc config right_padding        0
+bspc config split_ratio          0.50
+bspc config automatic_scheme     longest_side
+bspc config initial_polarity     second_child
+bspc config borderless_monocle   true
+bspc config gapless_monocle      false
+
+# ── foco / mouse ─────────────────────────────────────────────────────────────
+bspc config focus_follows_pointer true
+bspc config pointer_follows_focus false
+bspc config pointer_modifier      mod4
+bspc config pointer_action1       move
+bspc config pointer_action3       resize_corner
+bspc config click_to_focus        button1
+
+# ── cores padrão (theme.sh sobrescreve com as do matugen) ────────────────────
+bspc config normal_border_color  "#44474e"
+bspc config active_border_color  "#44474e"
+bspc config focused_border_color "#a8c8ff"
+bspc config presel_feedback_color "#a8c8ff"
+
+# ── valores configuráveis (gap, bordas, cores): gerados pelo serp ──────────
+[ -f "$SERP/generated/bspwm.sh" ] && bash "$SERP/generated/bspwm.sh"
+
+# ── regras ───────────────────────────────────────────────────────────────────
+bspc rule -a Pavucontrol                state=floating center=on
+bspc rule -a Nm-connection-editor       state=floating center=on
+bspc rule -a Blueman-manager            state=floating center=on
+bspc rule -a Polkit-gnome-authentication-agent-1 state=floating center=on
+bspc rule -a Gcr-prompter               state=floating center=on
+bspc rule -a Xmessage                   state=floating
+bspc rule -a '*:*:Picture-in-Picture'   state=floating sticky=on
+bspc rule -a Eww                        layer=above manage=off
+
+# ── teclado / cursor ─────────────────────────────────────────────────────────
+setxkbmap -model abnt2 -layout br &
+xset r rate 600 25 &
+xsetroot -cursor_name left_ptr &
+
+# ── autostart ────────────────────────────────────────────────────────────────
+dbus-update-activation-environment --systemd DISPLAY XAUTHORITY &
+
+# sem sxhkdrc gerado, cai nos atalhos mínimos (nunca fica sem teclado)
+if [ -s "$SERP/sxhkd/sxhkdrc" ]; then SXRC="$SERP/sxhkd/sxhkdrc"; else SXRC="$SERP/bspwm/fallback-sxhkdrc"; FAILED="${FAILED:-sxhkdrc ausente}"; fi
+pkill -x sxhkd; SHELL=/bin/sh sxhkd -c "$SXRC" &
+
+pkill -x picom; sleep 0.2
+picom --config "$SERP/picom/picom.conf" -b
+
+pkill -x dunst; dunst -conf "$SERP/dunst/dunstrc" &
+
+pgrep -f polkit-gnome >/dev/null || /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1 &
+pgrep -x nm-applet    >/dev/null || nm-applet --indicator &
+pgrep -x xss-lock     >/dev/null || xss-lock -l -- "$SERP/scripts/lock.sh" &
+
+# apps do autostart (configurados no serp)
+[ -f "$SERP/generated/autostart.sh" ] && bash "$SERP/generated/autostart.sh" &
+
+# barra
+"$SERP/scripts/bar.sh" &
+
+# se algo essencial falhou, avisa com o caminho do diagnóstico
+[ -n "$FAILED" ] && notify-send -u critical "serp: falha no login ($FAILED)" "Rode 'serp doctor' num terminal (Super+Enter)" &

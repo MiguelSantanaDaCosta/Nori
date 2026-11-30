@@ -1,0 +1,354 @@
+use crate::{config::Settings, keybinds, palette::Palette, paths};
+use anyhow::{Result, bail};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+
+type Vars = BTreeMap<String, String>;
+
+
+
+/// Substitui `{{chave}}`; chave desconhecida é erro (evita arquivo gerado pela metade).
+pub fn fill(name: &str, tpl: &str, vars: &Vars) -> Result<String> {
+    let mut out = String::with_capacity(tpl.len());
+    let mut rest = tpl;
+    while let Some(i) = rest.find("{{") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + 2..];
+        let Some(j) = after.find("}}") else { bail!("{name}: '{{{{' sem fechamento") };
+        let key = after[..j].trim();
+        match vars.get(key) {
+            Some(v) => out.push_str(v),
+            None => bail!("{name}: variável desconhecida '{key}'"),
+        }
+        rest = &after[j + 2..];
+    }
+    out.push_str(rest);
+    Ok(out)
+}
+
+fn b(v: bool) -> String {
+    v.to_string()
+}
+fn dec(pct: u32) -> String {
+    format!("{:.2}", pct.min(100) as f32 / 100.0)
+}
+fn alpha(pct: u32) -> String {
+    format!("{:02x}", (pct.min(100) * 255 + 50) / 100)
+}
+
+const RINGS_DEF: &str = r#"(defwidget stat [label value unit]
+  (box :class "stat" :orientation "v" :space-evenly false :spacing 6 :halign "center"
+    (box :class "ring-box"
+      (circular-progress :class "ring" :value value :thickness 7 :start-at 75 :clockwise true
+        (label :class "ring-val" :text "${round(value, 0)}${unit}")))
+    (label :class "stat-label" :text label)))
+(defwidget statlist []
+  (box :class "stats" :orientation "h" :space-evenly false :spacing 16 :halign "start"
+    (box :visible {{cv_cpu}} (stat :label "CPU" :value {stats.cpu} :unit "%"))
+    (box :visible {{cv_ram}} (stat :label "RAM" :value {stats.ram} :unit "%"))
+    (box :visible {{cv_disk}} (stat :label "DISCO" :value {stats.disk} :unit "%"))
+    (box :visible {{cv_temp}} (stat :label "TEMP" :value {stats.temp} :unit "°"))))"#;
+
+const BARS_DEF: &str = r#"(defwidget stat [label value unit]
+  (box :class "stat-bar" :orientation "v" :space-evenly false :spacing 4
+    (box :orientation "h" :space-evenly false
+      (label :class "stat-label" :hexpand true :halign "start" :text label)
+      (label :class "stat-val" :text "${round(value, 0)}${unit}"))
+    (progress :class "bar-prog" :value value :orientation "h")))
+(defwidget statlist []
+  (box :class "stats" :orientation "v" :space-evenly false :spacing 10
+    (box :visible {{cv_cpu}} (stat :label "CPU" :value {stats.cpu} :unit "%"))
+    (box :visible {{cv_ram}} (stat :label "RAM" :value {stats.ram} :unit "%"))
+    (box :visible {{cv_disk}} (stat :label "DISCO" :value {stats.disk} :unit "%"))
+    (box :visible {{cv_temp}} (stat :label "TEMP" :value {stats.temp} :unit "°"))))"#;
+
+/// Tamanho estimado (px) da janela do canvas; o conteúdo fica no canto escolhido, a sobra é transparente.
+pub fn canvas_size(s: &Settings) -> (f32, f32) {
+    let c = &s.canvas;
+    let sc = c.scale.clamp(60, 200) as f32 / 100.0;
+    let n_stats = [c.cpu, c.ram, c.disk, c.temp].iter().filter(|x| **x).count() as f32;
+    let rings = c.style != "bars";
+    let weather = c.weather && s.weather.enabled;
+    let gap = 20.0 * sc;
+    let mut h = 44.0 * sc;
+    let mut blocks = 0.0_f32;
+    if c.clock {
+        h += 100.0 * sc;
+        blocks += 1.0;
+    }
+    if n_stats > 0.0 {
+        h += if rings { 125.0 * sc } else { n_stats * 40.0 * sc };
+        blocks += 1.0;
+    }
+    if weather {
+        h += 36.0 * sc;
+        blocks += 1.0;
+    }
+    if c.media {
+        h += 24.0 * sc;
+        blocks += 1.0;
+    }
+    h += (blocks - 1.0).max(0.0) * gap;
+    let w = if rings { (n_stats * 100.0 * sc + 60.0 * sc).max(300.0 * sc) } else { 320.0 * sc };
+    (w.min(900.0), h.clamp(80.0, 1000.0))
+}
+
+/// Variáveis do canvas (widgets atrás das janelas).
+fn canvas_vars(s: &Settings, v: &mut Vars) {
+    let c = &s.canvas;
+    let sc = c.scale.clamp(60, 200) as f32 / 100.0;
+    let n_stats = [c.cpu, c.ram, c.disk, c.temp].iter().filter(|x| **x).count() as f32;
+    let rings = c.style != "bars";
+    let weather = c.weather && s.weather.enabled;
+    let gap = 20.0 * sc;
+
+    let (w, h) = canvas_size(s);
+    // posição: a margem soma a reserva da barra do lado em que ela estiver
+    let bar_side = if s.bar.enabled { s.bar.position.as_str() } else { "" };
+    let res = |side: &str| -> i32 { if bar_side == side { (s.bar.margin + s.bar.width) as i32 } else { 0 } };
+    let (mx, my) = (c.margin_x as i32, c.margin_y as i32);
+    let (anchor, x, y, align) = match c.position.as_str() {
+        "top-left" => ("top left", mx + res("left"), my + res("top"), r#":halign "start" :valign "start""#),
+        "bottom-left" => ("bottom left", mx + res("left"), -(my + res("bottom")), r#":halign "start" :valign "end""#),
+        "bottom-right" => ("bottom right", -(mx + res("right")), -(my + res("bottom")), r#":halign "end" :valign "end""#),
+        "center" => ("center", 0, 0, r#":halign "center" :valign "center""#),
+        _ => ("top right", -(mx + res("right")), my + res("top"), r#":halign "end" :valign "start""#),
+    };
+    let mut put = |k: &str, val: String| {
+        v.insert(k.to_string(), val);
+    };
+    put("cv_anchor", anchor.into());
+    put("cv_x", format!("{x}px"));
+    put("cv_y", format!("{y}px"));
+    put("cv_w", format!("{}", w.round() as i32));
+    put("cv_h", format!("{}", h.round() as i32));
+    put("cv_align", align.into());
+    put("cv_gap", format!("{}", gap.round() as i32));
+    put("cv_scale_dec", format!("{sc:.2}"));
+    put("cv_opacity_dec", dec(c.opacity));
+    put("cv_clock", b(c.clock));
+    for (k, on) in [("cpu", c.cpu), ("ram", c.ram), ("disk", c.disk), ("temp", c.temp)] {
+        put(&format!("cv_{k}"), b(on));
+    }
+    put("cv_stats_any", b(n_stats > 0.0));
+    put("cv_weather", b(weather));
+    put("cv_media", b(c.media));
+    // só roda os coletores quando o canvas está aberto e o módulo ligado
+    put("cv_run_stats", b(c.enabled && n_stats > 0.0));
+    put("cv_run_media", b(c.enabled && c.media));
+    let def = if rings { RINGS_DEF } else { BARS_DEF };
+    // as variáveis cv_* dentro do bloco precisam ser resolvidas na hora
+    let mut resolved = def.to_string();
+    for k in ["cv_cpu", "cv_ram", "cv_disk", "cv_temp"] {
+        let val = v.get(k).cloned().unwrap_or_else(|| "false".into());
+        resolved = resolved.replace(&format!("{{{{{k}}}}}"), &val);
+    }
+    v.insert("stat_def".into(), resolved);
+}
+
+pub fn vars(s: &Settings, pal: &Palette) -> Vars {
+    let mut v: Vars = pal.clone();
+    let mut put = |k: &str, val: String| {
+        v.insert(k.to_string(), val);
+    };
+
+    // aparência
+    put("gap", s.appearance.gap.to_string());
+    put("border_width", s.appearance.border_width.to_string());
+    put("corner_radius", s.appearance.corner_radius.to_string());
+    // canvas "ver através": sem blur nas janelas para os widgets de trás aparecerem nítidos
+    let blur_on = s.appearance.blur && !(s.canvas.enabled && s.canvas.see_through);
+    put("blur", b(blur_on));
+    put("blur_method", if blur_on { "dual_kawase" } else { "none" }.into());
+    put("blur_strength", s.appearance.blur_strength.to_string());
+    put("shadows", b(s.appearance.shadows));
+    put("shadow_radius", s.appearance.shadow_radius.to_string());
+    put("inactive_opacity", dec(s.appearance.inactive_opacity));
+    put("focus_follows_mouse", b(s.appearance.focus_follows_mouse));
+    let cur = &s.appearance.cursor_theme;
+    put(
+        "cursor_cmd",
+        if cur.is_empty() || cur == "default" {
+            "true".to_string()
+        } else {
+            format!("printf 'Xcursor.theme: {cur}\\nXcursor.size: {}\\n' | xrdb -merge", s.appearance.cursor_size)
+        },
+    );
+    put("anim_rule", crate::motion::rules(s));
+    put("inactive_rule", crate::motion::inactive_rule(s));
+
+    // fontes / terminal
+    put("font_ui", s.fonts.ui.clone());
+    put("font_ui_size", s.fonts.ui_size.to_string());
+    put("font_ui_pt", s.fonts.ui_size.saturating_sub(1).max(6).to_string());
+    put("font_mono", s.fonts.mono.clone());
+    put("font_mono_size", s.fonts.mono_size.to_string());
+    put("term_opacity", dec(s.terminal.opacity));
+    put("term_blur", b(s.terminal.blur));
+    put("term_blur_kitty", if s.terminal.blur { "32" } else { "0" }.into());
+    put("term_padding", s.terminal.padding.to_string());
+
+    // launcher
+    let (loc, yoff) = match s.launcher.position.as_str() {
+        "top" => ("north", 60),
+        "bottom" => ("south", 60),
+        _ => ("center", 0),
+    };
+    put("launcher_loc", loc.into());
+    put("launcher_yoff", yoff.to_string());
+    put("launcher_width", s.launcher.width.to_string());
+    put("launcher_radius", s.launcher.radius.to_string());
+    put("launcher_alpha", alpha(s.launcher.opacity));
+    put("launcher_lines", s.launcher.lines.to_string());
+    put("launcher_icons", b(s.launcher.icons));
+    put("launcher_icon_theme", s.launcher.icon_theme.clone());
+    put("launcher_placeholder", s.launcher.placeholder.replace('"', "'"));
+
+    // barra
+    let m = s.bar.margin;
+    let w = s.bar.width;
+    let len = format!("{}%", s.bar.length.clamp(10, 100));
+    let wpx = format!("{w}px");
+    // No eww (X11) o offset é medido a partir da âncora para FORA da tela quando a âncora é
+    // direita/base; por isso lá ele precisa ser negativo para ficar dentro.
+    let (o, anchor, x, y, bw, bh, side) = match s.bar.position.as_str() {
+        "right" => ("v", "right center", -(m as i32), 0, wpx, len, "right"),
+        "top" => ("h", "top center", 0, m as i32, len, wpx, "top"),
+        "bottom" => ("h", "bottom center", 0, -(m as i32), len, wpx, "bottom"),
+        _ => ("v", "left center", m as i32, 0, wpx, len, "left"),
+    };
+    let vertical = o == "v";
+    put("o", o.into());
+    put("bar_anchor", anchor.into());
+    put("bar_x", format!("{x}px"));
+    put("bar_y", format!("{y}px"));
+    put("bar_w", bw);
+    put("bar_h", bh);
+    put("bar_side", side.into());
+    put("bar_reserve", (m + w).to_string());
+    put("bar_opacity", dec(s.bar.opacity));
+    put("bar_radius", s.bar.radius.to_string());
+    put("bar_width", w.to_string());
+    let (ca, fa, sa, ea) = if vertical {
+        (r#":halign "center""#, r#":valign "fill""#, r#":valign "start""#, r#":valign "end""#)
+    } else {
+        (r#":valign "center""#, r#":halign "fill""#, r#":halign "start""#, r#":halign "end""#)
+    };
+    put("center_attr", ca.into());
+    put("fill_attr", fa.into());
+    put("start_attr", sa.into());
+    put("end_attr", ea.into());
+    let mo = &s.bar.modules;
+    for (k, on) in [
+        ("power", mo.power),
+        ("workspaces", mo.workspaces),
+        ("media", mo.media),
+        ("clock", mo.clock),
+        ("weather", mo.weather && s.weather.enabled),
+        ("keyboard", mo.keyboard),
+        ("network", mo.network),
+        ("bluetooth", mo.bluetooth),
+        ("volume", mo.volume),
+        ("battery", mo.battery),
+        ("git", mo.git),
+        ("containers", mo.containers),
+        ("ports", mo.ports),
+        ("vpn", mo.vpn),
+        ("disks", mo.disks),
+        ("resources", mo.resources),
+    ] {
+        put(&format!("show_{k}"), b(on));
+    }
+    put("clock_h", if s.bar.clock_24h { "%H" } else { "%I" }.into());
+    put("show_seconds", b(s.bar.show_seconds));
+    let numbers = s.bar.workspace_style == "numbers";
+    put("ws_class", if numbers { "num" } else { "" }.into());
+    put("ws_label", if numbers { r#"(label :text "${w.id}")"# } else { "" }.into());
+    let any_dev = mo.git || mo.containers || mo.ports || mo.vpn || mo.disks;
+    put("run_dev", b(any_dev));
+    put("dev_interval", s.dev.interval.max(2).to_string());
+    for (k, v) in [("git", &s.dev.icon_git), ("containers", &s.dev.icon_containers), ("ports", &s.dev.icon_ports), ("vpn", &s.dev.icon_vpn), ("disks", &s.dev.icon_disks), ("resources", &s.dev.icon_resources)] {
+        put(&format!("dev_ic_{k}"), crate::icons::yuck_safe(v));
+    }
+    put("ghostty_ligatures", if s.fonts.ligatures { "" } else { "font-feature = -calt\nfont-feature = -liga\nfont-feature = -dlig" }.into());
+    put("kitty_ligatures", if s.fonts.ligatures { "never" } else { "always" }.into());
+    put("run_weather", b((mo.weather || (s.canvas.enabled && s.canvas.weather)) && s.weather.enabled));
+    put("weather_interval", s.weather.interval_min.max(1).to_string());
+
+    for (k, _) in crate::icons::ROLES {
+        put(&format!("ic_{k}"), crate::icons::yuck_safe(&crate::icons::effective(s, k)));
+    }
+    // notificações: lado oposto ao da barra, a menos que o usuário escolha
+    let origin = match (s.notifications.position.as_str(), s.bar.position.as_str()) {
+        ("auto", "right") => "top-left",
+        ("auto", "top") => "bottom-right",
+        ("auto", _) => "top-right",
+        (p, _) => p,
+    };
+    put("dunst_origin", origin.into());
+    let n = &s.notifications;
+    put("dunst_timeout", n.timeout.to_string());
+    put("dunst_width", n.width.to_string());
+    put("dunst_icon", n.icon_size.to_string());
+    put("dunst_max", n.max_visible.to_string());
+    put("dunst_progress", b(n.progress_bar));
+    put("app_rules", crate::lists::render_picom_rules(s));
+    put("bspc_rules", crate::lists::render_bspc_rules(s));
+    canvas_vars(s, &mut v);
+    v
+}
+
+macro_rules! tpl {
+    ($f:literal) => {
+        include_str!(concat!("../templates/", $f))
+    };
+}
+
+/// (arquivo de saída, nome do template, conteúdo do template)
+fn outputs() -> Vec<(PathBuf, &'static str, &'static str)> {
+    let r = paths::root();
+    vec![
+        (r.join("picom/picom.conf"), "picom.conf.tpl", tpl!("picom.conf.tpl")),
+        (r.join("eww/eww.yuck"), "eww.yuck.tpl", tpl!("eww.yuck.tpl")),
+        (r.join("eww/vars.scss"), "vars.scss.tpl", tpl!("vars.scss.tpl")),
+        (r.join("rofi/launcher.rasi"), "launcher.rasi.tpl", tpl!("launcher.rasi.tpl")),
+        (r.join("rofi/power.rasi"), "power.rasi.tpl", tpl!("power.rasi.tpl")),
+        (r.join("rofi/wallpaper.rasi"), "wallpaper.rasi.tpl", tpl!("wallpaper.rasi.tpl")),
+        (r.join("rofi/clipboard.rasi"), "clipboard.rasi.tpl", tpl!("clipboard.rasi.tpl")),
+        (r.join("dunst/dunstrc"), "dunstrc.tpl", tpl!("dunstrc.tpl")),
+        (r.join("generated/bspwm.sh"), "bspwm.sh.tpl", tpl!("bspwm.sh.tpl")),
+        (r.join("generated/kitty-colors.conf"), "kitty.conf.tpl", tpl!("kitty.conf.tpl")),
+        (r.join("generated/ghostty-colors"), "ghostty.tpl", tpl!("ghostty.tpl")),
+        (r.join("generated/gtk.css"), "gtk.css.tpl", tpl!("gtk.css.tpl")),
+        (r.join("generated/lock-color"), "lock-color.tpl", tpl!("lock-color.tpl")),
+    ]
+}
+
+/// Renderiza tudo em memória. Falha antes de escrever qualquer coisa.
+pub fn render_all(s: &Settings, pal: &Palette) -> Result<Vec<(PathBuf, String)>> {
+    let v = vars(s, pal);
+    let mut out = Vec::new();
+    for (path, name, tpl) in outputs() {
+        out.push((path, fill(name, tpl, &v)?));
+    }
+    out.push((paths::root().join("sxhkd/sxhkdrc"), keybinds::render_sxhkdrc(s)));
+    out.push((crate::night::conf_path(), crate::night::render_conf(s)));
+    out.push((paths::root().join("generated/autostart.sh"), crate::lists::render_autostart(s)));
+    Ok(out)
+}
+
+/// Grava só o que mudou; devolve os arquivos alterados.
+pub fn write_all(files: Vec<(PathBuf, String)>) -> Result<Vec<PathBuf>> {
+    let mut changed = Vec::new();
+    for (path, content) in files {
+        if std::fs::read_to_string(&path).map(|old| old == content).unwrap_or(false) {
+            continue;
+        }
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, content)?;
+        changed.push(path);
+    }
+    Ok(changed)
+}

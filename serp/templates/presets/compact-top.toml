@@ -1,0 +1,17 @@
+# Compacto: barra no topo com números, tema Nord.
+[appearance]
+gap = 6
+corner_radius = 10
+
+[bar]
+position = "top"
+width = 34
+margin = 6
+length = 100
+opacity = 92
+radius = 12
+workspace_style = "numbers"
+
+[theme]
+matugen = false
+static_theme = "nord"

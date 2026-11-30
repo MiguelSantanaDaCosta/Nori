@@ -1,0 +1,117 @@
+// bspwm-serp — estilo da barra. As cores vêm de colors.scss (gerado pelo matugen).
+@import "vars.scss";
+
+* {
+  all: unset;
+  font-family: $font, monospace;
+  font-size: $font-size;
+}
+
+.bar {
+  background-color: rgba($bg, $bar-opacity);
+  border-radius: $bar-radius;
+  &.v { padding: 10px 0; min-width: $bar-width; }
+  &.h { padding: 0 10px; min-height: $bar-width; }
+}
+
+// ── botões ──────────────────────────────────────────────────
+// O tamanho dos botões deriva da espessura da barra: se o conteúdo fosse maior que o espaço
+// reservado (struts), a janela da barra cresceria e cobriria as janelas.
+$btn: max($bar-width - 12px, 16px);
+
+.btn {
+  min-width: $btn;
+  min-height: $btn;
+  border-radius: $btn * 0.375;
+  background-color: $surface;
+  color: $subtext;
+  transition: all 180ms ease;
+
+  label { font-size: $btn * 0.47; }
+  &:hover { background-color: $surface-hi; color: $text; }
+
+  &.on.net   { background-color: $secondary; color: $on-secondary; }
+  &.on.bt    { background-color: $primary;   color: $on-primary; }
+  &.on.vol   { background-color: $primary;   color: $on-primary; }
+  &.on.bat   { background-color: $tertiary;  color: $on-tertiary; }
+  &.accent   { background-color: $primary;   color: $on-primary; }
+  &.on.dev   { background-color: $surface-hi; color: $primary; }
+  &.on.dirty { background-color: $tertiary; color: $on-tertiary; }
+  &.off      { background-color: $surface;   color: $outline; }
+  &.low      { background-color: $error;     color: $on-error; }
+  &.kb       { background-color: $surface-hi; color: $text; label { font-size: $btn * 0.34; font-weight: bold; } }
+}
+
+.media.idle .btn { color: $outline; }
+
+// ── workspaces ──────────────────────────────────────────────
+// Tamanho por padding (não min-width): com alinhamento center o GTK usa o tamanho natural,
+// que não inclui min-width/min-height do CSS.
+.ws-dot {
+  padding: 6px;
+  border-radius: 99px;
+  background-color: $surface-hi;
+  transition: all 220ms ease;
+
+  &.occupied { background-color: $outline; }
+  &.focused  { background-color: $primary; }
+  &:hover    { background-color: $subtext; }
+}
+
+// focado = pílula alongada na direção da barra
+.bar.v .ws-dot.focused { padding: 15px 6px; }
+.bar.h .ws-dot.focused { padding: 6px 15px; }
+
+// ── relógio ─────────────────────────────────────────────────
+.clock {
+  label { font-weight: bold; }
+  .h, .m { color: $primary; font-size: 15px; }
+  .s     { color: $text;    font-size: 15px; }
+  .sep   { min-height: 1px; min-width: 18px; background-color: $outline; margin: 4px 0; }
+  .d     { color: $text;    font-size: 12px; }
+  .mo    { color: $subtext; font-size: 10px; }
+}
+
+// focado = pílula alongada na direção da barra
+.bar.h .clock .sep { min-width: 1px; min-height: 18px; margin: 0 4px; }
+
+// ── clima ───────────────────────────────────────────────────
+.weather {
+  .wi { color: $secondary; font-size: 17px; }
+  .wt { color: $text; font-size: 11px; font-weight: bold; }
+}
+
+// ── workspaces com número ───────────────────────────────────
+// altura da pílula numerada = ~15px de texto + 2*padding; o padding encolhe em barras finas
+$num-pad: min(($bar-width - 15px) / 2, 5px);
+.ws-dot.num {
+  padding: $num-pad 8px;
+  border-radius: 9px;
+  background-color: $surface;
+  label { font-size: 11px; font-weight: bold; color: $subtext; }
+  &.occupied label { color: $text; }
+  &.focused { background-color: $primary; label { color: $on-primary; } }
+}
+.bar.v .ws-dot.num.focused, .bar.h .ws-dot.num.focused { padding: $num-pad 8px; }
+
+// ── canvas (widgets atrás das janelas) ──────────────────────
+$s: $cv-scale;
+.cv-panel {
+  opacity: $cv-opacity;
+  background-color: rgba($bg, 0.35);
+  border-radius: 22px * $s;
+  padding: 22px * $s 26px * $s;
+}
+.cv-time  { font-size: 64px * $s; font-weight: bold; color: $primary; }
+.cv-date  { font-size: 15px * $s; color: $subtext; }
+.stat-label { font-size: 11px * $s; font-weight: bold; color: $subtext; }
+.stat-val   { font-size: 12px * $s; font-weight: bold; color: $text; }
+// o circular-progress do eww ignora min-width: o tamanho vem do contêiner, que ele preenche
+.ring-box   { min-width: 84px * $s; min-height: 84px * $s; }
+.ring       { color: $primary; background-color: $surface-hi; }
+.ring-val   { font-size: 16px * $s; font-weight: bold; color: $text; }
+.bar-prog trough   { min-height: 8px * $s; min-width: 250px * $s; border-radius: 99px; background-color: $surface-hi; }
+.bar-prog progress { min-height: 8px * $s; border-radius: 99px; background-color: $primary; }
+.cv-wi { font-size: 26px * $s; color: $secondary; }
+.cv-wt { font-size: 15px * $s; color: $text; }
+.cv-media { font-size: 13px * $s; color: $subtext; }

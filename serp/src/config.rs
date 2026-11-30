@@ -1,0 +1,731 @@
+use crate::paths;
+use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Appearance {
+    pub gap: u32,
+    pub border_width: u32,
+    pub corner_radius: u32,
+    pub blur: bool,
+    pub blur_strength: u32,
+    pub shadows: bool,
+    pub shadow_radius: u32,
+    pub animations: bool,
+    pub inactive_opacity: u32,
+    pub focus_follows_mouse: bool,
+    /// "default" = não mexe no cursor do sistema
+    pub cursor_theme: String,
+    pub cursor_size: u32,
+}
+impl Default for Appearance {
+    fn default() -> Self {
+        Self {
+            gap: 10,
+            border_width: 2,
+            corner_radius: 16,
+            blur: true,
+            blur_strength: 6,
+            shadows: true,
+            shadow_radius: 24,
+            animations: true,
+            inactive_opacity: 100,
+            focus_follows_mouse: true,
+            cursor_theme: "default".into(),
+            cursor_size: 24,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Modules {
+    pub power: bool,
+    pub workspaces: bool,
+    pub media: bool,
+    pub clock: bool,
+    pub weather: bool,
+    pub keyboard: bool,
+    pub network: bool,
+    pub bluetooth: bool,
+    pub volume: bool,
+    pub battery: bool,
+    // ferramentas para programadores (desligadas por padrão: cada uma consulta o sistema)
+    pub git: bool,
+    pub containers: bool,
+    pub ports: bool,
+    pub vpn: bool,
+    pub disks: bool,
+    pub resources: bool,
+}
+impl Default for Modules {
+    fn default() -> Self {
+        Self {
+            power: true,
+            workspaces: true,
+            media: true,
+            clock: true,
+            weather: true,
+            keyboard: true,
+            network: true,
+            bluetooth: true,
+            volume: true,
+            battery: true,
+            git: false,
+            containers: false,
+            ports: false,
+            vpn: false,
+            disks: false,
+            resources: false,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Bar {
+    pub enabled: bool,
+    pub position: String,
+    pub width: u32,
+    pub margin: u32,
+    pub length: u32,
+    pub opacity: u32,
+    pub radius: u32,
+    /// onde abrir a barra: "primary", "all" ou o índice do monitor ("0", "1"…)
+    pub monitor: String,
+    /// "dots" ou "numbers"
+    pub workspace_style: String,
+    pub clock_24h: bool,
+    pub show_seconds: bool,
+    pub modules: Modules,
+}
+impl Default for Bar {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            position: "left".into(),
+            width: 44,
+            margin: 8,
+            length: 98,
+            opacity: 88,
+            radius: 18,
+            monitor: "primary".into(),
+            workspace_style: "dots".into(),
+            clock_24h: true,
+            show_seconds: true,
+            modules: Modules::default(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Launcher {
+    pub width: u32,
+    pub radius: u32,
+    pub opacity: u32,
+    pub lines: u32,
+    pub position: String,
+    pub icons: bool,
+    pub icon_theme: String,
+    pub placeholder: String,
+}
+impl Default for Launcher {
+    fn default() -> Self {
+        Self {
+            width: 620,
+            radius: 18,
+            opacity: 100,
+            lines: 8,
+            position: "center".into(),
+            icons: true,
+            icon_theme: "Papirus-Dark".into(),
+            placeholder: "Pesquise apps ou digite um comando...".into(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Theme {
+    pub matugen: bool,
+    pub mode: String,
+    pub scheme: String,
+    pub prefer: String,
+    pub static_theme: String,
+    pub wallpaper_dir: String,
+    /// "last" reaplica o último; "random" sorteia um a cada login
+    pub wallpaper_mode: String,
+    pub slideshow: bool,
+    pub slideshow_min: u32,
+}
+impl Default for Theme {
+    fn default() -> Self {
+        Self {
+            matugen: true,
+            mode: "dark".into(),
+            scheme: "scheme-tonal-spot".into(),
+            prefer: "saturation".into(),
+            static_theme: "catppuccin-mocha".into(),
+            wallpaper_dir: "~/Pictures/Wallpapers".into(),
+            wallpaper_mode: "last".into(),
+            slideshow: false,
+            slideshow_min: 30,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Fonts {
+    pub ui: String,
+    pub ui_size: u32,
+    pub mono: String,
+    pub mono_size: u32,
+    /// ligaduras de código (=> != -> ===) no terminal e no VS Code
+    pub ligatures: bool,
+}
+impl Default for Fonts {
+    fn default() -> Self {
+        Self {
+            ui: "Iosevka Nerd Font".into(),
+            ui_size: 13,
+            mono: "Iosevka Nerd Font".into(),
+            mono_size: 13,
+            ligatures: true,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Terminal {
+    pub command: String,
+    pub opacity: u32,
+    pub blur: bool,
+    pub padding: u32,
+}
+impl Default for Terminal {
+    fn default() -> Self {
+        Self { command: "ghostty".into(), opacity: 85, blur: true, padding: 12 }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Apps {
+    pub file_manager: String,
+    pub browser: String,
+}
+impl Default for Apps {
+    fn default() -> Self {
+        Self { file_manager: "nemo".into(), browser: "brave".into() }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Weather {
+    /// Desligado por padrão: ligar faz requisições de rede (open-meteo).
+    pub enabled: bool,
+    pub unit: String,
+    /// "auto" (geolocalização por IP) ou o nome de uma cidade.
+    pub location: String,
+    pub interval_min: u32,
+}
+impl Default for Weather {
+    fn default() -> Self {
+        Self { enabled: false, unit: "metric".into(), location: "auto".into(), interval_min: 15 }
+    }
+}
+
+/// Movimento: animações de janelas (picom). O interruptor geral é `appearance.animations`.
+/// Os parâmetros são concretos; `preset` só guarda o preset usado como base.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Motion {
+    pub preset: String,
+    /// multiplicador global de velocidade em % (200 = duas vezes mais rápido)
+    pub speed: u32,
+    /// ease-out | ease | ease-in-out | snappy | overshoot | bounce | linear | custom
+    pub curve: String,
+    /// "x1,y1,x2,y2" (usado quando curve = custom)
+    pub bezier: String,
+    /// distância dos estilos slide-* (px)
+    pub slide_px: u32,
+    pub open: bool,
+    /// zoom | fade | slide-up | slide-down | slide-left | slide-right
+    pub open_style: String,
+    pub open_ms: u32,
+    /// tamanho inicial no zoom (%)
+    pub open_scale: u32,
+    pub close: bool,
+    pub close_style: String,
+    pub close_ms: u32,
+    pub close_scale: u32,
+    /// janelas deslizam/redimensionam suavemente quando o layout muda
+    pub geometry: bool,
+    pub geometry_ms: u32,
+    /// transição de opacidade ao ganhar/perder foco
+    pub focus: bool,
+    pub focus_ms: u32,
+    /// deslize ao trocar de workspace
+    pub workspace: bool,
+    pub workspace_ms: u32,
+    /// launcher, menus, diálogos e notificações
+    pub popups: bool,
+    pub popup_style: String,
+    pub popup_ms: u32,
+    pub popup_scale: u32,
+}
+
+pub const MOTION_PRESETS: &[&str] = &["nenhuma", "sutil", "suave", "elastica", "rapida"];
+
+impl Motion {
+    /// Parâmetros de um preset. Desconhecido = "suave".
+    pub fn from_preset(name: &str) -> Self {
+        let base = Self {
+            preset: name.to_string(),
+            speed: 100,
+            curve: "ease-out".into(),
+            bezier: "0.16,1,0.3,1".into(),
+            slide_px: 48,
+            open: true,
+            open_style: "zoom".into(),
+            open_ms: 220,
+            open_scale: 90,
+            close: true,
+            close_style: "zoom".into(),
+            close_ms: 160,
+            close_scale: 92,
+            geometry: true,
+            geometry_ms: 280,
+            focus: true,
+            focus_ms: 180,
+            workspace: true,
+            workspace_ms: 300,
+            popups: true,
+            popup_style: "zoom".into(),
+            popup_ms: 180,
+            popup_scale: 92,
+        };
+        match name {
+            "nenhuma" => Self { open: false, close: false, geometry: false, focus: false, workspace: false, popups: false, ..base },
+            "sutil" => Self { open_style: "fade".into(), open_ms: 160, close_style: "fade".into(), close_ms: 120, geometry_ms: 200, focus_ms: 150, workspace: false, popup_style: "fade".into(), popup_ms: 140, ..base },
+            "elastica" => Self { curve: "overshoot".into(), open_ms: 340, open_scale: 70, close_ms: 220, close_scale: 85, geometry_ms: 420, focus_ms: 220, workspace_ms: 420, popup_ms: 300, popup_scale: 75, ..base },
+            "rapida" => Self { curve: "snappy".into(), open_ms: 120, open_scale: 94, close_ms: 90, close_scale: 94, geometry_ms: 150, focus_ms: 100, workspace_ms: 180, popup_ms: 100, popup_scale: 95, ..base },
+            _ => base,
+        }
+    }
+
+    /// Os parâmetros ainda são exatamente os do preset indicado?
+    pub fn matches_preset(&self) -> bool {
+        let p = Self::from_preset(&self.preset);
+        *self == p
+    }
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self::from_preset("suave")
+    }
+}
+
+/// Modo noturno (filtro de luz azul) — usa o redshift como motor.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Night {
+    pub enabled: bool,
+    /// início da noite, "HH:MM"
+    pub start: String,
+    /// fim da noite, "HH:MM"
+    pub end: String,
+    /// temperatura de cor à noite (K): menor = mais quente/alaranjado
+    pub temperature: u32,
+    pub day_temperature: u32,
+    /// brilho à noite, em %
+    pub brightness: u32,
+    /// duração da transição (minutos)
+    pub transition_min: u32,
+}
+impl Default for Night {
+    fn default() -> Self {
+        Self { enabled: false, start: "20:00".into(), end: "06:30".into(), temperature: 3500, day_temperature: 6500, brightness: 90, transition_min: 30 }
+    }
+}
+
+/// Tema nas ferramentas de programação e no sistema (derivado da mesma paleta).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AppsTheme {
+    /// gera ~/.config/nvim/colors/serp.lua (com hot-reload); ativar: `colorscheme serp`
+    pub nvim: bool,
+    /// gera a extensão "Serp" do VS Code/Code-OSS
+    pub vscode: bool,
+    /// também escolhe "Serp" como tema do VS Code (edita settings.json, com backup)
+    pub vscode_activate: bool,
+    /// aplica a fonte de código e as ligaduras no VS Code (edita settings.json, com backup)
+    pub vscode_fonts: bool,
+    /// esquema de cores do qt5ct/qt6ct (edita o .conf deles, com backup)
+    pub qt: bool,
+    /// sincroniza claro/escuro do GTK/libadwaita e navegadores (gsettings)
+    pub gtk_sync: bool,
+}
+impl Default for AppsTheme {
+    fn default() -> Self {
+        Self { nvim: true, vscode: true, vscode_activate: false, vscode_fonts: false, qt: true, gtk_sync: true }
+    }
+}
+
+/// Ferramentas para programadores (git, containers, portas, VPN/proxy, discos, recursos).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Dev {
+    /// segundos entre as consultas da barra
+    pub interval: u32,
+    /// auto | docker | podman
+    pub engine: String,
+    pub proxy_host: String,
+    pub proxy_port: u32,
+    pub icon_git: String,
+    pub icon_containers: String,
+    pub icon_ports: String,
+    pub icon_vpn: String,
+    pub icon_disks: String,
+    pub icon_resources: String,
+}
+impl Default for Dev {
+    fn default() -> Self {
+        Self {
+            interval: 5,
+            engine: "auto".into(),
+            proxy_host: "127.0.0.1".into(),
+            proxy_port: 8080,
+            icon_git: "\u{f02a2}".into(),
+            icon_containers: "\u{f0868}".into(),
+            icon_ports: "\u{f08f3}".into(),
+            icon_vpn: "\u{f0582}".into(),
+            icon_disks: "\u{f02ca}".into(),
+            icon_resources: "\u{f04c5}".into(),
+        }
+    }
+}
+
+/// Capturas de tela (Super+Shift+S).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Screenshot {
+    pub dir: String,
+    /// salva o arquivo PNG
+    pub save: bool,
+    /// copia a imagem para a área de transferência
+    pub copy: bool,
+    pub notify: bool,
+    /// congela a tela no instante do atalho antes de você selecionar a área
+    pub freeze: bool,
+    pub cursor: bool,
+    /// espera N segundos antes de capturar (útil para menus)
+    pub delay: u32,
+    /// captura assim que soltar o mouse, sem clicar em "Capturar"
+    pub on_release: bool,
+    /// reabre o overlay com a última seleção
+    pub remember: bool,
+    pub video_dir: String,
+    pub video_fps: u32,
+    pub video_desktop_audio: bool,
+    pub video_mic: bool,
+}
+impl Default for Screenshot {
+    fn default() -> Self {
+        Self {
+            dir: "~/Pictures/Screenshots".into(), save: true, copy: true, notify: true, freeze: true, cursor: false, delay: 0,
+            on_release: false, remember: false, video_dir: "~/Videos".into(), video_fps: 60, video_desktop_audio: true, video_mic: false,
+        }
+    }
+}
+
+/// Histórico do clipboard (Super+V).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Clipboard {
+    pub enabled: bool,
+    pub retention_days: u32,
+    pub max_entries: u32,
+    pub max_item_kb: u32,
+    pub images: bool,
+    /// cola automaticamente (Ctrl+V) depois de escolher um item
+    pub auto_paste: bool,
+    /// também guarda a seleção primária (texto selecionado com o mouse)
+    pub primary: bool,
+}
+impl Default for Clipboard {
+    fn default() -> Self {
+        Self { enabled: true, retention_days: 3, max_entries: 300, max_item_kb: 256, images: true, auto_paste: false, primary: false }
+    }
+}
+
+/// Política geral de monitores.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Display {
+    /// o que fazer quando um monitor/projetor novo é conectado: extend | mirror | nothing
+    pub on_connect: String,
+    /// vigia a conexão/desconexão de monitores
+    pub hotplug: bool,
+    /// primary = os 10 workspaces no principal; split = divide entre os monitores
+    pub workspaces: String,
+}
+impl Default for Display {
+    fn default() -> Self {
+        Self { on_connect: "extend".into(), hotplug: true, workspaces: "primary".into() }
+    }
+}
+
+/// Configuração de um monitor/projetor (por nome da saída do xrandr).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct MonitorCfg {
+    pub name: String,
+    pub enabled: bool,
+    pub primary: bool,
+    /// "auto" (modo nativo) ou "1920x1080"
+    pub mode: String,
+    /// 0 = automática
+    pub rate: f32,
+    /// zoom da interface em % (100 = normal; 150 = tudo 1,5× maior). Usa xrandr --scale (render escalado)
+    pub scale: u32,
+    /// normal | left | right | inverted
+    pub rotate: String,
+    /// "auto" | "right-of:NOME" | "left-of:NOME" | "above:NOME" | "below:NOME" | "same-as:NOME" (espelha) | "abs:X,Y"
+    pub position: String,
+}
+impl Default for MonitorCfg {
+    fn default() -> Self {
+        Self { name: String::new(), enabled: true, primary: false, mode: "auto".into(), rate: 0.0, scale: 100, rotate: "normal".into(), position: "auto".into() }
+    }
+}
+
+/// Widgets fixos na área de trabalho, ATRÁS das janelas (visíveis através de janelas translúcidas).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Canvas {
+    pub enabled: bool,
+    /// "primary" ou índice do monitor
+    pub monitor: String,
+    /// top-left | top-right | bottom-left | bottom-right | center
+    pub position: String,
+    pub margin_x: u32,
+    pub margin_y: u32,
+    /// percentual (60-200)
+    pub scale: u32,
+    pub opacity: u32,
+    /// "rings" ou "bars"
+    pub style: String,
+    /// desliga o blur do picom nas janelas para o canvas aparecer nítido através delas
+    pub see_through: bool,
+    pub clock: bool,
+    pub cpu: bool,
+    pub ram: bool,
+    pub disk: bool,
+    pub temp: bool,
+    pub weather: bool,
+    pub media: bool,
+}
+impl Default for Canvas {
+    fn default() -> Self {
+        Self { enabled: false, monitor: "primary".into(), position: "top-right".into(), margin_x: 32, margin_y: 32, scale: 100, opacity: 100, style: "rings".into(), see_through: true, clock: true, cpu: true, ram: true, disk: true, temp: false, weather: true, media: false }
+    }
+}
+
+/// Ícones da barra. Campo vazio = usa o do pacote.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Icons {
+    pub pack: String,
+    pub power: String,
+    pub prev: String,
+    pub play: String,
+    pub pause: String,
+    pub next: String,
+    pub wifi: String,
+    pub wifi_off: String,
+    pub bluetooth: String,
+    pub bluetooth_off: String,
+    pub volume: String,
+    pub volume_muted: String,
+    pub battery: String,
+    pub battery_charging: String,
+}
+impl Default for Icons {
+    fn default() -> Self {
+        Self {
+            pack: "material".into(),
+            power: String::new(),
+            prev: String::new(),
+            play: String::new(),
+            pause: String::new(),
+            next: String::new(),
+            wifi: String::new(),
+            wifi_off: String::new(),
+            bluetooth: String::new(),
+            bluetooth_off: String::new(),
+            volume: String::new(),
+            volume_muted: String::new(),
+            battery: String::new(),
+            battery_charging: String::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Notifications {
+    /// "auto" = lado oposto ao da barra
+    pub position: String,
+    pub timeout: u32,
+    pub width: u32,
+    pub icon_size: u32,
+    pub max_visible: u32,
+    pub progress_bar: bool,
+}
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct AutoEntry {
+    pub cmd: String,
+    pub enabled: bool,
+}
+impl Default for AutoEntry {
+    fn default() -> Self {
+        Self { cmd: String::new(), enabled: true }
+    }
+}
+
+/// Regra por aplicativo (classe WM_CLASS): opacidade, estado e workspace de destino.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Rule {
+    pub class: String,
+    pub opacity: u32,
+    /// tiled | floating | fullscreen
+    pub state: String,
+    /// "" ou 1-10
+    pub desktop: String,
+}
+impl Default for Rule {
+    fn default() -> Self {
+        Self { class: String::new(), opacity: 100, state: "tiled".into(), desktop: String::new() }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(default)]
+pub struct Settings {
+    pub appearance: Appearance,
+    pub bar: Bar,
+    pub launcher: Launcher,
+    pub theme: Theme,
+    pub fonts: Fonts,
+    pub terminal: Terminal,
+    pub apps: Apps,
+    pub weather: Weather,
+    pub icons: Icons,
+    pub canvas: Canvas,
+    pub motion: Motion,
+    pub night: Night,
+    pub clipboard: Clipboard,
+    pub screenshot: Screenshot,
+    pub dev: Dev,
+    pub apps_theme: AppsTheme,
+    pub display: Display,
+    pub monitors: Vec<MonitorCfg>,
+    pub notifications: Notifications,
+    pub autostart: Vec<AutoEntry>,
+    pub rules: Vec<Rule>,
+    /// Só os atalhos que o usuário alterou: id -> combinação no formato do sxhkd.
+    pub keybinds: BTreeMap<String, String>,
+    /// Só existe dentro de perfis completos: wallpaper a restaurar ao carregar o perfil.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub wallpaper: String,
+}
+
+impl Settings {
+    /// Aplica um preset de movimento: troca todos os parâmetros e liga/desliga o interruptor geral.
+    pub fn apply_motion_preset(&mut self, name: &str) {
+        let name = if MOTION_PRESETS.contains(&name) { name } else { "suave" };
+        self.motion = Motion::from_preset(name);
+        self.appearance.animations = name != "nenhuma";
+    }
+
+    pub fn load() -> Result<Self> {
+        let f = paths::settings_file();
+        if !f.exists() {
+            return Ok(Self::default());
+        }
+        let txt = std::fs::read_to_string(&f).with_context(|| format!("lendo {}", f.display()))?;
+        toml::from_str(&txt).with_context(|| format!("parse de {}", f.display()))
+    }
+
+    pub fn save(&self) -> Result<()> {
+        let f = paths::settings_file();
+        let mut clean = self.clone();
+        clean.wallpaper.clear();
+        let txt = toml::to_string_pretty(&clean)?;
+        crate::backup::snapshot_before(&txt);
+        std::fs::write(&f, txt).with_context(|| format!("gravando {}", f.display()))
+    }
+
+    fn to_value(&self) -> Value {
+        serde_json::to_value(self).expect("settings serializáveis")
+    }
+
+    /// Lê um valor por caminho ("bar.opacity").
+    pub fn get(&self, path: &str) -> Option<String> {
+        let root = self.to_value();
+        let mut v = &root;
+        for part in path.split('.') {
+            v = v.get(part)?;
+        }
+        Some(match v {
+            Value::String(s) => s.clone(),
+            other => other.to_string(),
+        })
+    }
+
+    /// Define um valor por caminho, mantendo o tipo do campo existente.
+    pub fn set(&mut self, path: &str, val: &str) -> Result<()> {
+        let mut root = self.to_value();
+        let parts: Vec<&str> = path.split('.').collect();
+        let (last, parents) = parts.split_last().context("caminho vazio")?;
+        let mut cur = &mut root;
+        for p in parents {
+            cur = cur.get_mut(*p).with_context(|| format!("seção desconhecida: {p}"))?;
+        }
+        let obj = cur.as_object_mut().context("caminho não aponta para uma seção")?;
+        let is_keybind = parents.first() == Some(&"keybinds");
+        let new = match obj.get(*last) {
+            Some(Value::Bool(_)) => Value::Bool(val.parse().with_context(|| format!("'{val}' não é true/false"))?),
+            Some(Value::Number(n)) if n.is_f64() => serde_json::json!(val.parse::<f64>()?),
+            Some(Value::Number(_)) => serde_json::json!(val.parse::<u64>().with_context(|| format!("'{val}' não é um inteiro"))?),
+            Some(Value::String(_)) => Value::String(val.to_string()),
+            None if is_keybind => Value::String(val.to_string()),
+            None => bail!("campo desconhecido: {path}"),
+            Some(_) => bail!("campo não editável: {path}"),
+        };
+        obj.insert((*last).to_string(), new);
+        *self = serde_json::from_value(root).context("valor inválido")?;
+        if path == "motion.preset" {
+            let name = self.motion.preset.clone();
+            self.apply_motion_preset(&name);
+        }
+        Ok(())
+    }
+}

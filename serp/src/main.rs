@@ -1,0 +1,680 @@
+#![recursion_limit = "1024"]
+mod apply;
+mod clip;
+mod config;
+mod display;
+mod night;
+mod themes;
+mod devtools;
+mod doctor;
+mod hooks;
+mod backup;
+mod ws;
+mod fonts;
+mod icon_catalog;
+mod icons;
+mod keybinds;
+mod motion;
+mod lists;
+mod mock;
+mod palette;
+mod paths;
+mod presets;
+mod preview;
+mod render;
+mod schema;
+mod tui;
+mod weather;
+
+use anyhow::{Context, Result, bail};
+use clap::{Parser, Subcommand};
+use config::Settings;
+
+#[derive(Parser)]
+#[command(name = "serp", version, about = "Configurador do rice bspwm-serp (sem argumentos abre a TUI)")]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Option<Cmd>,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Gera todos os arquivos a partir do settings.toml e recarrega o que estiver rodando
+    Apply {
+        /// Só gera os arquivos, não recarrega nada
+        #[arg(long)]
+        no_reload: bool,
+    },
+    /// Lê uma configuração (ex.: bar.opacity)
+    Get { path: String },
+    /// Altera uma configuração (ex.: serp set bar.position top)
+    Set {
+        path: String,
+        value: String,
+        /// Não aplicar depois de salvar
+        #[arg(long)]
+        no_apply: bool,
+    },
+    /// Temas embutidos
+    Theme {
+        #[command(subcommand)]
+        cmd: ThemeCmd,
+    },
+    /// Wallpaper
+    Wallpaper {
+        #[command(subcommand)]
+        cmd: WallCmd,
+    },
+    /// Atalhos de teclado
+    Keys {
+        #[command(subcommand)]
+        cmd: KeysCmd,
+    },
+    /// Presets de visual (conjuntos de configurações)
+    Preset {
+        #[command(subcommand)]
+        cmd: PresetCmd,
+    },
+    /// Diagnóstico: dependências, arquivos, processos e logs
+    Doctor {
+        /// Em vez do diagnóstico, mede CPU e RAM de cada processo do rice
+        #[arg(long)]
+        perf: bool,
+        /// Segundos de medição do --perf
+        #[arg(long, default_value_t = 3)]
+        secs: u64,
+    },
+    /// Recupera o settings.toml se estiver quebrado (usado pelo bspwmrc)
+    SafeBoot,
+    /// Exporta settings + hooks + presets para um .tar.gz
+    Export { file: String },
+    /// Importa um pacote gerado por `serp export`
+    Import { file: String },
+    /// Ferramentas para programadores (resumo da barra e menus)
+    Dev {
+        #[command(subcommand)]
+        cmd: DevCmd,
+    },
+    /// Backups automáticos das configurações (listar / restaurar)
+    Backup {
+        #[command(subcommand)]
+        cmd: BackupCmd,
+    },
+    /// Ganchos: scripts seus que rodam em eventos
+    Hooks {
+        #[command(subcommand)]
+        cmd: HooksCmd,
+    },
+    /// Troca de workspace (com animação de deslize, se ligada)
+    Ws {
+        #[command(subcommand)]
+        cmd: WsCmd,
+    },
+    /// Animações: presets e liga/desliga rápido
+    Motion {
+        #[command(subcommand)]
+        cmd: MotionCmd,
+    },
+    /// Monitores e projetores (layout, escala, espelhamento)
+    Display {
+        #[command(subcommand)]
+        cmd: DisplayCmd,
+    },
+    /// Modo noturno (filtro de luz azul)
+    Night {
+        #[command(subcommand)]
+        cmd: NightCmd,
+    },
+    /// Histórico do clipboard
+    Clip {
+        #[command(subcommand)]
+        cmd: ClipCmd,
+    },
+    /// Fontes extras
+    Fonts {
+        #[command(subcommand)]
+        cmd: FontsCmd,
+    },
+    /// Imprime o JSON do widget de clima (usado pela barra)
+    Weather,
+}
+
+#[derive(Subcommand)]
+enum ThemeCmd {
+    List,
+    /// Usa um tema embutido (desliga o matugen)
+    Set { name: String },
+    /// Claro/escuro em tudo: dark | light | toggle (muda paleta, GTK, Qt, nvim, VS Code…)
+    Mode { mode: String },
+}
+
+#[derive(Subcommand)]
+enum WallCmd {
+    /// Define o wallpaper e, com o matugen ligado, regera as cores
+    Set { file: String },
+    /// Reaplica o último wallpaper
+    Restore,
+    /// Sorteia um wallpaper da pasta e aplica
+    Random,
+    /// Usado pelo bspwmrc: wallpaper do login + gera as configs (+ slideshow, se ligado)
+    Boot,
+    /// Laço do slideshow (iniciado automaticamente)
+    Daemon,
+}
+
+#[derive(Subcommand)]
+enum DevCmd {
+    /// JSON com o estado dos módulos (usado pela barra)
+    Bar,
+    /// Abre o menu: git | containers | ports | vpn | disks | resources
+    Menu { kind: String },
+}
+
+#[derive(Subcommand)]
+enum BackupCmd {
+    /// Lista os backups (1 = mais recente)
+    List,
+    /// Restaura o backup N (o estado atual também é salvo antes)
+    Restore { n: usize },
+}
+
+#[derive(Subcommand)]
+enum HooksCmd {
+    /// Mostra eventos, pasta e scripts encontrados
+    List,
+    /// Dispara um evento manualmente (teste)
+    Run { event: String },
+}
+
+#[derive(Subcommand)]
+enum WsCmd {
+    /// Vai para o workspace N (1-10)
+    Goto { n: u32 },
+    Next,
+    Prev,
+}
+
+#[derive(Subcommand)]
+enum MotionCmd {
+    /// nenhuma | sutil | suave | elastica | rapida
+    Preset { name: String },
+    /// Liga/desliga todas as animações (saída de emergência)
+    Toggle,
+    Status,
+}
+
+#[derive(Subcommand)]
+enum DisplayCmd {
+    /// Saídas detectadas e a configuração atual
+    List,
+    /// Aplica a configuração salva (--dry-run só mostra o comando do xrandr)
+    Apply {
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Duplica a tela do principal nos demais (projetor)
+    Mirror,
+    /// Estende: cada monitor à direita do anterior
+    Extend,
+    /// Só o monitor/projetor externo
+    External,
+    /// Só a tela interna
+    Internal,
+    /// Só a saída indicada
+    Only { name: String },
+    /// serp display set HDMI-A-0 scale 150   (campos: enabled primary mode rate scale rotate position)
+    Set { name: String, field: String, value: String },
+    /// Menu rápido (rofi)
+    Menu,
+    /// Vigia a conexão/desconexão de monitores (iniciado automaticamente)
+    Watch,
+    /// Usado pelo bspwmrc no login
+    Boot,
+}
+
+#[derive(Subcommand)]
+enum NightCmd {
+    /// Período atual (dia/noite/transição) e temperatura
+    Status,
+    /// Liga/desliga o filtro agora
+    Toggle,
+    Start,
+    Stop,
+    /// Mostra o filtro por alguns segundos para ajustar a intensidade
+    Preview {
+        #[arg(default_value_t = 6)]
+        secs: u64,
+        /// temperatura em K (padrão: a configurada)
+        #[arg(long)]
+        temp: Option<u32>,
+        /// brilho em % (padrão: o configurado)
+        #[arg(long)]
+        brightness: Option<u32>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ClipCmd {
+    /// Guarda o que for copiado (iniciado automaticamente)
+    Daemon,
+    /// Lista em rofi: Enter copia, Alt+Del apaga o item, Alt+Shift+Del limpa tudo
+    Pick,
+    List,
+    /// Apaga todo o histórico
+    Clear,
+    /// Copia o N-ésimo item (1 = o mais recente)
+    Copy { n: usize },
+    Stats,
+}
+
+#[derive(Subcommand)]
+enum PresetCmd {
+    List,
+    /// Carrega um preset (visual) ou perfil completo (--full), salva e aplica
+    Load {
+        name: String,
+        #[arg(long)]
+        full: bool,
+    },
+    /// Salva o visual atual como preset; com --all salva TODAS as configurações como perfil completo
+    Save {
+        name: String,
+        #[arg(long)]
+        all: bool,
+    },
+    Delete {
+        name: String,
+        #[arg(long)]
+        full: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum FontsCmd {
+    /// Mostra de onde as fontes seriam instaladas e quantas há
+    List,
+    /// Instala as fontes extras em ~/.local/share/fonts/bspwm-serp
+    Install {
+        #[arg(long)]
+        from: Option<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum KeysCmd {
+    List,
+    /// serp keys set terminal "super + Return"
+    Set { id: String, key: String },
+    Reset { id: String },
+}
+
+fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
+    use display as d;
+    let set_and_apply = |s: &mut Settings, cfgs: Vec<config::MonitorCfg>| -> Result<()> {
+        if cfgs.is_empty() {
+            bail!("nenhum monitor conectado");
+        }
+        s.monitors = cfgs;
+        s.save()?;
+        let line = d::apply(s, false)?.unwrap_or_default();
+        println!("{line}");
+        std::thread::sleep(std::time::Duration::from_millis(800));
+        d::refresh_session(s);
+        Ok(())
+    };
+    match cmd {
+        DisplayCmd::List => {
+            for o in d::query()? {
+                let cur = o.geo.map(|(w, h, x, y)| format!("{w}x{h}+{x}+{y}")).unwrap_or_else(|| "desligado".into());
+                println!("{}{} {}{}", o.name, if o.connected { " (conectado)" } else { " (desconectado)" }, cur, if o.primary { "  [primário]" } else { "" });
+                if o.connected {
+                    let modes: Vec<String> = o.modes.iter().take(8).map(|m| format!("{}x{}", m.w, m.h)).collect();
+                    println!("    modos: {}", modes.join(" "));
+                }
+                if let Some(c) = s.monitors.iter().find(|m| m.name == o.name) {
+                    println!("    config: {} modo={} escala={}% rotação={} posição={}{}", if c.enabled { "ligado" } else { "desligado" }, c.mode, c.scale, c.rotate, c.position, if c.primary { " primário" } else { "" });
+                }
+            }
+        }
+        DisplayCmd::Apply { dry_run } => match d::apply(s, dry_run)? {
+            Some(line) => {
+                println!("{line}");
+                if !dry_run {
+                    std::thread::sleep(std::time::Duration::from_millis(800));
+                    d::refresh_session(s);
+                }
+            }
+            None => println!("nada configurado em [[monitors]]: os monitores ficam como estão (use mirror/extend/set)"),
+        },
+        DisplayCmd::Mirror => set_and_apply(s, d::preset_mirror(&d::query()?))?,
+        DisplayCmd::Extend => set_and_apply(s, d::preset_extend(&d::query()?))?,
+        DisplayCmd::External => set_and_apply(s, d::preset_external(&d::query()?))?,
+        DisplayCmd::Internal => set_and_apply(s, d::preset_internal(&d::query()?))?,
+        DisplayCmd::Only { name } => set_and_apply(s, d::preset_only(&d::query()?, &name))?,
+        DisplayCmd::Set { name, field, value } => {
+            if s.monitors.is_empty() {
+                s.monitors = d::preset_extend(&d::query()?);
+            }
+            if !s.monitors.iter().any(|m| m.name == name) {
+                s.monitors.push(config::MonitorCfg { name: name.clone(), ..Default::default() });
+            }
+            let m = s.monitors.iter_mut().find(|m| m.name == name).unwrap();
+            match field.as_str() {
+                "enabled" => m.enabled = value.parse()?,
+                "primary" => m.primary = value.parse()?,
+                "mode" => m.mode = value,
+                "rate" => m.rate = value.parse()?,
+                "scale" => m.scale = value.parse().context("escala em % (ex.: 150)")?,
+                "rotate" => m.rotate = value,
+                "position" => m.position = value,
+                _ => bail!("campo desconhecido: {field} (enabled primary mode rate scale rotate position)"),
+            }
+            if field == "primary" && m.primary {
+                for o in s.monitors.iter_mut().filter(|o| o.name != name) {
+                    o.primary = false;
+                }
+            }
+            s.save()?;
+            let line = d::apply(s, false)?.unwrap_or_default();
+            println!("{line}");
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            d::refresh_session(s);
+        }
+        DisplayCmd::Menu => d::menu()?,
+        DisplayCmd::Watch => d::watch()?,
+        DisplayCmd::Boot => {
+            // no login: aplica o layout salvo (o X volta ao padrão a cada sessão) e inicia o vigia
+            if let Err(e) = d::apply(s, false) {
+                eprintln!("display: {e:#}");
+            }
+            if s.display.hotplug {
+                d::start_watch();
+            }
+        }
+    }
+    Ok(())
+}
+
+fn apply_and_report(s: &Settings, reload: bool) -> Result<()> {
+    let rep = apply::run(s, reload)?;
+    println!("paleta: {} | {} arquivo(s) alterado(s)", rep.palette_name, rep.changed.len());
+    if reload {
+        hooks::run("apply", &[("SERP_PRIMARY", s.get("appearance.accent").unwrap_or_default())]);
+    }
+    if !rep.reloaded.is_empty() {
+        println!("recarregado: {}", rep.reloaded.join(", "));
+    }
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let cli = Cli::parse();
+    // comandos de recuperação precisam rodar mesmo com o settings.toml quebrado
+    let tolerant = matches!(cli.cmd, Some(Cmd::Doctor { .. } | Cmd::SafeBoot | Cmd::Export { .. } | Cmd::Import { .. } | Cmd::Backup { .. }));
+    let mut s = if tolerant { Settings::load().unwrap_or_default() } else { Settings::load()? };
+    match cli.cmd {
+        Some(Cmd::Doctor { perf: true, secs }) => doctor::perf(secs)?,
+        Some(Cmd::Doctor { .. }) => doctor::doctor()?,
+        Some(Cmd::SafeBoot) => doctor::safe_boot()?,
+        Some(Cmd::Export { file }) => doctor::export(&file)?,
+        Some(Cmd::Import { file }) => {
+            doctor::import(&file)?;
+            apply_and_report(&Settings::load()?, true)?;
+        }
+        None => tui::run()?,
+        Some(Cmd::Apply { no_reload }) => apply_and_report(&s, !no_reload)?,
+        Some(Cmd::Get { path }) => println!("{}", s.get(&path).with_context(|| format!("campo desconhecido: {path}"))?),
+        Some(Cmd::Set { path, value, no_apply }) => {
+            if let Some(f) = schema::find(&path) {
+                match f.kind {
+                    schema::Kind::Choice(list) if !list.contains(&value.as_str()) => bail!("valor inválido '{value}' — use: {}", list.join(", ")),
+                    schema::Kind::Int { min, max, .. } => {
+                        let n: u32 = value.parse().with_context(|| format!("'{value}' não é um inteiro"))?;
+                        if n < min || n > max {
+                            bail!("{path} deve estar entre {min} e {max}");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            s.set(&path, &value)?;
+            s.save()?;
+            println!("{path} = {}", s.get(&path).unwrap_or_default());
+            if !no_apply {
+                apply_and_report(&s, true)?;
+            }
+        }
+        Some(Cmd::Theme { cmd }) => match cmd {
+            ThemeCmd::List => palette::THEMES.iter().for_each(|t| println!("{t}")),
+            ThemeCmd::Mode { mode } => {
+                let light = match mode.as_str() {
+                    "light" | "claro" => true,
+                    "dark" | "escuro" => false,
+                    "toggle" | "alternar" => s.theme.mode != "light",
+                    m => bail!("modo inválido '{m}' — use: dark, light ou toggle"),
+                };
+                s.theme.mode = if light { "light" } else { "dark" }.into();
+                // temas embutidos: troca pelo par claro/escuro; matugen já usa theme.mode
+                match palette::pair(&s.theme.static_theme, light) {
+                    Some(p) => s.theme.static_theme = p.into(),
+                    None if !s.theme.matugen => eprintln!("aviso: '{}' não tem variante {}; a paleta continua a mesma (use `serp theme set <tema>` ou o matugen)", s.theme.static_theme, if light { "clara" } else { "escura" }),
+                    None => {}
+                }
+                s.save()?;
+                println!("tema: {}", if light { "claro" } else { "escuro" });
+                apply_and_report(&s, true)?;
+                let _ = std::process::Command::new("notify-send").args(["-a", "serp", if light { "Tema claro" } else { "Tema escuro" }]).spawn();
+            }
+            ThemeCmd::Set { name } => {
+                palette::builtin(&name)?;
+                s.theme.static_theme = name;
+                s.theme.matugen = false;
+                s.save()?;
+                apply_and_report(&s, true)?;
+            }
+        },
+        Some(Cmd::Wallpaper { cmd }) => match cmd {
+            WallCmd::Set { file } => {
+                apply::set_wallpaper(&file)?;
+                apply_and_report(&s, true)?;
+            }
+            WallCmd::Restore => apply::restore_wallpaper(),
+            WallCmd::Random => {
+                let f = apply::random_wallpaper(&s)?;
+                apply::set_wallpaper(&f.display().to_string())?;
+                apply_and_report(&s, true)?;
+            }
+            WallCmd::Boot => {
+                if s.theme.wallpaper_mode == "random" {
+                    if let Ok(f) = apply::random_wallpaper(&s) {
+                        apply::set_wallpaper(&f.display().to_string())?;
+                    }
+                } else {
+                    apply::restore_wallpaper();
+                }
+                apply::run(&s, false)?;
+                if s.theme.slideshow {
+                    apply::start_slideshow();
+                }
+            }
+            WallCmd::Daemon => apply::slideshow_loop()?,
+        },
+        Some(Cmd::Keys { cmd }) => match cmd {
+            KeysCmd::List => {
+                for b in keybinds::BINDS {
+                    let k = keybinds::key_of(&s, b);
+                    let mark = if s.keybinds.contains_key(b.id) { "*" } else { " " };
+                    println!("{mark} {:<14} {:<34} {}", b.id, k, b.desc);
+                }
+            }
+            KeysCmd::Set { id, key } => {
+                if !keybinds::BINDS.iter().any(|b| b.id == id) {
+                    bail!("atalho desconhecido: {id} (veja `serp keys list`)");
+                }
+                s.keybinds.insert(id.clone(), key);
+                let c = keybinds::conflicts(&s, &id);
+                if !c.is_empty() {
+                    eprintln!("aviso: mesma combinação de: {}", c.join(", "));
+                }
+                s.save()?;
+                apply_and_report(&s, true)?;
+            }
+            KeysCmd::Reset { id } => {
+                s.keybinds.remove(&id);
+                s.save()?;
+                apply_and_report(&s, true)?;
+            }
+        },
+        Some(Cmd::Preset { cmd }) => match cmd {
+            PresetCmd::List => {
+                for i in presets::list() {
+                    let tag = if i.builtin { "  (embutido)" } else if i.full { "  (perfil completo)" } else { "" };
+                    println!("{}{tag}", i.name);
+                }
+            }
+            PresetCmd::Load { name, full } => {
+                let info = presets::list().into_iter().find(|i| i.name == name && i.full == full).with_context(|| format!("'{name}' não encontrado{}", if full { " (perfil completo)" } else { " (use --full para perfis completos)" }))?;
+                s = presets::applied(&s, &info)?;
+                let wall = std::mem::take(&mut s.wallpaper);
+                s.save()?;
+                if !wall.is_empty() {
+                    apply::set_wallpaper(&wall)?;
+                }
+                println!("'{}' carregado", info.label());
+                apply_and_report(&s, true)?;
+            }
+            PresetCmd::Save { name, all } => {
+                presets::save(&s, &name, all)?;
+                println!("{} '{name}' salvo em {}", if all { "perfil completo" } else { "preset" }, presets::dir().display());
+            }
+            PresetCmd::Delete { name, full } => {
+                let info = presets::list().into_iter().find(|i| i.name == name && i.full == full).with_context(|| format!("'{name}' não encontrado"))?;
+                presets::delete(&info)?;
+                println!("'{}' apagado", info.label());
+            }
+        },
+        Some(Cmd::Fonts { cmd }) => match cmd {
+            FontsCmd::List => {
+                let (src, files) = fonts::available(None)?;
+                println!("origem: {}  ({} arquivos)\ndestino: {}", src.display(), files.len(), fonts::target().display());
+                for f in files {
+                    println!("  {}", f.file_name().unwrap_or_default().to_string_lossy());
+                }
+            }
+            FontsCmd::Install { from } => {
+                let p = from.map(|f| paths::expand(&f));
+                let (c, k) = fonts::install(p.as_deref())?;
+                println!("{c} fonte(s) instalada(s), {k} já existiam");
+            }
+        },
+        Some(Cmd::Dev { cmd }) => match cmd {
+            DevCmd::Bar => println!("{}", devtools::bar_json(&s)),
+            DevCmd::Menu { kind } => devtools::open_menu(&kind)?,
+        },
+        Some(Cmd::Backup { cmd }) => match cmd {
+            BackupCmd::List => {
+                let l = backup::list();
+                if l.is_empty() {
+                    println!("nenhum backup ainda (são criados a cada mudança nas configurações)");
+                }
+                for (i, b) in l.iter().enumerate() {
+                    println!("{:>2}  há {}", i + 1, backup::age(b.ts));
+                }
+            }
+            BackupCmd::Restore { n } => {
+                let b = backup::nth(n)?;
+                let old = backup::read(&b)?;
+                old.save()?;
+                println!("restaurado o backup {n} (há {})", backup::age(b.ts));
+                apply_and_report(&old, true)?;
+            }
+        },
+        Some(Cmd::Hooks { cmd }) => match cmd {
+            HooksCmd::List => {
+                println!("pasta: {}", hooks::dir().display());
+                for (e, d) in hooks::EVENTS {
+                    let sc = hooks::scripts(e);
+                    println!("{e:<14} {d}  [{} script(s)]", sc.len());
+                    for p in sc {
+                        println!("    {}", p.display());
+                    }
+                }
+            }
+            HooksCmd::Run { event } => {
+                hooks::run(&event, &[]);
+                println!("evento '{event}' disparado");
+            }
+        },
+        Some(Cmd::Ws { cmd }) => ws::run(match cmd {
+            WsCmd::Goto { n } => ws::Target::Goto(n),
+            WsCmd::Next => ws::Target::Next,
+            WsCmd::Prev => ws::Target::Prev,
+        })?,
+        Some(Cmd::Motion { cmd }) => match cmd {
+            MotionCmd::Preset { name } => {
+                if !config::MOTION_PRESETS.contains(&name.as_str()) {
+                    bail!("preset desconhecido '{name}' — use: {}", config::MOTION_PRESETS.join(", "));
+                }
+                s.apply_motion_preset(&name);
+                s.save()?;
+                println!("animações: preset '{name}'");
+                apply_and_report(&s, true)?;
+            }
+            MotionCmd::Toggle => {
+                s.appearance.animations = !s.appearance.animations;
+                s.save()?;
+                println!("animações: {}", if s.appearance.animations { "ligadas" } else { "desligadas" });
+                apply_and_report(&s, true)?;
+            }
+            MotionCmd::Status => println!(
+                "{} · preset base: {}{} · velocidade {}% · curva {}",
+                if s.appearance.animations { "ligadas" } else { "desligadas" },
+                s.motion.preset,
+                if s.motion.matches_preset() { "" } else { " (personalizado)" },
+                s.motion.speed,
+                s.motion.curve
+            ),
+        },
+        Some(Cmd::Display { cmd }) => display_cmd(cmd, &mut s)?,
+        Some(Cmd::Night { cmd }) => match cmd {
+            NightCmd::Status => println!("{}", night::status()),
+            NightCmd::Toggle => night::toggle(&s)?,
+            NightCmd::Start => {
+                std::fs::write(night::conf_path(), night::render_conf(&s))?;
+                night::start()?
+            }
+            NightCmd::Stop => night::stop(),
+            NightCmd::Preview { secs, temp, brightness } => {
+                if let Some(t) = temp {
+                    s.night.temperature = t;
+                }
+                if let Some(b) = brightness {
+                    s.night.brightness = b;
+                }
+                night::preview(&s, secs)?
+            }
+        },
+        Some(Cmd::Clip { cmd }) => match cmd {
+            ClipCmd::Daemon => clip::daemon()?,
+            ClipCmd::Pick => clip::pick()?,
+            ClipCmd::List => {
+                let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+                for (i, e) in clip::load_pruned(&s).iter().rev().enumerate() {
+                    println!("{:>3}  {:>5}  {}", i + 1, clip::age(at.saturating_sub(e.ts)), clip::preview(e));
+                }
+            }
+            ClipCmd::Clear => println!("{} item(ns) apagado(s)", clip::clear()?),
+            ClipCmd::Copy { n } => {
+                let all = clip::load_pruned(&s);
+                let e = all.iter().rev().nth(n.saturating_sub(1)).with_context(|| format!("não há item {n}"))?;
+                clip::copy(e)?;
+            }
+            ClipCmd::Stats => {
+                let (n, b, old) = clip::stats();
+                println!("{n} itens · {} KB · mais antigo há {}", b / 1024, clip::age(old));
+            }
+        },
+        Some(Cmd::Weather) => weather::print(&s)?,
+    }
+    Ok(())
+}

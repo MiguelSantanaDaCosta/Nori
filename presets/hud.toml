@@ -1,0 +1,16 @@
+# HUD: tudo translúcido, sem blur para enxergar o canvas da área de trabalho através das janelas.
+[appearance]
+gap = 12
+blur = false
+corner_radius = 14
+
+[bar]
+opacity = 70
+
+[terminal]
+opacity = 60
+blur = false
+
+[canvas]
+enabled = true
+see_through = true
