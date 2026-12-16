@@ -27,6 +27,9 @@ pub struct Theme {
     pub sub: Rgb,
     pub swatches: [Rgb; 6],
     pub name: String,
+    /// cor do alerta (bateria baixa) e o quanto dela entra no logo (0 a 1)
+    pub error: Rgb,
+    pub alarm: f64,
 }
 
 fn hex(h: &str) -> Rgb {
@@ -53,6 +56,8 @@ impl Theme {
             sub: g("subtext", "#a6adc8"),
             swatches: [pr, se, te, er, mix(pr, se, 0.5), ol],
             name: name.to_string(),
+            error: er,
+            alarm: 0.0,
         }
     }
 
@@ -69,7 +74,8 @@ impl Theme {
     /// b de 0 a 1 → cor do logo (sombra → cor do tema → quase branco nos brilhos).
     fn ramp(&self, b: f64) -> Rgb {
         let b = b.clamp(0.0, 1.0);
-        if b < 0.55 { mix(self.shadow, self.mid, b / 0.55) } else { mix(self.mid, self.hi, (b - 0.55) / 0.45) }
+        let c = if b < 0.55 { mix(self.shadow, self.mid, b / 0.55) } else { mix(self.mid, self.hi, (b - 0.55) / 0.45) };
+        if self.alarm > 0.0 { mix(c, self.error, (self.alarm * 0.85).min(0.85)) } else { c }
     }
 }
 
@@ -464,6 +470,48 @@ pub fn strip_ansi(s: &str) -> String {
     out
 }
 
+// ───────────────────────── reações do logo ─────────────────────────
+/// Soma dos tempos (ocioso, total) da primeira linha de /proc/stat.
+pub fn cpu_times(stat: &str) -> Option<(u64, u64)> {
+    let l = stat.lines().next()?;
+    let v: Vec<u64> = l.split_whitespace().skip(1).filter_map(|x| x.parse().ok()).collect();
+    if v.len() < 5 {
+        return None;
+    }
+    Some((v[3] + v.get(4).copied().unwrap_or(0), v.iter().take(8).sum()))
+}
+
+/// Uso da CPU (0 a 1) entre duas leituras de `cpu_times`.
+pub fn cpu_usage(a: (u64, u64), b: (u64, u64)) -> f64 {
+    let (di, dt) = (b.0.saturating_sub(a.0), b.1.saturating_sub(a.1));
+    if dt == 0 { 0.0 } else { (1.0 - di as f64 / dt as f64).clamp(0.0, 1.0) }
+}
+
+/// Alarme da bateria: 0 (tudo bem) a 1 (quase no fim). Só conta se está descarregando e abaixo de 20 %.
+pub fn battery_alarm(capacity: Option<u32>, charging: bool) -> f64 {
+    match capacity {
+        Some(c) if !charging && c < 20 => ((20.0 - c as f64) / 20.0).clamp(0.15, 1.0),
+        _ => 0.0,
+    }
+}
+
+/// Velocidade do giro: a CPU carregada acelera e a bateria fraca cansa a iguana (devagar).
+pub fn spin_speed(usage: f64, alarm: f64) -> f64 {
+    (0.75 + 2.6 * usage.clamp(0.0, 1.0)) * (1.0 - 0.55 * alarm.clamp(0.0, 1.0))
+}
+
+fn battery_numbers() -> Option<(u32, bool)> {
+    for e in std::fs::read_dir("/sys/class/power_supply").ok()?.flatten() {
+        if e.file_name().to_string_lossy().starts_with("BAT") {
+            let d = e.path();
+            let cap = std::fs::read_to_string(d.join("capacity")).ok()?.trim().parse().ok()?;
+            let st = std::fs::read_to_string(d.join("status")).unwrap_or_default();
+            return Some((cap, matches!(st.trim(), "Charging" | "Full" | "Not charging")));
+        }
+    }
+    None
+}
+
 // ───────────────────────── tela ─────────────────────────
 fn term_size() -> (usize, usize) {
     if std::io::stdout().is_terminal() {
@@ -516,7 +564,9 @@ pub fn static_logo(th: &Theme) -> String {
 }
 
 pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> Result<()> {
-    let th = Theme::load();
+    let mut th = Theme::load();
+    let (cap, charging) = battery_numbers().map(|(c, ch)| (Some(c), ch)).unwrap_or((None, true));
+    th.alarm = battery_alarm(cap, charging);
     let tc = truecolor();
     let interactive = std::io::stdout().is_terminal() && !once;
     let info = collect(&th, icons, tc);
@@ -547,9 +597,21 @@ pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> 
     let start = Instant::now();
     let frame_dt = Duration::from_secs_f64(1.0 / fps.clamp(5, 60) as f64);
     let mut first = true;
+    let mut yaw = 0.62;
+    let mut last = Instant::now();
+    let mut prev_cpu = cpu_times(&read("/proc/stat"));
+    let mut usage = 0.0;
     loop {
         let t = start.elapsed().as_secs_f64();
-        let yaw = 0.62 + t * 1.15;
+        // o giro reage à CPU (mais carga, mais rápido) e à bateria (fraca: devagar e avermelhado)
+        let now_cpu = cpu_times(&read("/proc/stat"));
+        if let (Some(a), Some(b)) = (prev_cpu, now_cpu) {
+            usage = usage * 0.7 + cpu_usage(a, b) * 0.3; // suaviza
+        }
+        prev_cpu = now_cpu;
+        let dt = last.elapsed().as_secs_f64();
+        last = Instant::now();
+        yaw += dt * 1.15 * spin_speed(usage, th.alarm);
         let frame = compose(&th, &info, t, yaw, cols, rows, tc, !logo_only);
         if !first {
             write!(out, "\x1b[{rows}A")?;
@@ -654,6 +716,33 @@ mod tests {
         assert!(lines.iter().any(|l| l.contains("Arch")));
         assert!(lines.iter().any(|l| l.contains("\x1b[38;2;")));
         assert!(!static_logo(&th()).is_empty());
+    }
+
+    #[test]
+    fn uso_da_cpu_e_alarme_da_bateria() {
+        let a = cpu_times("cpu  100 0 100 800 0 0 0 0 0 0\ncpu0 1 1 1 1").unwrap();
+        let b = cpu_times("cpu  200 0 200 1000 0 0 0 0 0 0").unwrap();
+        assert_eq!(a, (800, 1000));
+        assert!((cpu_usage(a, b) - 0.5).abs() < 0.01, "{}", cpu_usage(a, b));
+        assert_eq!(cpu_usage(a, a), 0.0);
+        assert!(cpu_times("lixo").is_none());
+        assert_eq!(battery_alarm(Some(80), false), 0.0);
+        assert_eq!(battery_alarm(Some(10), true), 0.0, "carregando não alarma");
+        assert_eq!(battery_alarm(None, false), 0.0);
+        assert!(battery_alarm(Some(5), false) > battery_alarm(Some(15), false));
+        assert!(spin_speed(1.0, 0.0) > 3.0 * spin_speed(0.0, 0.0) - 0.5);
+        assert!(spin_speed(0.5, 1.0) < spin_speed(0.5, 0.0), "bateria fraca cansa");
+    }
+
+    #[test]
+    fn alarme_tinge_o_logo_de_vermelho() {
+        let mut t = th();
+        let normal = t.ramp(0.8);
+        t.alarm = 1.0;
+        let c = t.ramp(0.8);
+        assert_ne!(normal, c);
+        let dist = |x: Rgb, y: Rgb| (0..3).map(|i| (x[i] as i32 - y[i] as i32).abs()).sum::<i32>();
+        assert!(dist(c, t.error) < dist(normal, t.error), "deveria chegar mais perto da cor de erro");
     }
 
     #[test]
