@@ -468,18 +468,21 @@ Cada pasta importante também tem um `README.md` próprio: [`serp/`](serp/README
 ## Estrutura do projeto
 
 ```
-serp/          código Rust (cargo build --release) e templates em serp/templates/
-  src/lockui/  tela de bloqueio: x11rb + cairo/pango + xkbcommon + PAM, e a mascote
-  src/picker.rs, clippick.rs, wallfx.rs, barfs.rs …   seletor, clipboard, dissolução, barra × tela cheia
-bspwm/ sxhkd/ picom/ eww/ rofi/ dunst/ generated/   arquivos GERADOS pelo serp (edite os templates, não eles)
-scripts/       bar, launcher, lock, wallpaper, capturas, energia…
-presets/       presets de visual
-fonts/         .ttf/.otf aqui entram com `serp fonts install`
-docs/          capturas de tela
-install.sh     instalador (veja `./install.sh --help`)
+install.sh       instalador (módulos e componentes; veja ./install.sh --help e --components)
+settings.toml    SUAS configurações (fora do git) · settings.example.toml = todos os padrões (serp defaults)
+serp/            código Rust (cargo build --release) · serp/templates/ = modelos dos arquivos gerados
+  src/           main (CLI), config/schema (configurações), render/apply (geração), tui (configurador),
+                 painéis: controlcenter, mediapanel, audiopanel, eq, netpick, powerpanel, overview, switcher, picker, clippick,
+                 lockui/ (bloqueio + mascote + PAM), vigias: clip, battery, barfs, display, schedule …
+bspwm/           bspwmrc e o desktop mínimo de emergência
+eww/             a barra (eww.yuck e vars.scss são GERADOS; eww.scss e scripts/ são manuais)
+scripts/         bar, launcher, lock, energia, dropdown, capturas… (pontos de contato com o shell)
+sxhkd/ picom/ rofi/ dunst/ generated/   arquivos GERADOS pelo serp (edite os templates, não eles)
+presets/ hooks/  seus presets e ganchos (scripts que rodam em eventos)
+docs/            manual completo (docs/manual) e capturas de tela (docs/screenshots)
 ```
 
-Para compilar à mão: `cd serp && cargo build --release && cargo test --release`.
+Cada pasta tem um `README.md`. Para compilar à mão: `cd serp && cargo build --release && cargo test --release`.
 
 ## Créditos
 
