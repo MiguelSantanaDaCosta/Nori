@@ -212,7 +212,7 @@ fn copy(text: &str) {
 /// (ROFI_RETV=1) ou o texto digitado (ROFI_RETV=2).
 pub fn rofi_mode(arg: Option<&str>) -> Result<()> {
     let retv: u32 = std::env::var("ROFI_RETV").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
-    let mut out = String::from("\0prompt\x1f󰃬  Calc\n\0message\x1fDigite uma conta e Enter · escolher um resultado copia · Ctrl+Tab volta ao launcher\n");
+    let mut out = String::from("\0prompt\x1f󰃬 Calc\n\0message\x1fDigite uma conta e Enter · escolher um resultado copia · Ctrl+Tab volta ao launcher\n");
     let mut head: Vec<String> = vec![];
     if let Some(a) = arg.filter(|a| !a.is_empty()) {
         if retv == 1 {

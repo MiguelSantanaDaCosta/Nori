@@ -49,6 +49,7 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     // avatar da Nori (notificações / login): refeito a cada apply para acompanhar o tema
     {
         let col = crate::lockui::mascot::Colors::tema(&|k| pal.get(k).cloned());
+        let _ = crate::lockui::mascot::Iguana::render_portrait(&paths::root().join("generated/nori-grande.png"), &col, 320);
         for (file, mood) in [("nori.png", "idle"), ("nori-sono.png", "sleep"), ("nori-brava.png", "angry")] {
             let _ = crate::lockui::mascot::Iguana::render_icon(&paths::root().join("generated").join(file), &col, 128, mood);
         }

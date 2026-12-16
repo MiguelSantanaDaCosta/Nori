@@ -177,6 +177,11 @@ pub struct Launcher {
     pub input_position: String,
     /// 0 = usa o tamanho da fonte do sistema
     pub font_size: u32,
+    /// itens com descrição numa segunda linha (apps) e dicas de teclas no topo
+    pub two_line: bool,
+    pub hints: bool,
+    /// texto no painel lateral (layout "painel"); {user} vira o seu nome
+    pub greeting: String,
 }
 impl Default for Launcher {
     fn default() -> Self {
@@ -192,7 +197,7 @@ impl Default for Launcher {
             calculator: true,
             extra_modes: true,
             web_engine: "duckduckgo".into(),
-            layout: "lista".into(),
+            layout: "painel".into(),
             columns: 3,
             avatar: true,
             mode_bar: true,
@@ -205,6 +210,9 @@ impl Default for Launcher {
             padding: 14,
             input_position: "top".into(),
             font_size: 0,
+            two_line: true,
+            hints: true,
+            greeting: "Olá, {user}".into(),
         }
     }
 }

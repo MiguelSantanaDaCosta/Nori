@@ -55,7 +55,7 @@ macro_rules! f {
 use Kind::*;
 
 const POSITIONS: &[&str] = &["left", "right", "top", "bottom"];
-const LLAYOUT: &[&str] = &["lista", "grade"];
+const LLAYOUT: &[&str] = &["painel", "lista", "grade"];
 const LBORDER: &[&str] = &["primary", "secondary", "tertiary", "outline"];
 const LSEL: &[&str] = &["preenchido", "barra", "contorno"];
 const LINPUT: &[&str] = &["top", "bottom"];
@@ -141,8 +141,11 @@ pub const SECTIONS: &[Section] = &[
         f!("launcher.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo do launcher"),
         f!("launcher.icons", "Mostrar ícones", Bool, "", ""),
         f!("launcher.icon_theme", "Tema de ícones", IconTheme, "", "", ("launcher.icons", "true")),
-        f!("launcher.layout", "Estilo da lista", Choice(LLAYOUT), "", "lista: uma coluna · grade: ícones grandes em colunas"),
+        f!("launcher.layout", "Estilo da lista", Choice(LLAYOUT), "", "painel: lista com a Nori e saudação ao lado · lista: só a lista · grade: ícones grandes em colunas"),
         f!("launcher.columns", "  colunas (grade)", Int { min: 2, max: 6, step: 1 }, "", "", ("launcher.layout", "grade")),
+        f!("launcher.greeting", "  saudação do painel", Text, "", "Texto ao lado da Nori; {user} vira o seu nome", ("launcher.layout", "painel")),
+        f!("launcher.two_line", "Descrição do app ao lado do nome", Bool, "", "Texto menor e apagado depois do nome do app"),
+        f!("launcher.hints", "Dicas de teclas", Bool, "", "Linha discreta com Ctrl+Tab, Enter e Esc"),
         f!("launcher.avatar", "Avatar da Nori na busca", Bool, "", "A cabeça da iguana ao lado do campo de busca"),
         f!("launcher.search_icon", "Ícone de lupa", Bool, "", ""),
         f!("launcher.mode_bar", "Barra de modos", Bool, "", "Botões embaixo para trocar entre apps, calculadora, janelas, ssh, emoji, arquivos e web (precisa dos modos extras para mais de dois)"),

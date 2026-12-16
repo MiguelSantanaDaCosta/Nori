@@ -427,6 +427,24 @@ impl Iguana {
         surf.write_to_png(&mut f).map_err(|e| e.to_string())
     }
 
+    /// Retrato: a iguana INTEIRA enquadrada num quadrado (painel do launcher).
+    pub fn render_portrait(path: &std::path::Path, col: &Colors, size: i32) -> Result<(), String> {
+        let mut g = Iguana::new(600.0, 600.0, 1.25, 3);
+        for _ in 0..60 {
+            g.step(0.05, false, None);
+        }
+        let (bx, by, bw, bh) = g.bbox();
+        let surf = cairo::ImageSurface::create(cairo::Format::ARgb32, size, size).map_err(|e| e.to_string())?;
+        let cr = Context::new(&surf).map_err(|e| e.to_string())?;
+        let k = size as f64 * 0.94 / bw.max(bh);
+        cr.translate(size as f64 / 2.0 - (bx + bw / 2.0) * k, size as f64 / 2.0 - (by + bh / 2.0) * k);
+        cr.scale(k, k);
+        g.draw(&cr, col);
+        drop(cr);
+        let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        surf.write_to_png(&mut f).map_err(|e| e.to_string())
+    }
+
     pub fn head(&self) -> (f64, f64) {
         (self.spine[0].0, self.spine[0].1)
     }

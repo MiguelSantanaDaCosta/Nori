@@ -39,18 +39,26 @@ fn alpha(pct: u32) -> String {
 /// Trechos do tema do launcher que dependem das opções (o rofi não tem "se"): estrutura, borda, grade e item selecionado.
 pub fn launcher_theme(l: &crate::config::Launcher, base_pt: u32) -> Vec<(&'static str, String)> {
     let grid = l.layout == "grade";
+    let panel = l.layout == "painel";
     let mut input = vec![];
-    if l.avatar {
+    if l.avatar && !panel {
         input.push("avatar");
     }
     if l.search_icon {
         input.push("textbox-lupa");
     }
     input.push("entry");
-    let main = if l.input_position == "bottom" { "[ listview, inputbar, mode-switcher ]" } else { "[ inputbar, listview, mode-switcher ]" };
-    let main = if l.mode_bar { main.to_string() } else { main.replace(", mode-switcher", "") };
+    let mut main = vec![];
+    if l.input_position == "bottom" {
+        main.extend(["message", "listview", "inputbar"]);
+    } else {
+        main.extend(["inputbar", "message", "listview"]);
+    }
+    if l.mode_bar {
+        main.push("mode-switcher");
+    }
     let bcol = match l.border_color.as_str() {
-        "secondary" | "tertiary" | "outline" => l.border_color.replace('_', "-"),
+        "secondary" | "tertiary" | "outline" => l.border_color.clone(),
         _ => "primary".into(),
     };
     let sel = match l.selected.as_str() {
@@ -58,9 +66,12 @@ pub fn launcher_theme(l: &crate::config::Launcher, base_pt: u32) -> Vec<(&'stati
         "contorno" => "background-color: transparent; text-color: @text; border: 2px solid; border-color: @primary;",
         _ => "background-color: @primary; text-color: @on-primary;",
     };
-    let sel_alt = "background-color: @surface; text-color: @text;";
+    let user = std::env::var("USER").unwrap_or_else(|_| "você".into());
+    let greet = l.greeting.replace("{user}", &user).replace('"', "'");
+    let drun_fmt = if l.two_line && !grid { "{name}  <span size='small' alpha='62%'>{comment}</span>" } else { "{name}" };
     vec![
-        ("launcher_main", main),
+        ("launcher_side", if panel { "[ side-panel, content ]" } else { "[ content ]" }.into()),
+        ("launcher_main", format!("[ {} ]", main.join(", "))),
         ("launcher_input_children", format!("[ {} ]", input.join(", "))),
         ("launcher_border", format!("{}px solid", l.border)),
         ("launcher_border_color", format!("@{bcol}")),
@@ -68,13 +79,14 @@ pub fn launcher_theme(l: &crate::config::Launcher, base_pt: u32) -> Vec<(&'stati
         ("launcher_orient", if grid { "vertical" } else { "horizontal" }.into()),
         ("launcher_text_align", if grid { "0.5" } else { "0.0" }.into()),
         ("launcher_sel", sel.into()),
-        ("launcher_sel_alt", sel_alt.into()),
         ("launcher_icon_size", (if grid { l.icon_size.max(40) } else { l.icon_size }).to_string()),
         ("launcher_item_radius", l.item_radius.to_string()),
         ("launcher_padding", l.padding.to_string()),
         ("launcher_font_pt", (if l.font_size == 0 { base_pt } else { l.font_size }).to_string()),
-        ("launcher_avatar_show", if l.avatar { "true" } else { "false" }.into()),
-        ("launcher_modebar_show", if l.mode_bar { "true" } else { "false" }.into()),
+        ("launcher_drun_fmt", drun_fmt.into()),
+        ("launcher_greet", greet),
+        ("launcher_hints_show", if l.hints { "true" } else { "false" }.into()),
+        ("launcher_width_total", (if panel { l.width + 230 } else { l.width }).to_string()),
     ]
 }
 
@@ -368,6 +380,7 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("dunst_width", n.width.to_string());
     put("dunst_icon", n.icon_size.to_string());
     put("nori_icon", paths::root().join("generated/nori.png").display().to_string());
+    put("nori_big", paths::root().join("generated/nori-grande.png").display().to_string());
     put("dunst_max", n.max_visible.to_string());
     {
         // fundo integrado ao matugen: base do tema + um toque do container primário; crítico usa o container de erro

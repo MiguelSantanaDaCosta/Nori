@@ -10,4 +10,6 @@ if [ "$("$S" get launcher.extra_modes 2>/dev/null)" = true ]; then
 fi
 show="${1:-drun}"
 case ",$modi," in *",$show:"*|*",$show,"*) ;; *) show=drun ;; esac
-exec rofi -modi "$modi" -show "$show" -theme "$SERP/rofi/launcher.rasi"
+mesg=""
+[ "$("$S" get launcher.hints 2>/dev/null)" = true ] && mesg="Ctrl+Tab modos  ·  Enter abre  ·  Esc fecha"
+exec rofi -modi "$modi" -show "$show" -mesg "$mesg" -theme "$SERP/rofi/launcher.rasi"

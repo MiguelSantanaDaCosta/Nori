@@ -236,7 +236,7 @@ pub fn run(modo: &str, arg: Option<&str>) -> Result<()> {
     match modo {
         "win" | "janelas" => match selected {
             Some(_) if retv == 1 => focus_window(&info),
-            _ => emit("󰖲  Janelas", "Enter foca a janela (e vai para o workspace dela)", &windows()),
+            _ => emit("󰖲 Janelas", "Enter foca a janela (e vai para o workspace dela)", &windows()),
         },
         "ssh" | "servidores" => match selected {
             Some(a) if retv == 1 || retv == 2 => {
@@ -245,15 +245,15 @@ pub fn run(modo: &str, arg: Option<&str>) -> Result<()> {
                     open_terminal(&["ssh", &host]);
                 }
             }
-            _ => emit("󰣀  SSH", "Enter abre um terminal com ssh · digite um host novo e Enter para ir mesmo assim", &ssh_rows()),
+            _ => emit("󰣀 SSH", "Enter abre um terminal com ssh · digite um host novo e Enter para ir mesmo assim", &ssh_rows()),
         },
         "emoji" => match selected {
             Some(_) if retv == 1 => paste_after_copy(&info),
-            _ => emit("󰞅  Emoji", "Enter copia (e cola, se o auto-colar estiver ligado) · digite parte do nome em inglês", &emoji_rows()),
+            _ => emit("󰞅 Emoji", "Enter copia (e cola, se o auto-colar estiver ligado) · digite parte do nome em inglês", &emoji_rows()),
         },
         "files" | "arquivos" => match selected {
             Some(_) if retv == 1 => detach("xdg-open", &[&info]),
-            _ => emit("󰈔  Arquivos", "Enter abre · busca em ~ (6 níveis, sem .git, cache e node_modules)", &file_rows()),
+            _ => emit("󰈔 Arquivos", "Enter abre · busca em ~ (6 níveis, sem .git, cache e node_modules)", &file_rows()),
         },
         "web" => {
             let engine = Settings::load().map(|s| s.launcher.web_engine).unwrap_or_else(|_| "duckduckgo".into());
@@ -263,7 +263,7 @@ pub fn run(modo: &str, arg: Option<&str>) -> Result<()> {
                         detach("xdg-open", &[&url]);
                     }
                 }
-                _ => emit("󰖟  Web", "g · yt · gh · aw · w · maps · img · cr · tr  +  texto", &web_rows(&engine)),
+                _ => emit("󰖟 Web", "g · yt · gh · aw · w · maps · img · cr · tr  +  texto", &web_rows(&engine)),
             }
         }
         _ => anyhow::bail!("modo desconhecido: {modo} (win, ssh, emoji, files, web)"),
