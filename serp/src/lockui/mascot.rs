@@ -216,6 +216,10 @@ pub struct Iguana {
     retarget: f64,
     t: f64,
     pub happy: f64,
+    /// dormindo: para de andar, fecha os olhos e solta "Zzz"
+    pub sleeping: bool,
+    /// segundos de bravura que faltam (senha errada)
+    angry: f64,
     legs: [Leg; 4],
     rng: Rng,
 }
@@ -236,6 +240,8 @@ impl Iguana {
             retarget: 0.0,
             t: 0.0,
             happy: 0.0,
+            sleeping: false,
+            angry: 0.0,
             legs: [Leg::new(true, -1.0), Leg::new(true, 1.0), Leg::new(false, -1.0), Leg::new(false, 1.0)],
             rng: Rng(if seed == 0 { 0x9E37_79B9_7F4A_7C15 } else { seed }),
         };
@@ -244,6 +250,16 @@ impl Iguana {
         g.waypoint();
         g.update_legs(1.0, true);
         g
+    }
+
+    /// Fica brava por alguns segundos (andar mais rápido, olhos estreitos, sobrancelhas).
+    pub fn anger(&mut self) {
+        self.angry = 2.6;
+        self.sleeping = false;
+    }
+
+    pub fn is_angry(&self) -> bool {
+        self.angry > 0.0
     }
 
     fn waypoint(&mut self) {
@@ -313,6 +329,7 @@ impl Iguana {
     pub fn step(&mut self, dt: f64, typing: bool, pill: Option<(f64, f64, f64, f64)>) {
         self.t += dt;
         self.happy = (self.happy - dt).max(0.0);
+        self.angry = (self.angry - dt).max(0.0);
         let s = self.s;
         let head = self.spine[0];
         if self.pause > 0.0 {
@@ -334,17 +351,20 @@ impl Iguana {
         let dist = to_t.len();
         let typing = typing && pill.is_some();
         let stop = if typing { 14.0 } else { 24.0 * s };
-        let want = if !typing && self.pause > 0.0 {
+        let boost = if self.angry > 0.0 { 1.55 } else { 1.0 }; // brava: pisa mais forte
+        let want = if self.sleeping {
+            0.0
+        } else if !typing && self.pause > 0.0 {
             0.0
         } else if dist > stop {
-            (135.0 * SPEED).min((dist - stop) * 1.9 * SPEED)
+            (135.0 * SPEED * boost).min((dist - stop) * 1.9 * SPEED * boost)
         } else {
             0.0
         };
         let d = if dist > 1e-4 { V(to_t.0 / dist, to_t.1 / dist) } else { V(1.0, 0.0) };
         let diff = wrap_angle(d.1.atan2(d.0) - self.head_angle);
         self.head_angle += diff * (dt * 3.6 * SPEED).min(1.0);
-        let ratio = want / (135.0 * SPEED);
+        let ratio = want / (135.0 * SPEED * boost);
         self.walk_phase += dt * (3.6 + ratio * 6.0) * SPEED;
         let ang = self.head_angle + self.walk_phase.sin() * 0.22 * ratio;
         let dv = V(ang.cos() * want, ang.sin() * want);
@@ -444,6 +464,28 @@ impl Iguana {
         self.draw_head(&p, col, sp[0], sp[1]);
     }
 
+    /// "Zzz" da iguana dormindo. Fica num passo à parte porque deve aparecer POR CIMA da interface (avatar, textos).
+    pub fn draw_zzz(&self, cr: &Context, col: &Colors) {
+        let p = Paint::new(cr);
+        let s = self.s;
+        let head = self.spine[0];
+        if !self.sleeping {
+            return;
+        }
+        {
+            for k in 0..3 {
+                let ph = (self.t * 0.45 + k as f64 / 3.0).fract();
+                let sz = (3.5 + 4.5 * ph) * s;
+                let (zx, zy) = (head.0 + (14.0 + 12.0 * ph) * s, head.1 - (16.0 + 34.0 * ph) * s);
+                let a = ((1.0 - ph) * 230.0) as u8;
+                let pts = [V(zx - sz, zy - sz), V(zx + sz, zy - sz), V(zx - sz, zy + sz), V(zx + sz, zy + sz)];
+                // contorno escuro por baixo e traço claro por cima: aparece em fundo claro e escuro
+                p.polyline(&pts, [0, 0, 0, a / 2], 4.2 * s);
+                p.polyline(&pts, [col.crest[0], col.crest[1], col.crest[2], a], 2.2 * s);
+            }
+        }
+    }
+
     fn draw_leg(&self, p: &Paint, col: &Colors, anchor: V, leg: &Leg) {
         let s = self.s;
         let (side, front, prog) = (leg.side, leg.front, leg.prog);
@@ -526,11 +568,14 @@ impl Iguana {
         for sd in [-1.0, 1.0] {
             p.ellipse(w(19.2, sd * 4.3), 1.6 * s, 1.1 * s, ang + sd * 0.2, col.pink, None);
         }
-        let blush = [col.pink[0], col.pink[1], col.pink[2], if self.happy > 0.0 { 158 } else { 87 }];
+        let blush_a = if self.angry > 0.0 { 200 } else if self.happy > 0.0 { 158 } else { 87 };
+        let tint = if self.angry > 0.0 { col.iris } else { col.pink };
+        let blush = [tint[0], tint[1], tint[2], blush_a];
         for sd in [-1.0, 1.0] {
             p.ellipse(w(1.5, sd * 12.0), 4.2 * s, 2.6 * s, ang, blush, None);
         }
-        let blink = (self.t * 0.85).sin() > 0.985 || self.happy > 0.0;
+        let blink = (self.t * 0.85).sin() > 0.985 || self.happy > 0.0 || self.sleeping;
+        let narrow = if self.angry > 0.0 { 0.55 } else { 1.0 };
         for sd in [-1.0, 1.0] {
             let (ex, ey) = (8.2, sd * 11.2);
             let ep = w(ex, ey);
@@ -541,9 +586,13 @@ impl Iguana {
                 let line: Vec<V> = (0..=8).map(|k| quad(b0, bc, b1, k as f64 / 8.0)).collect();
                 p.polyline(&line, col.outline, 1.7 * s);
             } else {
-                p.ellipse(ep, 4.5 * s, 3.4 * s, er, col.iris, None);
-                p.ellipse(w(ex + 0.6, ey), 1.9 * s, 2.3 * s, er, col.pupil, None);
+                p.ellipse(ep, 4.5 * s, 3.4 * s * narrow, er, col.iris, None);
+                p.ellipse(w(ex + 0.6, ey), 1.9 * s, 2.3 * s * narrow, er, col.pupil, None);
                 p.circle(w(ex + 1.6, ey - sd * 1.1), 1.5 * s, col.white);
+            }
+            if self.angry > 0.0 {
+                // sobrancelha: o lado de fora fica mais para trás e o de dentro mais para a frente (cara de brava)
+                p.capsule(w(ex - 3.6, ey + sd * 3.4), w(ex + 3.4, ey - sd * 1.6), 2.0 * s, col.pupil);
             }
         }
     }
@@ -712,5 +761,48 @@ mod tests {
     fn hex_invalido_nao_quebra() {
         assert_eq!(hex("#ff8000"), [255, 128, 0]);
         assert_eq!(hex("zz"), [128, 128, 128]);
+    }
+
+    #[test]
+    fn dormindo_nao_anda_e_acordar_volta_a_andar() {
+        let mut g = Iguana::new(1920.0, 1080.0, 1.25, 11);
+        for _ in 0..40 {
+            g.step(0.05, false, None);
+        }
+        g.sleeping = true;
+        for _ in 0..40 {
+            g.step(0.05, false, None); // deixa a velocidade zerar
+        }
+        let parada = g.head();
+        for _ in 0..200 {
+            g.step(0.05, false, None);
+        }
+        let (x, y) = g.head();
+        assert!(((x - parada.0).powi(2) + (y - parada.1).powi(2)).sqrt() < 2.0, "andou dormindo");
+        g.sleeping = false;
+        for _ in 0..400 {
+            g.step(0.05, false, None);
+        }
+        let (x2, y2) = g.head();
+        assert!(((x2 - parada.0).powi(2) + (y2 - parada.1).powi(2)).sqrt() > 30.0, "não acordou");
+    }
+
+    #[test]
+    fn brava_passa_e_acorda_quem_dormia() {
+        let mut g = Iguana::new(800.0, 600.0, 1.25, 5);
+        g.sleeping = true;
+        g.anger();
+        assert!(g.is_angry() && !g.sleeping);
+        for _ in 0..60 {
+            g.step(0.05, false, None);
+        }
+        assert!(!g.is_angry(), "a bravura deveria passar em ~2,6 s");
+        let surf = cairo::ImageSurface::create(cairo::Format::ARgb32, 800, 600).unwrap();
+        let cr = Context::new(&surf).unwrap();
+        g.anger();
+        g.draw(&cr, &Colors::albina());
+        g.angry = 0.0;
+        g.sleeping = true;
+        g.draw(&cr, &Colors::albina());
     }
 }

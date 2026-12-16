@@ -39,6 +39,71 @@ pub struct Opts {
     pub demo: bool,
     pub demo_seconds: f64,
     pub demo_typed: usize,
+    /// a iguana dorme quando você fica parado e fica brava na senha errada
+    pub moods: bool,
+    pub sleep_after: u32,
+    /// chip com a mídia tocando e chip com o NÚMERO de notificações que chegaram (nunca o conteúdo)
+    pub media: bool,
+    pub notif_count: bool,
+    /// só para capturas de tela: força o humor ("sleep" ou "angry")
+    pub demo_mood: Option<String>,
+}
+
+/// Dados dos chips, atualizados em segundo plano (os comandos externos não travam a tela).
+#[derive(Default, Clone)]
+struct Extras {
+    media: Option<String>,
+    notifs: u32,
+}
+
+/// "Artista — Título" para o chip; vazio quando nada está tocando (ou pausado sem título).
+pub fn media_chip(status: &str, artist: &str, title: &str) -> Option<String> {
+    let (st, a, t) = (status.trim(), artist.trim(), title.trim());
+    if (st != "Playing" && st != "Paused") || t.is_empty() {
+        return None;
+    }
+    let mut txt = if a.is_empty() { t.to_string() } else { format!("{a} — {t}") };
+    if txt.chars().count() > 46 {
+        txt = txt.chars().take(45).collect::<String>() + "…";
+    }
+    Some(format!("{}\u{1}{txt}", if st == "Paused" { "󰏤" } else { "󰎇" }))
+}
+
+/// `dunstctl count waiting` imprime só o número.
+pub fn parse_count(out: &str) -> u32 {
+    out.trim().parse().unwrap_or(0)
+}
+
+fn poll_extras(media: bool, notifs: bool, shared: std::sync::Arc<std::sync::Mutex<Extras>>) {
+    // NORI_FAKE_EXTRAS="Artista|Título|3": valores de mentira, só para capturas de tela e testes
+    if let Ok(f) = std::env::var("NORI_FAKE_EXTRAS") {
+        let p: Vec<&str> = f.split('|').collect();
+        if let Ok(mut g) = shared.lock() {
+            *g = Extras { media: if media { media_chip("Playing", p.first().unwrap_or(&""), p.get(1).unwrap_or(&"")) } else { None }, notifs: if notifs { p.get(2).and_then(|n| n.parse().ok()).unwrap_or(0) } else { 0 } };
+        }
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            let mut e = Extras::default();
+            if media {
+                if let Ok(o) = Command::new("playerctl").args(["metadata", "--format", "{{status}}\u{1f}{{artist}}\u{1f}{{title}}"]).stderr(Stdio::null()).output() {
+                    let t = String::from_utf8_lossy(&o.stdout).to_string();
+                    let mut p = t.trim_end().split('\u{1f}');
+                    e.media = media_chip(p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
+                }
+            }
+            if notifs {
+                if let Ok(o) = Command::new("dunstctl").args(["count", "waiting"]).stderr(Stdio::null()).output() {
+                    e.notifs = parse_count(&String::from_utf8_lossy(&o.stdout));
+                }
+            }
+            if let Ok(mut g) = shared.lock() {
+                *g = e;
+            }
+            std::thread::sleep(Duration::from_millis(2500));
+        }
+    });
 }
 
 pub(crate) type Rgb = [f64; 3];
@@ -376,6 +441,7 @@ struct App<'a> {
     compose: Option<xkb::compose::State>,
     auth: Option<(Child, Instant)>,
     last_input: Instant,
+    extras: std::sync::Arc<std::sync::Mutex<Extras>>,
     screen_off: bool,
     dunst_was: Option<bool>,
     minute: String,
@@ -410,6 +476,12 @@ impl<'a> App<'a> {
                 }
                 if m.primary && ui_too {
                     self.draw_ui(&cr, m.w as f64, m.h as f64);
+                }
+                if let Some(ig) = &self.iguana {
+                    cr.save().ok();
+                    cr.translate(-mrect.x, -mrect.y);
+                    ig.draw_zzz(&cr, &self.colors); // por cima da interface
+                    cr.restore().ok();
                 }
                 if fading {
                     let _ = cr.pop_group_to_source();
@@ -518,6 +590,15 @@ impl<'a> App<'a> {
         if !self.layout_name.is_empty() {
             chips.push(("󰌌", self.layout_name.clone()));
         }
+        let ex = self.extras.lock().map(|g| g.clone()).unwrap_or_default();
+        if ex.notifs > 0 {
+            chips.push(("󰂚", format!("{}", ex.notifs)));
+        }
+        if let Some(m) = &ex.media {
+            if let Some((ic, txt)) = m.split_once('\u{1}') {
+                chips.push((if ic == "󰏤" { "󰏤" } else { "󰎇" }, txt.to_string()));
+            }
+        }
         if !chips.is_empty() {
             let widths: Vec<f64> = chips.iter().map(|(i, t)| layout(cr, i, "Symbols Nerd Font Mono", 18.0 * sc, false).pixel_size().0 as f64 + 10.0 * sc + layout(cr, t, font, 18.0 * sc, false).pixel_size().0 as f64 + 36.0 * sc).collect();
             let total: f64 = widths.iter().sum::<f64>() + 12.0 * sc * (widths.len() as f64 - 1.0);
@@ -585,6 +666,11 @@ impl<'a> App<'a> {
     }
 
     fn auth_failed(&mut self, why: &str) {
+        if self.o.moods {
+            if let Some(ig) = &mut self.iguana {
+                ig.anger();
+            }
+        }
         self.ui.busy = false;
         self.ui.tries += 1;
         self.ui.wrong = 1.0;
@@ -777,12 +863,16 @@ pub fn run(o: &Opts) -> Result<()> {
         compose,
         auth: None,
         last_input: Instant::now(),
+        extras: std::sync::Arc::new(std::sync::Mutex::new(Extras::default())),
         screen_off: false,
         dunst_was: None,
         minute: strftime("%H:%M"),
     };
     if o.demo {
         app.ui.typed = o.demo_typed;
+    }
+    if o.media || o.notif_count {
+        poll_extras(o.media, o.notif_count, app.extras.clone());
     }
 
     let a0 = if o.fade_ms > 0.0 { 0.0 } else { 1.0 };
@@ -921,6 +1011,16 @@ pub fn run(o: &Opts) -> Result<()> {
             let typing = app.ui.typed > 0;
             let mut dirty: Option<Rect> = None;
             if let Some(ig) = &mut app.iguana {
+                if o.moods {
+                    ig.sleeping = match o.demo_mood.as_deref() {
+                        Some("sleep") => true,
+                        Some(_) => false,
+                        None => !app.ui.busy && app.last_input.elapsed() > Duration::from_secs(o.sleep_after.max(5) as u64),
+                    };
+                    if o.demo_mood.as_deref() == Some("angry") && !ig.is_angry() {
+                        ig.anger();
+                    }
+                }
                 ig.step(dt, typing, Some(pill));
                 let (bx, by, bw, bh) = ig.bbox();
                 let now = Rect { x: bx, y: by, w: bw, h: bh };
@@ -1059,6 +1159,23 @@ mod tests {
         assert_eq!(a.union(b), Rect { x: 0.0, y: 0.0, w: 15.0, h: 15.0 });
         assert_eq!(a.clip(b), Some(Rect { x: 5.0, y: 5.0, w: 5.0, h: 5.0 }));
         assert_eq!(a.clip(Rect { x: 50.0, y: 50.0, w: 1.0, h: 1.0 }), None);
+    }
+
+    #[test]
+    fn chip_de_midia() {
+        assert_eq!(media_chip("Playing", "Nirvana", "Something in the Way").as_deref(), Some("󰎇\u{1}Nirvana — Something in the Way"));
+        assert_eq!(media_chip("Paused", "", "Faixa").as_deref(), Some("󰏤\u{1}Faixa"));
+        assert_eq!(media_chip("Stopped", "a", "b"), None);
+        assert_eq!(media_chip("Playing", "a", ""), None);
+        let longo = media_chip("Playing", &"a".repeat(40), &"b".repeat(40)).unwrap();
+        assert!(longo.chars().count() <= 49 && longo.ends_with('…'));
+    }
+
+    #[test]
+    fn contagem_de_notificacoes() {
+        assert_eq!(parse_count("3\n"), 3);
+        assert_eq!(parse_count(""), 0);
+        assert_eq!(parse_count("erro"), 0);
     }
 
     #[test]

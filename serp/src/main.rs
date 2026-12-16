@@ -158,6 +158,9 @@ enum Cmd {
         /// finge N caracteres digitados
         #[arg(long, default_value_t = 0)]
         typed: usize,
+        /// força o humor da iguana (sleep | angry), para capturas
+        #[arg(long)]
+        mood: Option<String>,
     },
     /// Bloqueia a tela (relógio, data, campo de senha e a iguana Nori); usado pelo lock.sh e pelo xss-lock
     Lock {
@@ -561,13 +564,14 @@ fn main() -> Result<()> {
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
         Some(Cmd::LockPam) => std::process::exit(lockui::pam::cli_check()),
-        Some(Cmd::LockDemo { seconds, typed }) => {
+        Some(Cmd::LockDemo { seconds, typed, mood }) => {
             let (pal, _) = palette::resolve(&s)?;
             let img = lock::background(&s, lock::screen_size());
             let mut o = lock::ui_opts(&s, &pal, img.as_deref(), None);
             o.demo = true;
             o.demo_seconds = seconds;
             o.demo_typed = typed;
+            o.demo_mood = mood;
             lockui::run(&o)?
         }
         Some(Cmd::Dnd { action }) => notif::dnd(&action)?,

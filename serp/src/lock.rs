@@ -158,6 +158,11 @@ pub fn ui_opts(s: &Settings, pal: &Palette, img: Option<&Path>, kill_pid: Option
         demo: false,
         demo_seconds: 0.0,
         demo_typed: 0,
+        moods: s.lock.moods,
+        sleep_after: s.lock.sleep_after,
+        media: s.lock.media,
+        notif_count: s.lock.notif_count,
+        demo_mood: None,
     }
 }
 
