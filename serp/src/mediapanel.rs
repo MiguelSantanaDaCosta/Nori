@@ -2,14 +2,17 @@
 //! aleatório, anterior, play/pausa, próxima, repetir, volume do player e, havendo vários players, um chip para cada.
 //!
 //! Mouse: clique/arraste na barra de progresso para ir a um ponto da faixa; arraste o volume ou role sobre ele.
-//! Teclado: Espaço play/pausa · ←/→ voltam/avançam 5 s · ↑/↓ volume · N/P próxima/anterior · Esc fecha.
+//! Embaixo do player fica o equalizador de 10 bandas (liga/desliga, predefinições, faders e espectro ao vivo; ver eq.rs).
+//! Teclado: E liga/desliga o EQ · Espaço play/pausa · ←/→ voltam/avançam 5 s · ↑/↓ volume · N/P próxima/anterior · Esc fecha.
 //! Usa `playerctl` (qualquer player MPRIS: navegador, Spotify, mpv...).
+use crate::eq;
 use crate::lockui::{Anchor, Rgb, kb_names, layout, rrect, text_at};
 use crate::{config::Settings, palette};
 use anyhow::{Context as _, Result, bail};
 use cairo::{Context, Format, ImageSurface};
 use std::process::{Command, Stdio};
 use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
@@ -21,16 +24,23 @@ use x11rb::wrapper::ConnectionExt as _;
 use xkbcommon::xkb;
 
 const W: f64 = 360.0;
-const H: f64 = 508.0;
+const H: f64 = 750.0;
 const PAD: f64 = 18.0;
-const COVER: f64 = 208.0;
+const COVER: f64 = 170.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
 const PROG_X0: f64 = PAD + 44.0;
 const PROG_X1: f64 = W - PAD - 44.0;
-const PROG_Y: f64 = 330.0;
-const CTRL_Y: f64 = 376.0;
-const VOL_Y: f64 = 442.0;
-const CHIP_Y: f64 = 470.0;
+const PROG_Y: f64 = 290.0;
+const CTRL_Y: f64 = 334.0;
+const VOL_Y: f64 = 392.0;
+// equalizador (embaixo do player)
+const EQ_HEAD_Y: f64 = 424.0;
+const EQ_PRE_Y: f64 = 454.0;
+const EQ_BOX_Y: f64 = 492.0;
+const EQ_BOX_H: f64 = 200.0;
+const FAD_TOP: f64 = 514.0;
+const FAD_BOT: f64 = 646.0;
+const CHIP_Y: f64 = 706.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
@@ -49,6 +59,8 @@ pub struct Info {
 
 enum Ev {
     Info(Option<Info>, Vec<String>),
+    /// resultado de ligar/desligar o EQ: (erro, está ligado agora)
+    Eq(Option<String>, bool),
 }
 
 fn out(args: &[&str]) -> String {
@@ -101,6 +113,7 @@ fn read(player: Option<&str>) -> (Option<Info>, Vec<String>) {
     (info, players)
 }
 
+#[derive(Clone, Copy)]
 struct Pal {
     bg: Rgb,
     surface: Rgb,
@@ -108,6 +121,8 @@ struct Pal {
     text: Rgb,
     subtext: Rgb,
     primary: Rgb,
+    secondary: Rgb,
+    tertiary: Rgb,
     on_primary: Rgb,
 }
 
@@ -126,6 +141,9 @@ enum Hit {
     Seek,
     Vol,
     Chip(usize),
+    EqSwitch,
+    Preset(usize),
+    Fader(usize),
 }
 
 struct App {
@@ -149,6 +167,36 @@ struct App {
     hover: Option<Hit>,
     quit: bool,
     dirty: bool,
+    // equalizador
+    eq_on: bool,
+    gains: [f32; 10],
+    preset: String,
+    bars: [f32; 10],
+    raw: Arc<Mutex<[f32; 10]>>,
+    live: Arc<AtomicBool>,
+    last_push: Instant,
+    t0: Instant,
+    msg: Option<(String, Instant)>,
+}
+
+fn fader_x(i: usize) -> f64 {
+    let x0 = PAD + 30.0;
+    let cw = (W - PAD - x0) / 10.0;
+    x0 + cw * (i as f64 + 0.5)
+}
+
+fn gain_y(g: f32) -> f64 {
+    FAD_BOT - (g as f64 + 12.0) / 24.0 * (FAD_BOT - FAD_TOP)
+}
+
+fn y_gain(y: f64) -> f32 {
+    ((FAD_BOT - y) / (FAD_BOT - FAD_TOP) * 24.0 - 12.0).clamp(-12.0, 12.0) as f32
+}
+
+fn preset_rect(i: usize) -> (f64, f64, f64, f64) {
+    let n = eq::PRESETS.len() as f64;
+    let cw = (W - 2.0 * PAD - 5.0 * (n - 1.0)) / n;
+    (PAD + i as f64 * (cw + 5.0), EQ_PRE_Y, cw, 26.0)
 }
 
 fn ctrl_x(i: usize) -> f64 {
@@ -180,6 +228,22 @@ impl App {
         }
         if (VOL_Y - 16.0..=VOL_Y + 16.0).contains(&y) && (PROG_X0 - 8.0..=PROG_X1 + 8.0).contains(&x) {
             return Some(Hit::Vol);
+        }
+        if (EQ_HEAD_Y - 2.0..=EQ_HEAD_Y + 28.0).contains(&y) && x >= W - PAD - 112.0 {
+            return Some(Hit::EqSwitch);
+        }
+        for i in 0..eq::PRESETS.len() {
+            let (rx, ry, rw, rh) = preset_rect(i);
+            if x >= rx && x <= rx + rw && y >= ry && y <= ry + rh {
+                return Some(Hit::Preset(i));
+            }
+        }
+        if (FAD_TOP - 12.0..=FAD_BOT + 12.0).contains(&y) {
+            for i in 0..10 {
+                if (x - fader_x(i)).abs() < 15.0 {
+                    return Some(Hit::Fader(i));
+                }
+            }
         }
         if self.players.len() > 1 && (CHIP_Y..=CHIP_Y + 28.0).contains(&y) {
             let n = self.players.len().min(4);
@@ -260,6 +324,25 @@ impl App {
                 self.drag = Some(Hit::Vol);
                 self.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0));
             }
+            Hit::EqSwitch => {
+                self.eq_on = !self.eq_on;
+                self.msg = Some((if self.eq_on { "Ligando o equalizador…".into() } else { "Desligando o equalizador…".into() }, Instant::now()));
+                let (tx, want) = (self.tx.clone(), self.eq_on);
+                std::thread::spawn(move || {
+                    let r = if want { eq::start() } else { eq::stop() };
+                    let _ = tx.send(Ev::Eq(if r.is_ok() { None } else { Some(format!("EQ: {:#}", r.unwrap_err()).chars().take(60).collect()) }, eq::chain_pid().is_some() && eq::default_sink() == eq::SINK));
+                });
+            }
+            Hit::Preset(i) => {
+                let (id, _, g) = eq::PRESETS[i];
+                self.gains = g;
+                self.preset = id.into();
+                eq::set_gains(g, id);
+            }
+            Hit::Fader(i) => {
+                self.drag = Some(Hit::Fader(i));
+                // o clique é tratado em set_gain (precisa do y): ver ButtonPress
+            }
             Hit::Chip(i) => {
                 if let Some(p) = self.players.get(i).cloned() {
                     if let Ok(mut g) = self.chosen.lock() {
@@ -296,6 +379,7 @@ impl App {
                 self.set_vol(v)
             }
             _ => match utf8.as_str() {
+                "e" | "E" => self.click(Hit::EqSwitch, 0.0),
                 "n" | "N" => self.pc(&["next"]),
                 "p" | "P" => self.pc(&["previous"]),
                 _ => {}
@@ -320,7 +404,8 @@ impl App {
         self.load_cover();
         let pos = self.cur_pos();
         let cr = Context::new(&self.frame).unwrap();
-        let p = &self.pal;
+        let pal = self.pal;
+        let p = &pal;
         let font = self.font.clone();
         let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
         col(p.bg);
@@ -347,6 +432,7 @@ impl App {
         let Some(i) = self.info.clone() else {
             text_at(&cr, "Nada tocando", &font, W / 2.0, cy + COVER + 24.0, 18.0, p.text, 1.0, true, Anchor::Center, false);
             text_at(&cr, "Abra um player para controlar aqui", &font, W / 2.0, cy + COVER + 52.0, 12.0, p.subtext, 1.0, false, Anchor::Center, false);
+            self.draw_eq(&cr);
             return;
         };
         let clip_c = |cr: &Context, t: &str, y: f64, px: f64, c: Rgb, bold: bool| {
@@ -448,6 +534,94 @@ impl App {
                 text_at(&cr, short, &font, PAD + k as f64 * cw + cw / 2.0, CHIP_Y + 6.0, 12.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
             }
         }
+        self.draw_eq(&cr);
+    }
+
+    fn set_gain(&mut self, band: usize, y: f64, commit: bool) {
+        self.gains[band] = (y_gain(y) * 2.0).round() / 2.0;
+        self.preset.clear();
+        self.dirty = true;
+        if commit || self.last_push.elapsed() > Duration::from_millis(60) {
+            self.last_push = Instant::now();
+            eq::set_gains(self.gains, "");
+        }
+    }
+
+    fn draw_eq(&mut self, cr: &Context) {
+        let p = &self.pal;
+        let font = self.font.clone();
+        let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
+        let mixc = |a: Rgb, b: Rgb, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+        let ramp = |t: f64| if t < 0.5 { mixc(p.primary, p.secondary, t * 2.0) } else { mixc(p.secondary, p.tertiary, (t - 0.5) * 2.0) };
+        text_at(cr, "Equalizador", &font, PAD, EQ_HEAD_Y + 2.0, 15.0, p.text, 1.0, true, Anchor::Left, false);
+        rrect(cr, W - PAD - 108.0, EQ_HEAD_Y - 2.0, 108.0, 28.0, 14.0);
+        col(if self.eq_on { p.primary } else { p.surface_hi });
+        let _ = cr.fill();
+        text_at(cr, if self.eq_on { "EQ ligado" } else { "EQ desligado" }, &font, W - PAD - 54.0, EQ_HEAD_Y + 3.0, 12.0, if self.eq_on { p.on_primary } else { p.subtext }, 1.0, true, Anchor::Center, false);
+        for (i, (id, name, _)) in eq::PRESETS.iter().enumerate() {
+            let (rx, ry, rw, rh) = preset_rect(i);
+            let sel = self.preset == *id;
+            rrect(cr, rx, ry, rw, rh, 13.0);
+            col(if sel { p.primary } else if self.hover == Some(Hit::Preset(i)) { p.surface_hi } else { p.surface });
+            let _ = cr.fill();
+            text_at(cr, name, &font, rx + rw / 2.0, ry + 5.0, 11.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
+        }
+        rrect(cr, PAD, EQ_BOX_Y, W - 2.0 * PAD, EQ_BOX_H, 14.0);
+        col(p.surface);
+        let _ = cr.fill();
+        let zero = gain_y(0.0);
+        for (db, label) in [(12.0f32, "+12"), (0.0, "0"), (-12.0, "−12")] {
+            let y = gain_y(db);
+            cr.new_path();
+            cr.set_line_width(1.0);
+            col(mixc(p.surface, p.subtext, if db == 0.0 { 0.45 } else { 0.18 }));
+            cr.move_to(PAD + 32.0, y);
+            cr.line_to(W - PAD - 6.0, y);
+            let _ = cr.stroke();
+            text_at(cr, label, &font, PAD + 26.0, y - 6.0, 9.0, p.subtext, 0.8, false, Anchor::Right, false);
+        }
+        let live = self.live.load(Ordering::Relaxed);
+        let cw = (W - PAD - (PAD + 30.0)) / 10.0;
+        for i in 0..10 {
+            let x = fader_x(i);
+            let c = ramp(i as f64 / 9.0);
+            let sh = self.bars[i] as f64 * (FAD_BOT - FAD_TOP);
+            if sh > 3.0 {
+                rrect(cr, x - cw * 0.3, FAD_BOT - sh, cw * 0.6, sh, 3.0);
+                cr.set_source_rgba(c[0], c[1], c[2], if live { 0.34 } else { 0.12 });
+                let _ = cr.fill();
+            }
+            cr.new_path();
+            cr.set_line_width(3.0);
+            col(p.surface_hi);
+            cr.move_to(x, FAD_TOP);
+            cr.line_to(x, FAD_BOT);
+            let _ = cr.stroke();
+            let ky = gain_y(self.gains[i]);
+            let active = if self.eq_on { c } else { mixc(c, p.subtext, 0.7) };
+            cr.set_line_width(3.5);
+            col(active);
+            cr.move_to(x, zero);
+            cr.line_to(x, ky);
+            let _ = cr.stroke();
+            let hot = self.hover == Some(Hit::Fader(i)) || self.drag == Some(Hit::Fader(i));
+            cr.new_path();
+            cr.arc(x, ky, if hot { 7.0 } else { 5.5 }, 0.0, std::f64::consts::TAU);
+            col(p.text);
+            let _ = cr.fill_preserve();
+            col(active);
+            cr.set_line_width(1.8);
+            let _ = cr.stroke();
+            text_at(cr, eq::LABELS[i], &font, x, FAD_BOT + 16.0, 9.5, p.subtext, 1.0, false, Anchor::Center, false);
+            if hot {
+                text_at(cr, &format!("{:+.1}", self.gains[i]), &font, x, (ky - 22.0).max(EQ_BOX_Y + 2.0), 10.0, p.text, 1.0, true, Anchor::Center, false);
+            }
+        }
+        if let Some((m, t)) = &self.msg {
+            if t.elapsed() < Duration::from_secs(5) {
+                text_at(cr, m, &font, W / 2.0, EQ_BOX_Y + EQ_BOX_H + 4.0, 10.5, p.subtext, 1.0, false, Anchor::Center, false);
+            }
+        }
     }
 
     fn present(&mut self) -> Result<()> {
@@ -534,6 +708,8 @@ fn run_inner(s: &Settings) -> Result<()> {
         text: rgb(&pal_map, "text", "#cdd6f4"),
         subtext: rgb(&pal_map, "subtext", "#a6adc8"),
         primary: rgb(&pal_map, "primary", "#cba6f7"),
+        secondary: rgb(&pal_map, "secondary", "#89b4fa"),
+        tertiary: rgb(&pal_map, "tertiary", "#a6e3a1"),
         on_primary: rgb(&pal_map, "on_primary", "#181825"),
     };
     let win = conn.generate_id()?;
@@ -591,6 +767,12 @@ fn run_inner(s: &Settings) -> Result<()> {
             std::thread::sleep(Duration::from_millis(900));
         }
     });
+    let raw = Arc::new(Mutex::new([0.0f32; 10]));
+    let live = Arc::new(AtomicBool::new(false));
+    let stop = Arc::new(AtomicBool::new(false));
+    let child_pid = Arc::new(Mutex::new(None));
+    crate::audiopanel::spawn_spectrum(raw.clone(), live.clone(), stop.clone(), child_pid.clone());
+    let eqst = eq::load();
     let mut app = App {
         conn,
         win,
@@ -611,9 +793,19 @@ fn run_inner(s: &Settings) -> Result<()> {
         hover: None,
         quit: false,
         dirty: true,
+        eq_on: eq::chain_pid().is_some() && eq::default_sink() == eq::SINK,
+        gains: eqst.gains,
+        preset: eqst.preset,
+        bars: [0.0; 10],
+        raw,
+        live,
+        last_push: Instant::now(),
+        t0: Instant::now(),
+        msg: None,
     };
     let mut moved = Instant::now();
     let mut tick = Instant::now();
+    let mut eq_t = Instant::now();
     while !app.quit {
         while let Some(ev) = app.conn.poll_for_event()? {
             match ev {
@@ -631,10 +823,18 @@ fn run_inner(s: &Settings) -> Result<()> {
                         1 => {
                             if let Some(h) = app.hit(x, y) {
                                 app.click(h, x);
+                                if let Hit::Fader(i) = h {
+                                    app.set_gain(i, y, false);
+                                }
                             }
                         }
                         4 | 5 => {
-                            if app.hit(x, y) == Some(Hit::Vol) || y > H - 90.0 {
+                            if let Some(Hit::Fader(i)) = app.hit(x, y) {
+                                app.gains[i] = (app.gains[i] + if e.detail == 4 { 0.5 } else { -0.5 }).clamp(-12.0, 12.0);
+                                app.preset.clear();
+                                eq::set_gains(app.gains, "");
+                                app.dirty = true;
+                            } else if app.hit(x, y) == Some(Hit::Vol) {
                                 let d = if e.detail == 4 { 0.05 } else { -0.05 };
                                 let v = app.info.as_ref().map(|i| i.vol).unwrap_or(0.5) + d;
                                 app.set_vol(v);
@@ -647,8 +847,10 @@ fn run_inner(s: &Settings) -> Result<()> {
                 }
                 Event::ButtonRelease(e) => {
                     if let Some(d) = app.drag.take() {
-                        if d == Hit::Seek {
-                            app.seek_x(e.event_x as f64, true);
+                        match d {
+                            Hit::Seek => app.seek_x(e.event_x as f64, true),
+                            Hit::Fader(i) => app.set_gain(i, e.event_y as f64, true),
+                            _ => {}
                         }
                     }
                 }
@@ -657,6 +859,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                     match app.drag {
                         Some(Hit::Seek) => app.seek_x(x, false),
                         Some(Hit::Vol) => app.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0)),
+                        Some(Hit::Fader(i)) => app.set_gain(i, e.event_y as f64, false),
                         _ => {
                             if moved.elapsed() > Duration::from_millis(16) {
                                 moved = Instant::now();
@@ -673,13 +876,36 @@ fn run_inner(s: &Settings) -> Result<()> {
                 _ => {}
             }
         }
-        while let Ok(Ev::Info(i, p)) = app.rx.try_recv() {
-            if app.drag.is_none() {
-                app.info = i;
-                app.players = p;
-                app.read_at = Instant::now();
-                app.dirty = true;
+        while let Ok(ev) = app.rx.try_recv() {
+            match ev {
+                Ev::Info(i, p) => {
+                    if app.drag.is_none() {
+                        app.info = i;
+                        app.players = p;
+                        app.read_at = Instant::now();
+                        app.dirty = true;
+                    }
+                }
+                Ev::Eq(err, on) => {
+                    app.eq_on = on;
+                    if let Some(e) = err {
+                        app.msg = Some((e, Instant::now()));
+                    }
+                    app.dirty = true;
+                }
             }
+        }
+        // espectro do EQ (~30 quadros/s)
+        if eq_t.elapsed() > Duration::from_millis(33) {
+            eq_t = Instant::now();
+            let raw = app.raw.lock().map(|g| *g).unwrap_or([0.0; 10]);
+            let live = app.live.load(Ordering::Relaxed);
+            let tt = app.t0.elapsed().as_secs_f32();
+            for i in 0..10 {
+                let target = if live { raw[i] } else { 0.05 + 0.03 * ((tt * 1.3 + i as f32 * 0.7).sin() * 0.5 + 0.5) };
+                app.bars[i] += (target - app.bars[i]) * 0.35;
+            }
+            app.dirty = true;
         }
         // a barra de progresso anda sozinha enquanto toca
         if app.info.as_ref().is_some_and(|i| i.status == "Playing") && tick.elapsed() > Duration::from_millis(250) {
@@ -691,6 +917,10 @@ fn run_inner(s: &Settings) -> Result<()> {
             app.present()?;
         }
         std::thread::sleep(Duration::from_millis(10));
+    }
+    stop.store(true, Ordering::Relaxed);
+    if let Some(pid) = child_pid.lock().ok().and_then(|g| *g) {
+        let _ = Command::new("kill").arg(pid.to_string()).status();
     }
     let _ = app.conn.ungrab_keyboard(x11rb::CURRENT_TIME);
     let _ = app.conn.ungrab_pointer(x11rb::CURRENT_TIME);

@@ -101,7 +101,7 @@ pub fn level(amp: f32) -> f32 {
     ((20.0 * (amp + 1e-7).log10() + 70.0) / 70.0).clamp(0.0, 1.0)
 }
 
-fn spawn_spectrum(shared: Arc<Mutex<[f32; 10]>>, live: Arc<AtomicBool>, stop: Arc<AtomicBool>, child_pid: Arc<Mutex<Option<u32>>>) {
+pub(crate) fn spawn_spectrum(shared: Arc<Mutex<[f32; 10]>>, live: Arc<AtomicBool>, stop: Arc<AtomicBool>, child_pid: Arc<Mutex<Option<u32>>>) {
     std::thread::spawn(move || {
         const N: usize = 4096;
         const HOP: usize = 1024;
