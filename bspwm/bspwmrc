@@ -62,7 +62,7 @@ bspc config pointer_action1       move
 bspc config pointer_action3       resize_corner
 bspc config click_to_focus        button1
 
-# ── cores padrão (theme.sh sobrescreve com as do matugen) ────────────────────
+# ── cores padrão (generated/bspwm.sh sobrescreve com as do matugen) ────────────────────
 bspc config normal_border_color  "#44474e"
 bspc config active_border_color  "#44474e"
 bspc config focused_border_color "#a8c8ff"

@@ -228,7 +228,6 @@ mod tests {
         s.schedule.night_light = true;
         s.schedule.day_start = "00:00".into();
         s.schedule.night_start = "23:59".into(); // quase sempre dia
-        let _ = std::fs::remove_file(paths::state_dir().join("schedule-manual"));
         let mut e = s.clone();
         overlay(&mut e);
         assert!(e.theme.mode == "light" || e.theme.mode == "dark");

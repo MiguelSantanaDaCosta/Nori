@@ -803,7 +803,7 @@ pub struct Lock {
     pub ring: bool,
     pub ring_radius: u32,
     pub time_size: u32,
-    /// "serp" = tela própria (relógio grande, dragão, campo de senha) · "i3lock" = i3lock-color com anel
+    /// "serp" = tela própria (relógio grande, iguana Nori, campo de senha) · "i3lock" = i3lock-color com anel
     pub engine: String,
     /// mascote (iguana albina) que passeia pela tela de bloqueio e espia o campo de senha (só no engine serp)
     pub mascot: bool,

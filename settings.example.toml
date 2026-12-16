@@ -1,4 +1,6 @@
-# Exemplo de configuração do serp (valores padrão). Copie para settings.toml ou apenas rode `serp`.
+# Exemplo de configuração do Nori/serp: TODOS os valores padrão. Copie para settings.toml ou apenas rode `nori` (o configurador cria o arquivo).
+# Gerado por `serp defaults`: não precisa listar tudo — qualquer chave ausente usa o padrão.
+
 monitors = []
 autostart = []
 rules = []
@@ -29,9 +31,15 @@ monitor = "primary"
 workspace_style = "dots"
 clock_24h = true
 show_seconds = true
+ws_anim_ms = 140
+style = "islands"
+island_opacity = 92
+battery_style = "circle"
+preset = "ilhas"
 
 [bar.modules]
 power = true
+settings = true
 workspaces = true
 media = true
 clock = true
@@ -47,6 +55,8 @@ ports = false
 vpn = false
 disks = false
 resources = false
+title = true
+sysmon = true
 
 [launcher]
 width = 620
@@ -56,7 +66,27 @@ lines = 8
 position = "center"
 icons = true
 icon_theme = "Papirus-Dark"
-placeholder = "Pesquise apps ou digite um comando..."
+placeholder = "O que a Nori procura hoje?"
+calculator = true
+extra_modes = true
+web_engine = "duckduckgo"
+layout = "painel"
+columns = 3
+avatar = true
+mode_bar = true
+search_icon = true
+border = 2
+border_color = "primary"
+selected = "preenchido"
+icon_size = 32
+item_radius = 12
+padding = 14
+input_position = "top"
+font_size = 0
+two_line = true
+hints = true
+greeting = "Olá, {user}"
+preset = "nori"
 
 [theme]
 matugen = true
@@ -68,6 +98,8 @@ wallpaper_dir = "~/Pictures/Wallpapers"
 wallpaper_mode = "last"
 slideshow = false
 slideshow_min = 30
+wallpaper_fade = true
+wallpaper_fade_ms = 1100
 
 [fonts]
 ui = "Iosevka Nerd Font"
@@ -94,7 +126,9 @@ interval_min = 15
 
 [icons]
 pack = "material"
+levels = true
 power = ""
+settings = ""
 prev = ""
 play = ""
 pause = ""
@@ -142,14 +176,32 @@ close_ms = 160
 close_scale = 92
 geometry = true
 geometry_ms = 280
+fullscreen = true
+fullscreen_ms = 800
+fullscreen_curve = "hypr-overshot"
+fullscreen_bezier = "0.13,0.99,0.29,1.05"
+fullscreen_fade = false
+fullscreen_fade_from = 85
 focus = true
 focus_ms = 180
 workspace = true
 workspace_ms = 300
+workspace_style = "slide"
+workspace_curve = "follow"
+workspace_gap_ms = 0
+workspace_settle_ms = 60
 popups = true
 popup_style = "zoom"
 popup_ms = 180
 popup_scale = 92
+menu_roll = false
+menu_roll_ms = 140
+lock = true
+lock_ms = 200
+spring_stiffness = 140
+spring_mass = 50
+spring_damping = 14
+spring_clamp = true
 
 [night]
 enabled = false
@@ -184,6 +236,59 @@ video_fps = 60
 video_desktop_audio = true
 video_mic = false
 
+[lock]
+source = "wallpaper"
+blur = 0
+dim = 20
+clock = true
+date = true
+ring = true
+ring_radius = 110
+time_size = 42
+engine = "serp"
+mascot = true
+mascot_scale = 125
+mascot_colors = "albina"
+screen_off = 60
+fade = true
+fade_ms = 900
+moods = true
+sleep_after = 25
+media = true
+notif_count = true
+
+[battery]
+warn = true
+low = 20
+very_low = 10
+critical = 5
+
+[perf]
+mode = "auto"
+on_battery = "bateria"
+battery_hz = 48
+power_profile = true
+
+[schedule]
+enabled = false
+day_start = "07:00"
+night_start = "19:00"
+day_wallpaper = ""
+night_wallpaper = ""
+night_light = true
+
+[media]
+width = 540
+height = 612
+
+[overview]
+columns = 5
+thumbnails = true
+
+[power]
+confirm = true
+lock_before_suspend = true
+
 [dev]
 interval = 5
 engine = "auto"
@@ -216,5 +321,14 @@ width = 340
 icon_size = 48
 max_visible = 5
 progress_bar = true
+right_click = "close_current"
+tint = 16
+opacity = 94
+show_app = true
+mascot = true
+frame = 2
+offset_x = 16
+offset_y = 16
+preset = "nori"
 
 [keybinds]

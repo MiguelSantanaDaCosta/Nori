@@ -250,7 +250,7 @@ pub fn start() {
     if running() {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = std::fs::canonicalize("/proc/self/exe") {
         let _ = Command::new("setsid").arg("-f").arg(exe).args(["clip", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 }

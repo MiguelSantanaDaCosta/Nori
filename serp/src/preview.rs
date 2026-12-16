@@ -138,6 +138,20 @@ impl Previews {
         self.pending.contains(key)
     }
 
+    /// A Nori (PNG de generated/) em resolução total, quando o terminal tem protocolo gráfico (kitty/ghostty). False = use o plano B.
+    pub fn mascot(&mut self, f: &mut Frame, area: Rect, file: &str) -> bool {
+        if !self.graphics() {
+            return false;
+        }
+        let key = format!("mascot:{file}");
+        if !self.slots.contains_key(&key) {
+            let Ok(img) = image::open(paths::root().join("generated").join(file)) else { return false };
+            let proto = Box::new(self.picker.new_resize_protocol(img));
+            self.slots.insert(key.clone(), Slot::Ready { proto, palette: None });
+        }
+        self.render(f, area, &key)
+    }
+
     /// Desenha a imagem em cache; false se ainda não existir.
     pub fn render(&mut self, f: &mut Frame, area: Rect, key: &str) -> bool {
         match self.slots.get_mut(key) {

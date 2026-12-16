@@ -55,6 +55,8 @@ enum Mode {
     Capture(Capture),
     ConfirmQuit,
     ConfirmClip,
+    /// busca global de configurações (tecla /)
+    Search { buf: String, idx: usize },
     /// tela alterada: confirmar em N segundos ou reverte sozinho
     DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg> },
 }
@@ -73,6 +75,12 @@ struct App {
     prev: Previews,
     show_prev: bool,
     side_rect: Rect,
+    /// linhas da barra lateral (cabeçalho de grupo = None, aba = Some(índice)) e a área da lista, para o clique
+    side_rows: Vec<Option<usize>>,
+    side_list: Rect,
+    /// arte da Nori na barra lateral (arquivo, linhas) e o último momento de atividade (ela dorme quando você some)
+    art: Option<(String, Vec<Line<'static>>)>,
+    last_input: Instant,
     presets: Vec<presets::Info>,
     preset_cache: HashMap<String, Settings>,
     /// wallpaper de um perfil completo carregado: aplicado ao salvar
@@ -166,6 +174,30 @@ fn keysym(code: KeyCode) -> Option<String> {
     })
 }
 
+/// A Nori desenhada com meios-blocos (▀▄): cada célula do terminal mostra dois pixels. `cols` x `rows` células.
+fn mascot_lines(file: &str, cols: u32, rows: u32) -> Vec<Line<'static>> {
+    let Ok(img) = image::open(paths::root().join("generated").join(file)) else { return vec![] };
+    let small = image::imageops::resize(&img.to_rgba8(), cols, rows * 2, image::imageops::FilterType::Triangle);
+    let px = |x: u32, y: u32| {
+        let p = small.get_pixel(x, y).0;
+        (p[3] > 60).then_some(Color::Rgb(p[0], p[1], p[2]))
+    };
+    (0..rows)
+        .map(|r| {
+            Line::from(
+                (0..cols)
+                    .map(|c| match (px(c, r * 2), px(c, r * 2 + 1)) {
+                        (Some(t), Some(b)) => Span::styled("▀", Style::new().fg(t).bg(b)),
+                        (Some(t), None) => Span::styled("▀", Style::new().fg(t)),
+                        (None, Some(b)) => Span::styled("▄", Style::new().fg(b)),
+                        (None, None) => Span::raw(" "),
+                    })
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect()
+}
+
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
@@ -181,7 +213,7 @@ impl App {
     fn new(prev: Previews) -> Result<Self> {
         let s = Settings::load()?;
         let (accent, swatches, pal) = load_palette();
-        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
+        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
         a.reload_presets();
         a.refresh_accent();
         Ok(a)
@@ -306,6 +338,11 @@ impl App {
 
     /// Chamado a cada ciclo do laço: expira a confirmação de tela. Devolve true se mudou algo.
     fn tick(&mut self) -> bool {
+        // a Nori pega no sono depois de um tempo sem você mexer (e acorda no primeiro toque)
+        let sleepy = self.last_input.elapsed() > Duration::from_secs(45);
+        if sleepy != self.art.as_ref().is_some_and(|(f, _)| f == "nori-grande-sono.png") && self.art.is_some() {
+            return true;
+        }
         if let Mode::DisplayConfirm { deadline, .. } = &self.mode {
             if Instant::now() >= *deadline {
                 if let Mode::DisplayConfirm { revert, .. } = std::mem::replace(&mut self.mode, Mode::Browse) {
@@ -558,6 +595,7 @@ impl App {
 
     // ── teclado ─────────────────────────────────────────────────────────────
     fn on_key(&mut self, k: KeyEvent) {
+        self.last_input = Instant::now();
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
             self.request_quit();
             return;
@@ -565,6 +603,35 @@ impl App {
         let mode = std::mem::replace(&mut self.mode, Mode::Browse);
         match mode {
             Mode::Browse => self.key_browse(k),
+            Mode::Search { mut buf, mut idx } => {
+                let found = schema::search(&buf, 12);
+                match k.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        if let Some(&(t, f)) = found.get(idx) {
+                            self.tab = t;
+                            self.sel[t] = f;
+                        }
+                    }
+                    KeyCode::Up => {
+                        idx = idx.saturating_sub(1);
+                        self.mode = Mode::Search { buf, idx };
+                    }
+                    KeyCode::Down => {
+                        idx = (idx + 1).min(found.len().saturating_sub(1));
+                        self.mode = Mode::Search { buf, idx };
+                    }
+                    KeyCode::Backspace => {
+                        buf.pop();
+                        self.mode = Mode::Search { buf, idx: 0 };
+                    }
+                    KeyCode::Char(c) => {
+                        buf.push(c);
+                        self.mode = Mode::Search { buf, idx: 0 };
+                    }
+                    _ => self.mode = Mode::Search { buf, idx },
+                }
+            }
             Mode::Text { path, title, mut buf } => match k.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter => {
@@ -828,14 +895,17 @@ impl App {
 
     /// Clique na lista de seções.
     fn on_mouse(&mut self, m: MouseEvent) {
+        self.last_input = Instant::now();
         if !matches!(self.mode, Mode::Browse) {
             return;
         }
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
-                let r = self.side_rect;
-                if m.column > r.x && m.column < r.x + r.width.saturating_sub(1) && m.row > r.y {
-                    self.goto_tab((m.row - r.y - 1) as usize);
+                let r = self.side_list;
+                if m.column >= r.x && m.column < r.x + r.width && m.row >= r.y && m.row < r.y + r.height {
+                    if let Some(Some(t)) = self.side_rows.get((m.row - r.y) as usize) {
+                        self.tab = *t;
+                    }
                 }
             }
             MouseEventKind::ScrollDown => self.tab = (self.tab + 1) % schema::tab_count(),
@@ -908,6 +978,7 @@ impl App {
             }
             KeyCode::Char('r') => self.reset(),
             KeyCode::Char('s') => self.save_apply(),
+            KeyCode::Char('/') => self.mode = Mode::Search { buf: String::new(), idx: 0 },
             KeyCode::Char('g') => {
                 let items: Vec<String> = (0..schema::tab_count()).map(|i| format!("{:>2}  {}", i + 1, schema::tab_name(i))).collect();
                 self.mode = Mode::Pick { target: Target::Tab, title: "Ir para a seção".into(), items, filter: String::new(), idx: self.tab, current: String::new() };
@@ -952,15 +1023,55 @@ impl App {
         let acc = Style::new().fg(self.accent);
 
         let dirty = if self.dirty() { Span::styled("  ● alterações não salvas", Style::new().fg(Color::Yellow)) } else { Span::raw("") };
-        f.render_widget(Paragraph::new(Line::from(vec![Span::styled(" serp ", acc.add_modifier(Modifier::BOLD | Modifier::REVERSED)), Span::raw(" configurador do bspwm-serp"), dirty])), title);
+        let crumb = if self.tab < schema::tab_count() { format!("{} › {}", schema::GROUPS[schema::group_of(schema::tab_name(self.tab))].0, schema::tab_name(self.tab)) } else { String::new() };
+        f.render_widget(Paragraph::new(Line::from(vec![Span::styled(" nori ", acc.add_modifier(Modifier::BOLD | Modifier::REVERSED)), Span::raw(format!(" configurador · {crumb}")), dirty])), title);
 
-        let [side, main] = Layout::horizontal([Constraint::Length(22), Constraint::Min(30)]).areas(body);
+        let [side, main] = Layout::horizontal([Constraint::Length(30), Constraint::Min(30)]).areas(body);
         self.side_rect = side;
-        let tabs: Vec<ListItem> = (0..schema::tab_count()).map(|i| ListItem::new(format!(" {:>2} {}", if i == 9 { 0 } else { i + 1 }, schema::tab_name(i)))).collect();
+        // a Nori em cima (se houver altura), com o humor do momento
+        let art_h: u16 = if side.height >= 38 { 12 } else { 0 };
+        let [art_area, list_area] = Layout::vertical([Constraint::Length(art_h), Constraint::Min(8)]).areas(side);
+        if art_h > 0 {
+            let mood = if matches!(self.status, Some((_, false))) { "nori-grande-brava.png" } else if self.last_input.elapsed() > Duration::from_secs(45) { "nori-grande-sono.png" } else { "nori-grande.png" };
+            if self.art.as_ref().map(|(f, _)| f.as_str()) != Some(mood) {
+                self.art = Some((mood.to_string(), mascot_lines(mood, 28, 10)));
+            }
+            let blk = Block::new().borders(Borders::ALL).border_style(acc);
+            let inner = blk.inner(art_area);
+            f.render_widget(blk, art_area);
+            // resolução total (kitty/ghostty); nos demais terminais, meios-blocos
+            if !self.prev.mascot(f, inner, mood) {
+                if let Some((_, lines)) = &self.art {
+                    f.render_widget(Paragraph::new(lines.clone()).alignment(ratatui::layout::Alignment::Center), inner);
+                }
+            }
+        }
+        // abas agrupadas, com ícone
+        let mut rows_items: Vec<ListItem> = vec![];
+        self.side_rows.clear();
+        let mut last_group = usize::MAX;
+        let mut visual = 0usize;
+        for i in 0..schema::tab_count() {
+            let name = schema::tab_name(i);
+            let g = schema::group_of(name);
+            if g != last_group {
+                last_group = g;
+                let (gname, gicon) = schema::GROUPS[g];
+                rows_items.push(ListItem::new(Line::styled(format!(" {gicon} {}", gname.to_uppercase()), acc.add_modifier(Modifier::BOLD | Modifier::DIM))));
+                self.side_rows.push(None);
+            }
+            if i == self.tab {
+                visual = rows_items.len();
+            }
+            rows_items.push(ListItem::new(format!("   {} {}", schema::tab_icon(name), name)));
+            self.side_rows.push(Some(i));
+        }
+        let blk = Block::new().borders(Borders::ALL).title(" Seções ").border_style(acc);
+        self.side_list = blk.inner(list_area);
         f.render_stateful_widget(
-            List::new(tabs).block(Block::new().borders(Borders::ALL).title(" Seções ").border_style(acc)).highlight_style(Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD)),
-            side,
-            &mut ListState::default().with_selected(Some(self.tab)),
+            List::new(rows_items).block(blk).highlight_style(Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD)),
+            list_area,
+            &mut ListState::default().with_selected(Some(visual)),
         );
 
         self.draw_main(f, main);
@@ -976,6 +1087,22 @@ impl App {
             }
             Mode::Pick { target, title, items, filter, idx, current } => self.draw_pick(f, area, target, title, items, filter, *idx, current),
             Mode::Capture(c) => self.draw_capture(f, area, c),
+            Mode::Search { buf, idx } => {
+                let found = schema::search(buf, 12);
+                let r = centered(area, 78, (found.len() as u16).clamp(1, 12) + 4);
+                f.render_widget(Clear, r);
+                let mut lines = vec![Line::from(vec![Span::styled(" 󰍉 ", acc), Span::raw(format!("{buf}█"))]), Line::raw("")];
+                if found.is_empty() {
+                    lines.push(Line::styled(if buf.is_empty() { " digite para buscar em todas as configurações (ex.: borda, volume, wifi)" } else { " nada encontrado" }, Style::new().add_modifier(Modifier::DIM)));
+                }
+                for (n, (t, fi)) in found.iter().enumerate() {
+                    let fld = &schema::SECTIONS[*t].fields[*fi];
+                    let sel = n == *idx;
+                    let st = if sel { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
+                    lines.push(Line::from(vec![Span::styled(format!(" {:<34}", format!("{} {}", schema::tab_icon(schema::SECTIONS[*t].name), fld.label.trim())), st), Span::styled(format!(" {} ", schema::SECTIONS[*t].name), st.add_modifier(Modifier::DIM))]));
+                }
+                f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Buscar configuração · Enter vai até ela · Esc cancela ").border_style(acc)), r);
+            }
             Mode::ConfirmClip => {
                 let r = centered(area, 58, 6);
                 f.render_widget(Clear, r);
@@ -1304,7 +1431,7 @@ impl App {
             return (format!("◀ {v} ▶{tag}"), Style::new().fg(self.accent));
         }
         match f.kind {
-            Kind::Bool => if v == "true" { ("● ligado".into(), Style::new().fg(Color::Green)) } else { ("○ desligado".into(), Style::new().fg(Color::DarkGray)) },
+            Kind::Bool => if v == "true" { ("━━●  ligado".into(), Style::new().fg(Color::Green).add_modifier(Modifier::BOLD)) } else { ("●━━  desligado".into(), Style::new().fg(Color::DarkGray)) },
             Kind::Int { .. } => (format!("◀ {v} {} ▶", f.unit), Style::new().fg(self.accent)),
             Kind::Choice(_) => (format!("◀ {v} ▶"), Style::new().fg(self.accent)),
             Kind::Icon(role) => {
@@ -1347,7 +1474,7 @@ impl App {
             Some((m, false)) => Line::styled(format!(" ✗ {m}"), Style::new().fg(Color::Red)),
             None => Line::raw(""),
         };
-        let keys = " ↑↓ campo · ←→ valor · Enter editar · g ir p/ seção · Tab/F1-F12/mouse · r padrão · p prévia · s salvar+aplicar · q sair";
+        let keys = " ↑↓ campo · ←→ valor · Espaço liga/desliga · / buscar · Tab seções · r padrão · p prévia · s salvar+aplicar · q sair";
         f.render_widget(Paragraph::new(vec![Line::styled(help, dim), status, Line::styled(keys, dim)]), area);
     }
 }

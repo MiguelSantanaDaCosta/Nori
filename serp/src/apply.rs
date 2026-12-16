@@ -49,7 +49,9 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     // avatar da Nori (notificações / login): refeito a cada apply para acompanhar o tema
     {
         let col = crate::lockui::mascot::Colors::tema(&|k| pal.get(k).cloned());
-        let _ = crate::lockui::mascot::Iguana::render_portrait(&paths::root().join("generated/nori-grande.png"), &col, 320);
+        for (file, mood) in [("nori-grande.png", "idle"), ("nori-grande-sono.png", "sleep"), ("nori-grande-brava.png", "angry")] {
+            let _ = crate::lockui::mascot::Iguana::render_portrait(&paths::root().join("generated").join(file), &col, 320, mood);
+        }
         for (file, mood) in [("nori.png", "idle"), ("nori-sono.png", "sleep"), ("nori-brava.png", "angry")] {
             let _ = crate::lockui::mascot::Iguana::render_icon(&paths::root().join("generated").join(file), &col, 128, mood);
         }
@@ -78,7 +80,7 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     }
     // equalizador: se estava ligado no logout, sobe de novo (em segundo plano: a espera pelo PipeWire não trava o apply)
     if crate::eq::load().enabled && crate::eq::chain_pid().is_none() {
-        if let Ok(exe) = std::env::current_exe() {
+        if let Ok(exe) = std::fs::canonicalize("/proc/self/exe") {
             let _ = Command::new("setsid").arg("-f").arg(exe).args(["audio", "eq", "restore"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
         }
     }
@@ -183,6 +185,7 @@ fn old_palette() -> Option<palette::Palette> {
 pub fn change_wallpaper(s: &Settings, file: &str) -> Result<Report> {
     let old = std::fs::read_to_string(paths::wallpaper_state()).ok().map(|t| PathBuf::from(t.trim()));
     let f = std::fs::canonicalize(paths::expand(file)).map_err(|e| anyhow::anyhow!("arquivo não encontrado: {file} ({e})"))?;
+    crate::hooks::run("wallpaper", &[("SERP_WALLPAPER", f.display().to_string())]);
     std::fs::create_dir_all(paths::state_dir())?;
     std::fs::write(paths::wallpaper_state(), f.display().to_string())?;
     let can_fade = s.theme.wallpaper_fade
@@ -245,6 +248,7 @@ pub fn change_wallpaper(s: &Settings, file: &str) -> Result<Report> {
 /// Guarda o wallpaper como atual e, numa sessão bspwm, aplica com feh.
 pub fn set_wallpaper(file: &str) -> Result<PathBuf> {
     let f = std::fs::canonicalize(paths::expand(file)).map_err(|e| anyhow::anyhow!("arquivo não encontrado: {file} ({e})"))?;
+    crate::hooks::run("wallpaper", &[("SERP_WALLPAPER", f.display().to_string())]);
     std::fs::create_dir_all(paths::state_dir())?;
     std::fs::write(paths::wallpaper_state(), f.display().to_string())?;
     if running("bspwm") {
@@ -321,7 +325,7 @@ pub fn start_slideshow() {
     if slideshow_running() {
         return;
     }
-    if let Ok(exe) = std::env::current_exe() {
+    if let Ok(exe) = std::fs::canonicalize("/proc/self/exe") {
         let _ = Command::new("setsid").arg("-f").arg(exe).args(["wallpaper", "daemon"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
     }
 }

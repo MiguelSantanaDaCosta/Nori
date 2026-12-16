@@ -378,6 +378,7 @@ pub fn refresh_session(s: &Settings) {
     if std::env::var_os("SERP_NO_RELOAD").is_some() || !running("bspwm") {
         return;
     }
+    crate::hooks::run("monitors", &[]);
     crate::night::restart(s);
     let _ = Command::new("bspc").args(["wm", "-r"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }

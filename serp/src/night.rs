@@ -173,6 +173,7 @@ pub fn auto(s: &Settings) -> Result<()> {
 /// Liga/desliga o filtro agora, MESMO contra a agenda: ligado de dia fica ligado, desligado à noite fica desligado,
 /// até você pedir `night auto` (botão direito no cartão da central) ou mudar as configurações do modo noturno.
 pub fn toggle(s: &Settings) -> Result<()> {
+    crate::hooks::run("night", &[("SERP_NIGHT", if is_on(s) { "off" } else { "on" }.to_string())]);
     if is_on(s) {
         stop(); // mata o redshift e devolve a cor normal
         set_manual(Some(false));

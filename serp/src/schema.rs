@@ -97,73 +97,6 @@ pub const SECTIONS: &[Section] = &[
         f!("appearance.cursor_theme", "Tema do cursor", CursorTheme, "", "'default' não altera o cursor do sistema"),
         f!("appearance.cursor_size", "Tamanho do cursor", Int { min: 16, max: 64, step: 4 }, "px", ""),
     ]},
-    Section { name: "Barra", fields: &[
-        f!("bar.enabled", "Barra ligada", Bool, "", "Liga/desliga a barra inteira"),
-        f!("bar.preset", "Estilo pronto", Choice(crate::config::BAR_PRESETS), "", "ilhas (padrão) · minimalista (faixa fina e só o essencial) · compacta · flutuante · vidro · cheia. Troca espessura, margem, comprimento, opacidade e estilo de uma vez; a posição não muda"),
-        f!("bar.position", "Posição", Choice(POSITIONS), "", "Esquerda/direita = vertical; topo/base = horizontal"),
-        f!("bar.monitor", "Monitor", Choice(MONS), "", "primary = só no principal; all = em todos; 0/1/2 = número do monitor"),
-        f!("bar.width", "Espessura", Int { min: 28, max: 96, step: 2 }, "px", "Largura (vertical) ou altura (horizontal); botões e ícones se ajustam a ela"),
-        f!("bar.length", "Comprimento", Int { min: 30, max: 100, step: 1 }, "%", "Quanto da borda da tela a barra ocupa"),
-        f!("bar.margin", "Margem da borda", Int { min: 0, max: 40, step: 1 }, "px", "Distância até a borda da tela"),
-        f!("bar.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo da barra"),
-        f!("bar.radius", "Arredondamento", Int { min: 0, max: 40, step: 1 }, "px", ""),
-        f!("bar.style", "Estilo da barra", Choice(&["islands", "solid"]), "", "islands = uma pílula por módulo, com texto (rice2/Serpantinum). solid = faixa única só com ícones"),
-        f!("bar.island_opacity", "  opacidade das pílulas", Int { min: 30, max: 100, step: 2 }, "%", "No estilo islands o fundo é de cada pílula; a 'Opacidade' da barra só vale no solid", ("bar.style", "islands")),
-        f!("bar.battery_style", "Estilo da bateria", Choice(&["circle", "icon"]), "", "circle = anel que enche com a carga, ícone dentro · icon = só o ícone por nível"),
-        f!("bar.workspace_style", "Estilo dos workspaces", Choice(WSSTYLE), "", "Pílulas ou números"),
-        f!("bar.clock_24h", "Relógio 24h", Bool, "", "Desligado = 12h"),
-        f!("bar.show_seconds", "Mostrar segundos", Bool, "", ""),
-        f!("bar.ws_anim_ms", "Animação dos workspaces na barra", Int { min: 0, max: 600, step: 20 }, "ms", "Só a bolinha da barra (a animação das janelas é outra, em Movimento). Menor = resposta mais rápida; 0 = instantâneo"),
-        f!("bar.modules.title", "Módulo: título da janela", Bool, "", "Nome da janela em foco (barra horizontal, estilo islands)"),
-        f!("bar.modules.sysmon", "Módulo: CPU / RAM / temp", Bool, "", "Uso do sistema ao lado do relógio de rede (barra horizontal)"),
-        f!("bar.modules.settings", "Módulo: engrenagem (serp)", Bool, "", "Abre/esconde um terminal flutuante com o serp. Atalho: Super+,"),
-        f!("bar.modules.power", "Módulo: energia", Bool, "", ""),
-        f!("bar.modules.workspaces", "Módulo: workspaces", Bool, "", ""),
-        f!("bar.modules.media", "Módulo: mídia", Bool, "", ""),
-        f!("bar.modules.clock", "Módulo: relógio", Bool, "", ""),
-        f!("bar.modules.weather", "Módulo: clima", Bool, "", "Precisa do clima ligado na aba Clima"),
-        f!("bar.modules.keyboard", "Módulo: teclado", Bool, "", ""),
-        f!("bar.modules.network", "Módulo: rede", Bool, "", ""),
-        f!("bar.modules.bluetooth", "Módulo: bluetooth", Bool, "", ""),
-        f!("bar.modules.volume", "Módulo: volume", Bool, "", ""),
-        f!("bar.modules.git", "Módulo: git", Bool, "", "Branch e alterações do repositório do terminal em foco"),
-        f!("bar.modules.containers", "Módulo: containers", Bool, "", "Docker/Podman rodando; clique abre o menu"),
-        f!("bar.modules.ports", "Módulo: portas abertas", Bool, "", "Processos seus escutando portas; clique para encerrar"),
-        f!("bar.modules.vpn", "Módulo: VPN / proxy", Bool, "", "Liga/desliga VPN (NetworkManager) e proxy do sistema"),
-        f!("bar.modules.disks", "Módulo: discos removíveis", Bool, "", "USB/SD: montar, desmontar e ejetar"),
-        f!("bar.modules.resources", "Módulo: recursos", Bool, "", "CPU/RAM/disco/rede e processos mais pesados"),
-        f!("bar.modules.battery", "Módulo: bateria", Bool, "", "Só aparece se houver bateria"),
-    ]},
-    Section { name: "Launcher", fields: &[
-        f!("launcher.preset", "Estilo pronto", Choice(crate::config::LAUNCHER_PRESETS), "", "nori (padrão) · minimalista · compacto · classico (estilo dmenu) · spotlight · grade · vidro. Troca todos os campos visuais de uma vez; depois você ajusta o que quiser"),
-        f!("launcher.position", "Posição", Choice(LPOS), "", ""),
-        f!("launcher.width", "Largura", Int { min: 300, max: 1400, step: 20 }, "px", ""),
-        f!("launcher.lines", "Linhas visíveis", Int { min: 3, max: 15, step: 1 }, "", ""),
-        f!("launcher.radius", "Arredondamento", Int { min: 0, max: 40, step: 1 }, "px", ""),
-        f!("launcher.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo do launcher"),
-        f!("launcher.icons", "Mostrar ícones", Bool, "", ""),
-        f!("launcher.icon_theme", "Tema de ícones", IconTheme, "", "", ("launcher.icons", "true")),
-        f!("launcher.layout", "Estilo da lista", Choice(LLAYOUT), "", "painel: lista com a Nori e saudação ao lado · lista: só a lista · grade: ícones grandes em colunas"),
-        f!("launcher.columns", "  colunas (grade)", Int { min: 2, max: 6, step: 1 }, "", "", ("launcher.layout", "grade")),
-        f!("launcher.greeting", "  saudação do painel", Text, "", "Texto ao lado da Nori; {user} vira o seu nome", ("launcher.layout", "painel")),
-        f!("launcher.two_line", "Descrição do app ao lado do nome", Bool, "", "Texto menor e apagado depois do nome do app"),
-        f!("launcher.hints", "Dicas de teclas", Bool, "", "Linha discreta com Ctrl+Tab, Enter e Esc"),
-        f!("launcher.avatar", "Avatar da Nori na busca", Bool, "", "A cabeça da iguana ao lado do campo de busca"),
-        f!("launcher.search_icon", "Ícone de lupa", Bool, "", ""),
-        f!("launcher.mode_bar", "Barra de modos", Bool, "", "Botões embaixo para trocar entre apps, calculadora, janelas, ssh, emoji, arquivos e web (precisa dos modos extras para mais de dois)"),
-        f!("launcher.input_position", "Campo de busca", Choice(LINPUT), "", "Em cima ou embaixo da lista"),
-        f!("launcher.border", "Borda de destaque", Int { min: 0, max: 6, step: 1 }, "px", "0 desliga a borda"),
-        f!("launcher.border_color", "  cor da borda", Choice(LBORDER), "", "Cores do tema do wallpaper"),
-        f!("launcher.selected", "Item selecionado", Choice(LSEL), "", "preenchido · barra lateral · só contorno"),
-        f!("launcher.icon_size", "Tamanho dos ícones", Int { min: 16, max: 96, step: 4 }, "px", ""),
-        f!("launcher.item_radius", "Arredondamento dos itens", Int { min: 0, max: 30, step: 1 }, "px", ""),
-        f!("launcher.padding", "Espaçamento interno", Int { min: 4, max: 40, step: 2 }, "px", ""),
-        f!("launcher.font_size", "Tamanho da fonte", Int { min: 0, max: 28, step: 1 }, "pt", "0 usa o tamanho da fonte do sistema"),
-        f!("launcher.calculator", "Calculadora (Ctrl+Tab)", Bool, "", "Ctrl+Tab no launcher troca para a calculadora (qalc: unidades e moedas, ou avaliador próprio). Super+= abre direto nela"),
-        f!("launcher.extra_modes", "Modos extras (janelas, ssh, emoji, arquivos, web)", Bool, "", "Ctrl+Tab percorre: apps, calculadora, janelas, ssh, emoji, arquivos e web. Atalhos diretos: Super+O janelas · Super+. emoji · Super+/ web · Super+Shift+O arquivos · Super+Ctrl+S ssh"),
-        f!("launcher.web_engine", "  buscador padrão (modo web)", Choice(&["duckduckgo", "google", "brave", "startpage"]), "", "Usado quando você digita sem atalho (g, yt, gh, aw, w, maps, img, cr, tr)", ("launcher.extra_modes", "true")),
-        f!("launcher.placeholder", "Texto de ajuda", Text, "", "Texto cinza do campo de busca"),
-    ]},
     Section { name: "Tema", fields: &[
         f!("theme.matugen", "Cores do wallpaper (matugen)", Bool, "", "Ligado: paleta vem do wallpaper. Desligado: tema fixo"),
         f!("theme.static_theme", "Tema fixo", Theme, "", "Usado quando o matugen está desligado", ("theme.matugen", "false")),
@@ -178,6 +111,14 @@ pub const SECTIONS: &[Section] = &[
         f!("theme.wallpaper_fade_ms", "  duração", Int { min: 200, max: 4000, step: 100 }, "ms", "", ("theme.wallpaper_fade", "true")),
         f!("", "Escolher wallpaper…", Wallpaper, "", "Define o wallpaper e regera as cores"),
     ]},
+    Section { name: "Tema por horário", fields: &[
+        f!("schedule.enabled", "Tema por horário", Bool, "", "Claro de dia e escuro à noite (e o wallpaper de cada período). Não altera o seu tema salvo: é uma camada por cima. Super+Ctrl+T troca à mão até a próxima virada"),
+        f!("schedule.day_start", "  o dia começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
+        f!("schedule.night_start", "  a noite começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
+        f!("schedule.day_wallpaper", "  wallpaper do dia", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
+        f!("schedule.night_wallpaper", "  wallpaper da noite", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
+        f!("schedule.night_light", "  luz noturna junto", Bool, "", "Acende ao anoitecer e apaga ao amanhecer, no mesmo horário", ("schedule.enabled", "true")),
+    ]},
     Section { name: "Fontes", fields: &[
         f!("fonts.ui", "Fonte da interface", Font, "", "Barra, launcher, notificações"),
         f!("fonts.ui_size", "Tamanho (interface)", Int { min: 8, max: 24, step: 1 }, "px", ""),
@@ -185,14 +126,6 @@ pub const SECTIONS: &[Section] = &[
         f!("fonts.ligatures", "Ligaduras de código", Bool, "", "=> != -> === viram símbolos únicos (a fonte precisa suportar: veja a marca ✔lig)"),
         f!("fonts.mono_size", "Tamanho (terminal)", Int { min: 8, max: 24, step: 1 }, "pt", ""),
         f!("", "Instalar fontes extras…", InstallFonts, "", "Copia as fontes do pacote (rice/fonts ou Serpantinum) para ~/.local/share/fonts"),
-    ]},
-    Section { name: "Terminal / Apps", fields: &[
-        f!("terminal.command", "Terminal padrão", Program(TERMS), "", "Aberto pelo atalho do terminal"),
-        f!("terminal.opacity", "Opacidade do terminal", Int { min: 30, max: 100, step: 5 }, "%", "Precisa de picom + blur para ficar bonito"),
-        f!("terminal.blur", "Blur do terminal", Bool, "", ""),
-        f!("terminal.padding", "Margem interna", Int { min: 0, max: 40, step: 1 }, "px", ""),
-        f!("apps.file_manager", "Gerenciador de arquivos", Program(FILES), "", ""),
-        f!("apps.browser", "Navegador", Program(BROWSERS), "", ""),
     ]},
     Section { name: "Ícones", fields: &[
         f!("icons.levels", "Ícones por nível", Bool, "", "Wifi (sinal), volume, bateria (10 níveis) e bluetooth (conectado) mudam de desenho conforme o estado. Só no pacote material e nos ícones que você não trocou"),
@@ -212,40 +145,14 @@ pub const SECTIONS: &[Section] = &[
         f!("icons.battery", "Bateria", Icon("battery"), "", "Enter: escolher no catálogo ou digitar o seu · r: volta ao pacote"),
         f!("icons.battery_charging", "Bateria (carregando)", Icon("battery_charging"), "", "Enter: escolher no catálogo ou digitar o seu · r: volta ao pacote"),
     ]},
-    Section { name: "Canvas", fields: &[
-        f!("canvas.enabled", "Canvas ligado", Bool, "", "Widgets fixos na área de trabalho, ATRÁS das janelas — aparecem através de janelas translúcidas"),
-        f!("canvas.monitor", "Monitor", Choice(CMONS), "", "Em qual monitor aparece", ("canvas.enabled", "true")),
-        f!("canvas.position", "Posição", Choice(CPOS), "", "", ("canvas.enabled", "true")),
-        f!("canvas.margin_x", "Margem horizontal", Int { min: 0, max: 400, step: 4 }, "px", "Já soma o espaço da barra se ela estiver nesse lado", ("canvas.enabled", "true")),
-        f!("canvas.margin_y", "Margem vertical", Int { min: 0, max: 400, step: 4 }, "px", "", ("canvas.enabled", "true")),
-        f!("canvas.scale", "Tamanho", Int { min: 60, max: 200, step: 10 }, "%", "Escala de todos os widgets do canvas", ("canvas.enabled", "true")),
-        f!("canvas.opacity", "Opacidade", Int { min: 10, max: 100, step: 5 }, "%", "", ("canvas.enabled", "true")),
-        f!("canvas.style", "Estilo das estatísticas", Choice(CSTYLE), "", "Anéis ou barras", ("canvas.enabled", "true")),
-        f!("canvas.see_through", "Ver através das janelas", Bool, "", "Desliga o blur das janelas para o canvas aparecer nítido por trás de terminais translúcidos", ("canvas.enabled", "true")),
-        f!("canvas.clock", "Relógio", Bool, "", "", ("canvas.enabled", "true")),
-        f!("canvas.cpu", "CPU", Bool, "", "", ("canvas.enabled", "true")),
-        f!("canvas.ram", "Memória", Bool, "", "", ("canvas.enabled", "true")),
-        f!("canvas.disk", "Disco", Bool, "", "", ("canvas.enabled", "true")),
-        f!("canvas.temp", "Temperatura", Bool, "", "", ("canvas.enabled", "true")),
-        f!("canvas.weather", "Clima", Bool, "", "Precisa do clima ligado na aba Clima", ("canvas.enabled", "true")),
-        f!("canvas.media", "Música tocando", Bool, "", "Artista e título do player", ("canvas.enabled", "true")),
-    ]},
-    Section { name: "Notificações", fields: &[
-        f!("notifications.preset", "Estilo pronto", Choice(crate::config::NOTIF_PRESETS), "", "nori (padrão) · minimalista · compacta · vidro · destaque. Troca tamanho, cor, borda e ícone de uma vez; a posição não muda"),
-        f!("notifications.position", "Posição", Choice(NPOS), "", "Onde as notificações aparecem: cantos, centros das bordas ou o meio da tela. auto = lado oposto ao da barra"),
-        f!("notifications.offset_x", "  distância horizontal da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
-        f!("notifications.offset_y", "  distância vertical da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
-        f!("notifications.timeout", "Duração", Int { min: 0, max: 60, step: 1 }, "s", "0 = fica até clicar"),
-        f!("notifications.width", "Largura", Int { min: 200, max: 700, step: 10 }, "px", ""),
-        f!("notifications.icon_size", "Tamanho do ícone", Int { min: 16, max: 96, step: 4 }, "px", ""),
-        f!("notifications.max_visible", "Máximo na tela", Int { min: 1, max: 10, step: 1 }, "", ""),
-        f!("notifications.right_click", "Botão direito", Choice(&["close_current", "close_all", "context", "do_action"]), "", "close_current = fecha só essa · close_all = fecha todas · context = menu de ações · do_action = executa a ação padrão. O botão do meio fecha todas"),
-        f!("notifications.tint", "Cor do tema no fundo", Int { min: 0, max: 60, step: 2 }, "%", "Quanto das cores do wallpaper (matugen) tinge o fundo da notificação"),
-        f!("notifications.opacity", "Opacidade do fundo", Int { min: 30, max: 100, step: 2 }, "%", "Menos que 100 deixa o desfoque do picom aparecer atrás"),
-        f!("notifications.frame", "Borda", Int { min: 0, max: 6, step: 1 }, "px", ""),
-        f!("notifications.show_app", "Mostrar o nome do app", Bool, "", "Linha pequena acima do título"),
-        f!("notifications.mascot", "Nori nas notificações", Bool, "", "Avatar da Nori como ícone padrão: dorme nas de baixa urgência e fica brava nas críticas"),
-        f!("notifications.progress_bar", "Barra de progresso", Bool, "", "Para volume, brilho etc."),
+    Section { name: "Temas dos apps", fields: &[
+        f!("theme.mode", "Modo (claro/escuro)", Choice(&["dark", "light"]), "", "Super+Ctrl+T alterna em tudo: paleta, GTK/libadwaita, navegadores, Qt, nvim e VS Code"),
+        f!("apps_theme.gtk_sync", "GTK e navegadores", Bool, "", "Sincroniza claro/escuro do sistema (gsettings): Brave, Firefox, apps GTK4"),
+        f!("apps_theme.qt", "Qt (qt5ct/qt6ct)", Bool, "", "Gera o esquema de cores e o seleciona no qt5ct/qt6ct (backup .serp-bak)"),
+        f!("apps_theme.nvim", "Neovim", Bool, "", "Cria colors/serp.lua; ative com :colorscheme serp (recarrega sozinho ao trocar a paleta)"),
+        f!("apps_theme.vscode", "VS Code (extensão Serp)", Bool, "", "Instala a extensão do tema em ~/.vscode e ~/.vscode-oss"),
+        f!("apps_theme.vscode_activate", "VS Code: usar o tema Serp", Bool, "", "Edita settings.json (só a chave do tema; backup .serp-bak)", ("apps_theme.vscode", "true")),
+        f!("apps_theme.vscode_fonts", "VS Code: fonte e ligaduras", Bool, "", "Aplica a Fonte de código no editor e no terminal integrado", ("apps_theme.vscode", "true")),
     ]},
     Section { name: "Movimento", fields: &[
         f!("appearance.animations", "Animações ligadas", Bool, "", "Liga/desliga TUDO. Super+Ctrl+A alterna na hora (saída de emergência)"),
@@ -293,17 +200,130 @@ pub const SECTIONS: &[Section] = &[
         f!("motion.fullscreen_fade", "Fade ao crescer", Bool, "", "A janela clareia enquanto cresce (o Hyprland não faz isso)", ("motion.fullscreen", "true")),
         f!("motion.fullscreen_fade_from", "  opacidade inicial", Int { min: 0, max: 100, step: 5 }, "%", "", ("motion.fullscreen_fade", "true")),
     ] },
-    Section { name: "Temas dos apps", fields: &[
-        f!("theme.mode", "Modo (claro/escuro)", Choice(&["dark", "light"]), "", "Super+Ctrl+T alterna em tudo: paleta, GTK/libadwaita, navegadores, Qt, nvim e VS Code"),
-        f!("apps_theme.gtk_sync", "GTK e navegadores", Bool, "", "Sincroniza claro/escuro do sistema (gsettings): Brave, Firefox, apps GTK4"),
-        f!("apps_theme.qt", "Qt (qt5ct/qt6ct)", Bool, "", "Gera o esquema de cores e o seleciona no qt5ct/qt6ct (backup .serp-bak)"),
-        f!("apps_theme.nvim", "Neovim", Bool, "", "Cria colors/serp.lua; ative com :colorscheme serp (recarrega sozinho ao trocar a paleta)"),
-        f!("apps_theme.vscode", "VS Code (extensão Serp)", Bool, "", "Instala a extensão do tema em ~/.vscode e ~/.vscode-oss"),
-        f!("apps_theme.vscode_activate", "VS Code: usar o tema Serp", Bool, "", "Edita settings.json (só a chave do tema; backup .serp-bak)", ("apps_theme.vscode", "true")),
-        f!("apps_theme.vscode_fonts", "VS Code: fonte e ligaduras", Bool, "", "Aplica a Fonte de código no editor e no terminal integrado", ("apps_theme.vscode", "true")),
+    Section { name: "Barra", fields: &[
+        f!("bar.enabled", "Barra ligada", Bool, "", "Liga/desliga a barra inteira"),
+        f!("bar.preset", "Estilo pronto", Choice(crate::config::BAR_PRESETS), "", "ilhas (padrão) · minimalista (faixa fina e só o essencial) · compacta · flutuante · vidro · cheia. Troca espessura, margem, comprimento, opacidade e estilo de uma vez; a posição não muda"),
+        f!("bar.position", "Posição", Choice(POSITIONS), "", "Esquerda/direita = vertical; topo/base = horizontal"),
+        f!("bar.monitor", "Monitor", Choice(MONS), "", "primary = só no principal; all = em todos; 0/1/2 = número do monitor"),
+        f!("bar.width", "Espessura", Int { min: 28, max: 96, step: 2 }, "px", "Largura (vertical) ou altura (horizontal); botões e ícones se ajustam a ela"),
+        f!("bar.length", "Comprimento", Int { min: 30, max: 100, step: 1 }, "%", "Quanto da borda da tela a barra ocupa"),
+        f!("bar.margin", "Margem da borda", Int { min: 0, max: 40, step: 1 }, "px", "Distância até a borda da tela"),
+        f!("bar.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo da barra"),
+        f!("bar.radius", "Arredondamento", Int { min: 0, max: 40, step: 1 }, "px", ""),
+        f!("bar.style", "Estilo da barra", Choice(&["islands", "solid"]), "", "islands = uma pílula por módulo, com texto (rice2/Serpantinum). solid = faixa única só com ícones"),
+        f!("bar.island_opacity", "  opacidade das pílulas", Int { min: 30, max: 100, step: 2 }, "%", "No estilo islands o fundo é de cada pílula; a 'Opacidade' da barra só vale no solid", ("bar.style", "islands")),
+        f!("bar.battery_style", "Estilo da bateria", Choice(&["circle", "icon"]), "", "circle = anel que enche com a carga, ícone dentro · icon = só o ícone por nível"),
+        f!("bar.workspace_style", "Estilo dos workspaces", Choice(WSSTYLE), "", "Pílulas ou números"),
+        f!("bar.clock_24h", "Relógio 24h", Bool, "", "Desligado = 12h"),
+        f!("bar.show_seconds", "Mostrar segundos", Bool, "", ""),
+        f!("bar.ws_anim_ms", "Animação dos workspaces na barra", Int { min: 0, max: 600, step: 20 }, "ms", "Só a bolinha da barra (a animação das janelas é outra, em Movimento). Menor = resposta mais rápida; 0 = instantâneo"),
+        f!("bar.modules.title", "Módulo: título da janela", Bool, "", "Nome da janela em foco (barra horizontal, estilo islands)"),
+        f!("bar.modules.sysmon", "Módulo: CPU / RAM / temp", Bool, "", "Uso do sistema ao lado do relógio de rede (barra horizontal)"),
+        f!("bar.modules.settings", "Módulo: engrenagem (serp)", Bool, "", "Abre/esconde um terminal flutuante com o serp. Atalho: Super+,"),
+        f!("bar.modules.power", "Módulo: energia", Bool, "", ""),
+        f!("bar.modules.workspaces", "Módulo: workspaces", Bool, "", ""),
+        f!("bar.modules.media", "Módulo: mídia", Bool, "", ""),
+        f!("bar.modules.clock", "Módulo: relógio", Bool, "", ""),
+        f!("bar.modules.weather", "Módulo: clima", Bool, "", "Precisa do clima ligado na aba Clima"),
+        f!("bar.modules.keyboard", "Módulo: teclado", Bool, "", ""),
+        f!("bar.modules.network", "Módulo: rede", Bool, "", ""),
+        f!("bar.modules.bluetooth", "Módulo: bluetooth", Bool, "", ""),
+        f!("bar.modules.volume", "Módulo: volume", Bool, "", ""),
+        f!("bar.modules.git", "Módulo: git", Bool, "", "Branch e alterações do repositório do terminal em foco"),
+        f!("bar.modules.containers", "Módulo: containers", Bool, "", "Docker/Podman rodando; clique abre o menu"),
+        f!("bar.modules.ports", "Módulo: portas abertas", Bool, "", "Processos seus escutando portas; clique para encerrar"),
+        f!("bar.modules.vpn", "Módulo: VPN / proxy", Bool, "", "Liga/desliga VPN (NetworkManager) e proxy do sistema"),
+        f!("bar.modules.disks", "Módulo: discos removíveis", Bool, "", "USB/SD: montar, desmontar e ejetar"),
+        f!("bar.modules.resources", "Módulo: recursos", Bool, "", "CPU/RAM/disco/rede e processos mais pesados"),
+        f!("bar.modules.battery", "Módulo: bateria", Bool, "", "Só aparece se houver bateria"),
+    ]},
+    Section { name: "Canvas", fields: &[
+        f!("canvas.enabled", "Canvas ligado", Bool, "", "Widgets fixos na área de trabalho, ATRÁS das janelas — aparecem através de janelas translúcidas"),
+        f!("canvas.monitor", "Monitor", Choice(CMONS), "", "Em qual monitor aparece", ("canvas.enabled", "true")),
+        f!("canvas.position", "Posição", Choice(CPOS), "", "", ("canvas.enabled", "true")),
+        f!("canvas.margin_x", "Margem horizontal", Int { min: 0, max: 400, step: 4 }, "px", "Já soma o espaço da barra se ela estiver nesse lado", ("canvas.enabled", "true")),
+        f!("canvas.margin_y", "Margem vertical", Int { min: 0, max: 400, step: 4 }, "px", "", ("canvas.enabled", "true")),
+        f!("canvas.scale", "Tamanho", Int { min: 60, max: 200, step: 10 }, "%", "Escala de todos os widgets do canvas", ("canvas.enabled", "true")),
+        f!("canvas.opacity", "Opacidade", Int { min: 10, max: 100, step: 5 }, "%", "", ("canvas.enabled", "true")),
+        f!("canvas.style", "Estilo das estatísticas", Choice(CSTYLE), "", "Anéis ou barras", ("canvas.enabled", "true")),
+        f!("canvas.see_through", "Ver através das janelas", Bool, "", "Desliga o blur das janelas para o canvas aparecer nítido por trás de terminais translúcidos", ("canvas.enabled", "true")),
+        f!("canvas.clock", "Relógio", Bool, "", "", ("canvas.enabled", "true")),
+        f!("canvas.cpu", "CPU", Bool, "", "", ("canvas.enabled", "true")),
+        f!("canvas.ram", "Memória", Bool, "", "", ("canvas.enabled", "true")),
+        f!("canvas.disk", "Disco", Bool, "", "", ("canvas.enabled", "true")),
+        f!("canvas.temp", "Temperatura", Bool, "", "", ("canvas.enabled", "true")),
+        f!("canvas.weather", "Clima", Bool, "", "Precisa do clima ligado na aba Clima", ("canvas.enabled", "true")),
+        f!("canvas.media", "Música tocando", Bool, "", "Artista e título do player", ("canvas.enabled", "true")),
+    ]},
+    Section { name: "Launcher", fields: &[
+        f!("launcher.preset", "Estilo pronto", Choice(crate::config::LAUNCHER_PRESETS), "", "nori (padrão) · minimalista · compacto · classico (estilo dmenu) · spotlight · grade · vidro. Troca todos os campos visuais de uma vez; depois você ajusta o que quiser"),
+        f!("launcher.position", "Posição", Choice(LPOS), "", ""),
+        f!("launcher.width", "Largura", Int { min: 300, max: 1400, step: 20 }, "px", ""),
+        f!("launcher.lines", "Linhas visíveis", Int { min: 3, max: 15, step: 1 }, "", ""),
+        f!("launcher.radius", "Arredondamento", Int { min: 0, max: 40, step: 1 }, "px", ""),
+        f!("launcher.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo do launcher"),
+        f!("launcher.icons", "Mostrar ícones", Bool, "", ""),
+        f!("launcher.icon_theme", "Tema de ícones", IconTheme, "", "", ("launcher.icons", "true")),
+        f!("launcher.layout", "Estilo da lista", Choice(LLAYOUT), "", "painel: lista com a Nori e saudação ao lado · lista: só a lista · grade: ícones grandes em colunas"),
+        f!("launcher.columns", "  colunas (grade)", Int { min: 2, max: 6, step: 1 }, "", "", ("launcher.layout", "grade")),
+        f!("launcher.greeting", "  saudação do painel", Text, "", "Texto ao lado da Nori; {user} vira o seu nome", ("launcher.layout", "painel")),
+        f!("launcher.two_line", "Descrição do app ao lado do nome", Bool, "", "Texto menor e apagado depois do nome do app"),
+        f!("launcher.hints", "Dicas de teclas", Bool, "", "Linha discreta com Ctrl+Tab, Enter e Esc"),
+        f!("launcher.avatar", "Avatar da Nori na busca", Bool, "", "A cabeça da iguana ao lado do campo de busca"),
+        f!("launcher.search_icon", "Ícone de lupa", Bool, "", ""),
+        f!("launcher.mode_bar", "Barra de modos", Bool, "", "Botões embaixo para trocar entre apps, calculadora, janelas, ssh, emoji, arquivos e web (precisa dos modos extras para mais de dois)"),
+        f!("launcher.input_position", "Campo de busca", Choice(LINPUT), "", "Em cima ou embaixo da lista"),
+        f!("launcher.border", "Borda de destaque", Int { min: 0, max: 6, step: 1 }, "px", "0 desliga a borda"),
+        f!("launcher.border_color", "  cor da borda", Choice(LBORDER), "", "Cores do tema do wallpaper"),
+        f!("launcher.selected", "Item selecionado", Choice(LSEL), "", "preenchido · barra lateral · só contorno"),
+        f!("launcher.icon_size", "Tamanho dos ícones", Int { min: 16, max: 96, step: 4 }, "px", ""),
+        f!("launcher.item_radius", "Arredondamento dos itens", Int { min: 0, max: 30, step: 1 }, "px", ""),
+        f!("launcher.padding", "Espaçamento interno", Int { min: 4, max: 40, step: 2 }, "px", ""),
+        f!("launcher.font_size", "Tamanho da fonte", Int { min: 0, max: 28, step: 1 }, "pt", "0 usa o tamanho da fonte do sistema"),
+        f!("launcher.calculator", "Calculadora (Ctrl+Tab)", Bool, "", "Ctrl+Tab no launcher troca para a calculadora (qalc: unidades e moedas, ou avaliador próprio). Super+= abre direto nela"),
+        f!("launcher.extra_modes", "Modos extras (janelas, ssh, emoji, arquivos, web)", Bool, "", "Ctrl+Tab percorre: apps, calculadora, janelas, ssh, emoji, arquivos e web. Atalhos diretos: Super+O janelas · Super+. emoji · Super+/ web · Super+Shift+O arquivos · Super+Ctrl+S ssh"),
+        f!("launcher.web_engine", "  buscador padrão (modo web)", Choice(&["duckduckgo", "google", "brave", "startpage"]), "", "Usado quando você digita sem atalho (g, yt, gh, aw, w, maps, img, cr, tr)", ("launcher.extra_modes", "true")),
+        f!("launcher.placeholder", "Texto de ajuda", Text, "", "Texto cinza do campo de busca"),
+    ]},
+    Section { name: "Notificações", fields: &[
+        f!("notifications.preset", "Estilo pronto", Choice(crate::config::NOTIF_PRESETS), "", "nori (padrão) · minimalista · compacta · vidro · destaque. Troca tamanho, cor, borda e ícone de uma vez; a posição não muda"),
+        f!("notifications.position", "Posição", Choice(NPOS), "", "Onde as notificações aparecem: cantos, centros das bordas ou o meio da tela. auto = lado oposto ao da barra"),
+        f!("notifications.offset_x", "  distância horizontal da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
+        f!("notifications.offset_y", "  distância vertical da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
+        f!("notifications.timeout", "Duração", Int { min: 0, max: 60, step: 1 }, "s", "0 = fica até clicar"),
+        f!("notifications.width", "Largura", Int { min: 200, max: 700, step: 10 }, "px", ""),
+        f!("notifications.icon_size", "Tamanho do ícone", Int { min: 16, max: 96, step: 4 }, "px", ""),
+        f!("notifications.max_visible", "Máximo na tela", Int { min: 1, max: 10, step: 1 }, "", ""),
+        f!("notifications.right_click", "Botão direito", Choice(&["close_current", "close_all", "context", "do_action"]), "", "close_current = fecha só essa · close_all = fecha todas · context = menu de ações · do_action = executa a ação padrão. O botão do meio fecha todas"),
+        f!("notifications.tint", "Cor do tema no fundo", Int { min: 0, max: 60, step: 2 }, "%", "Quanto das cores do wallpaper (matugen) tinge o fundo da notificação"),
+        f!("notifications.opacity", "Opacidade do fundo", Int { min: 30, max: 100, step: 2 }, "%", "Menos que 100 deixa o desfoque do picom aparecer atrás"),
+        f!("notifications.frame", "Borda", Int { min: 0, max: 6, step: 1 }, "px", ""),
+        f!("notifications.show_app", "Mostrar o nome do app", Bool, "", "Linha pequena acima do título"),
+        f!("notifications.mascot", "Nori nas notificações", Bool, "", "Avatar da Nori como ícone padrão: dorme nas de baixa urgência e fica brava nas críticas"),
+        f!("notifications.progress_bar", "Barra de progresso", Bool, "", "Para volume, brilho etc."),
+    ]},
+    Section { name: "Painel de mídia", fields: &[
+        f!("media.width", "Largura", Int { min: 420, max: 1000, step: 10 }, "px", "Largura do painel que abre ao clicar no título da faixa (player + equalizador)"),
+        f!("media.height", "Altura", Int { min: 540, max: 900, step: 10 }, "px", "Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher"),
+    ]},
+    Section { name: "Visão geral", fields: &[
+        f!("overview.columns", "Colunas da grade", Int { min: 1, max: 10, step: 1 }, "", "Quantos workspaces por linha na visão geral (Super+Ctrl+Tab ou botão direito nos workspaces da barra)"),
+        f!("overview.thumbnails", "Miniaturas dos workspaces escondidos", Bool, "", "Guarda a imagem de cada janela ao sair do workspace, para a visão geral e o Alt+Tab mostrarem as janelas de outros workspaces. Desligue se não quiser que imagens das janelas fiquem em ~/.cache/bspwm-serp/ws-thumbs"),
+    ]},
+    Section { name: "Menu de energia", fields: &[
+        f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
+        f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
+    ]},
+    Section { name: "Terminal / Apps", fields: &[
+        f!("terminal.command", "Terminal padrão", Program(TERMS), "", "Aberto pelo atalho do terminal"),
+        f!("terminal.opacity", "Opacidade do terminal", Int { min: 30, max: 100, step: 5 }, "%", "Precisa de picom + blur para ficar bonito"),
+        f!("terminal.blur", "Blur do terminal", Bool, "", ""),
+        f!("terminal.padding", "Margem interna", Int { min: 0, max: 40, step: 1 }, "px", ""),
+        f!("apps.file_manager", "Gerenciador de arquivos", Program(FILES), "", ""),
+        f!("apps.browser", "Navegador", Program(BROWSERS), "", ""),
     ]},
     Section { name: "Bloqueio", fields: &[
-        f!("lock.engine", "Tela de bloqueio", Choice(&["serp", "i3lock"]), "", "serp = relógio grande, campo de senha com pontos e o dragão (visual do Serpantinum) · i3lock = i3lock-color com anel (mais simples)"),
+        f!("lock.engine", "Tela de bloqueio", Choice(&["serp", "i3lock"]), "", "serp = relógio grande, campo de senha com pontos e a iguana Nori · i3lock = i3lock-color com anel (mais simples)"),
         f!("lock.mascot", "Mascote (iguana)", Bool, "", "Passeia pela tela de bloqueio, faz pausas e vai espiar embaixo do campo de senha quando você digita", ("lock.engine", "serp")),
         f!("lock.mascot_scale", "  tamanho", Int { min: 50, max: 300, step: 5 }, "%", "125 = o tamanho do desenho original", ("lock.mascot", "true")),
         f!("lock.mascot_colors", "  cores", Choice(&["albina", "tema"]), "", "albina = pastel original (branca com rosa) · tema = pintada com as cores do matugen", ("lock.mascot", "true")),
@@ -323,26 +343,6 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
-    Section { name: "Menu de energia", fields: &[
-        f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
-        f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
-    ]},
-    Section { name: "Visão geral", fields: &[
-        f!("overview.columns", "Colunas da grade", Int { min: 1, max: 10, step: 1 }, "", "Quantos workspaces por linha na visão geral (Super+Ctrl+Tab ou botão direito nos workspaces da barra)"),
-        f!("overview.thumbnails", "Miniaturas dos workspaces escondidos", Bool, "", "Guarda a imagem de cada janela ao sair do workspace, para a visão geral e o Alt+Tab mostrarem as janelas de outros workspaces. Desligue se não quiser que imagens das janelas fiquem em ~/.cache/bspwm-serp/ws-thumbs"),
-    ]},
-    Section { name: "Painel de mídia", fields: &[
-        f!("media.width", "Largura", Int { min: 420, max: 1000, step: 10 }, "px", "Largura do painel que abre ao clicar no título da faixa (player + equalizador)"),
-        f!("media.height", "Altura", Int { min: 540, max: 900, step: 10 }, "px", "Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher"),
-    ]},
-    Section { name: "Tema por horário", fields: &[
-        f!("schedule.enabled", "Tema por horário", Bool, "", "Claro de dia e escuro à noite (e o wallpaper de cada período). Não altera o seu tema salvo: é uma camada por cima. Super+Ctrl+T troca à mão até a próxima virada"),
-        f!("schedule.day_start", "  o dia começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
-        f!("schedule.night_start", "  a noite começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
-        f!("schedule.day_wallpaper", "  wallpaper do dia", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
-        f!("schedule.night_wallpaper", "  wallpaper da noite", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
-        f!("schedule.night_light", "  luz noturna junto", Bool, "", "Acende ao anoitecer e apaga ao amanhecer, no mesmo horário", ("schedule.enabled", "true")),
-    ]},
     Section { name: "Perfis", fields: &[
         f!("perf.mode", "Perfil", Choice(&["auto", "estiloso", "rapido", "bateria", "apresentacao"]), "", "auto: bateria quando desconectado · estiloso: tudo como configurado · rapido: sem blur e animações curtas · bateria: economia total · apresentacao: sem animações, sem notificações, tela sempre ligada. Atalho: Super+Ctrl+P"),
         f!("perf.on_battery", "  no auto, na bateria usar", Choice(&["bateria", "rapido", "estiloso"]), "", "Perfil que o modo automático escolhe quando o carregador é desconectado", ("perf.mode", "auto")),
@@ -354,32 +354,6 @@ pub const SECTIONS: &[Section] = &[
         f!("battery.low", "1º aviso", Int { min: 5, max: 60, step: 1 }, "%", "", ("battery.warn", "true")),
         f!("battery.very_low", "2º aviso (urgente)", Int { min: 3, max: 40, step: 1 }, "%", "", ("battery.warn", "true")),
         f!("battery.critical", "Crítico", Int { min: 1, max: 20, step: 1 }, "%", "", ("battery.warn", "true")),
-    ]},
-    Section { name: "Dev", fields: &[
-        f!("dev.interval", "Atualizar a cada", Int { min: 2, max: 60, step: 1 }, "s", "Intervalo das consultas dos módulos de programador na barra"),
-        f!("dev.engine", "Engine de containers", Choice(&["auto", "docker", "podman"]), "", "auto usa o primeiro que encontrar"),
-        f!("dev.proxy_host", "Proxy: host", Text, "", "Usado pelo botão de proxy (ajuste do sistema, vale para GTK e navegadores)"),
-        f!("dev.proxy_port", "Proxy: porta", Int { min: 1, max: 65535, step: 1 }, "", ""),
-        f!("dev.icon_git", "Ícone: git", Text, "", ""),
-        f!("dev.icon_containers", "Ícone: containers", Text, "", ""),
-        f!("dev.icon_ports", "Ícone: portas", Text, "", ""),
-        f!("dev.icon_vpn", "Ícone: VPN", Text, "", ""),
-        f!("dev.icon_disks", "Ícone: discos", Text, "", ""),
-        f!("dev.icon_resources", "Ícone: recursos", Text, "", ""),
-    ]},
-    Section { name: "Capturas", fields: &[
-        f!("screenshot.save", "Salvar arquivo", Bool, "", "PNG na pasta abaixo"),
-        f!("screenshot.dir", "Pasta", Text, "", "Onde salvar (aceita ~/)", ("screenshot.save", "true")),
-        f!("screenshot.copy", "Copiar para a área de transferência", Bool, "", "Cola direto no Discord, navegador etc."),
-        f!("screenshot.notify", "Notificação", Bool, "", "Mostra miniatura; clicar em 'Abrir' abre a imagem"),
-        f!("screenshot.on_release", "Capturar ao soltar o mouse", Bool, "", "Tira a captura assim que terminar de arrastar, sem clicar em Capturar"),
-        f!("screenshot.remember", "Lembrar a última seleção", Bool, "", "O overlay reabre com a região anterior (bom para repetir a mesma área)"),
-        f!("screenshot.cursor", "Incluir o cursor", Bool, "", ""),
-        f!("screenshot.video_dir", "Pasta dos vídeos", Text, "", "Gravações de tela (MP4)"),
-        f!("screenshot.video_fps", "FPS do vídeo", Int { min: 15, max: 144, step: 5 }, "fps", ""),
-        f!("screenshot.video_desktop_audio", "Gravar áudio do sistema", Bool, "", "Lembra a última escolha feita no overlay"),
-        f!("screenshot.video_mic", "Gravar microfone", Bool, "", ""),
-        f!("screenshot.delay", "Atraso", Int { min: 0, max: 15, step: 1 }, "s", "Espera antes de capturar (para abrir menus)"),
     ]},
     Section { name: "Modo noturno", fields: &[
         f!("night.enabled", "Modo noturno ligado", Bool, "", "Filtro de luz azul pelo horário. Super+N liga/desliga na hora (usa o redshift)"),
@@ -402,6 +376,20 @@ pub const SECTIONS: &[Section] = &[
         f!("", "No histórico agora", ClipStats, "", "Itens guardados, tamanho e idade do mais antigo"),
         f!("", "Limpar histórico…", ClipClear, "", "Apaga todos os itens guardados"),
     ]},
+    Section { name: "Capturas", fields: &[
+        f!("screenshot.save", "Salvar arquivo", Bool, "", "PNG na pasta abaixo"),
+        f!("screenshot.dir", "Pasta", Text, "", "Onde salvar (aceita ~/)", ("screenshot.save", "true")),
+        f!("screenshot.copy", "Copiar para a área de transferência", Bool, "", "Cola direto no Discord, navegador etc."),
+        f!("screenshot.notify", "Notificação", Bool, "", "Mostra miniatura; clicar em 'Abrir' abre a imagem"),
+        f!("screenshot.on_release", "Capturar ao soltar o mouse", Bool, "", "Tira a captura assim que terminar de arrastar, sem clicar em Capturar"),
+        f!("screenshot.remember", "Lembrar a última seleção", Bool, "", "O overlay reabre com a região anterior (bom para repetir a mesma área)"),
+        f!("screenshot.cursor", "Incluir o cursor", Bool, "", ""),
+        f!("screenshot.video_dir", "Pasta dos vídeos", Text, "", "Gravações de tela (MP4)"),
+        f!("screenshot.video_fps", "FPS do vídeo", Int { min: 15, max: 144, step: 5 }, "fps", ""),
+        f!("screenshot.video_desktop_audio", "Gravar áudio do sistema", Bool, "", "Lembra a última escolha feita no overlay"),
+        f!("screenshot.video_mic", "Gravar microfone", Bool, "", ""),
+        f!("screenshot.delay", "Atraso", Int { min: 0, max: 15, step: 1 }, "s", "Espera antes de capturar (para abrir menus)"),
+    ]},
     Section { name: "Telas", fields: &[
         f!("display.hotplug", "Vigiar conexão de monitores", Bool, "", "Detecta quando um monitor/projetor é ligado ou desligado"),
         f!("display.on_connect", "Ao conectar um novo", Choice(DISP_CONNECT), "", "extend = estende; mirror = duplica (projetor); nothing = não faz nada", ("display.hotplug", "true")),
@@ -413,10 +401,93 @@ pub const SECTIONS: &[Section] = &[
         f!("weather.unit", "Unidade", Choice(UNITS), "", "metric = °C, imperial = °F", ("weather.enabled", "true")),
         f!("weather.interval_min", "Atualizar a cada", Int { min: 5, max: 180, step: 5 }, "min", "", ("weather.enabled", "true")),
     ]},
+    Section { name: "Dev", fields: &[
+        f!("dev.interval", "Atualizar a cada", Int { min: 2, max: 60, step: 1 }, "s", "Intervalo das consultas dos módulos de programador na barra"),
+        f!("dev.engine", "Engine de containers", Choice(&["auto", "docker", "podman"]), "", "auto usa o primeiro que encontrar"),
+        f!("dev.proxy_host", "Proxy: host", Text, "", "Usado pelo botão de proxy (ajuste do sistema, vale para GTK e navegadores)"),
+        f!("dev.proxy_port", "Proxy: porta", Int { min: 1, max: 65535, step: 1 }, "", ""),
+        f!("dev.icon_git", "Ícone: git", Text, "", ""),
+        f!("dev.icon_containers", "Ícone: containers", Text, "", ""),
+        f!("dev.icon_ports", "Ícone: portas", Text, "", ""),
+        f!("dev.icon_vpn", "Ícone: VPN", Text, "", ""),
+        f!("dev.icon_disks", "Ícone: discos", Text, "", ""),
+        f!("dev.icon_resources", "Ícone: recursos", Text, "", ""),
+    ]},
 ];
 
 /// Nome da aba especial de atalhos (sempre a última).
 pub const KEYS_TAB: &str = "Atalhos";
+
+/// Grupos da barra lateral do configurador: (nome, ícone).
+pub const GROUPS: &[(&str, &str)] = &[("Aparência", "󰏘"), ("Desktop", "󰍹"), ("Sistema", "󰒓"), ("Gerenciar", "󰑓")];
+
+/// Grupo (índice em GROUPS) de cada aba, pelo nome. As abas especiais (atalhos, presets, autostart, regras, monitores) são "Gerenciar".
+pub fn group_of(name: &str) -> usize {
+    match name {
+        "Aparência" | "Tema" | "Tema por horário" | "Fontes" | "Ícones" | "Temas dos apps" | "Movimento" | "Tela cheia" => 0,
+        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" => 1,
+        "Bloqueio" | "Perfis" | "Bateria" | "Modo noturno" | "Clipboard" | "Capturas" | "Telas" | "Clima" | "Dev" => 2,
+        _ => 3,
+    }
+}
+
+/// Ícone (Nerd Font) de cada aba.
+pub fn tab_icon(name: &str) -> &'static str {
+    match name {
+        "Aparência" => "󰏘",
+        "Tema" => "󰸌",
+        "Tema por horário" => "󰥔",
+        "Fontes" => "󰛖",
+        "Ícones" => "󰀻",
+        "Temas dos apps" => "󰆧",
+        "Movimento" => "󰐊",
+        "Tela cheia" => "󰊓",
+        "Barra" => "󰕮",
+        "Canvas" => "󰋩",
+        "Launcher" => "󰍉",
+        "Notificações" => "󰂚",
+        "Painel de mídia" => "󰎆",
+        "Visão geral" => "󰍹",
+        "Menu de energia" => "󰐥",
+        "Terminal / Apps" => "󰆍",
+        "Bloqueio" => "󰌾",
+        "Perfis" => "󰓅",
+        "Bateria" => "󰁹",
+        "Modo noturno" => "󰖔",
+        "Clipboard" => "󰅍",
+        "Capturas" => "󰄀",
+        "Telas" => "󰍹",
+        "Clima" => "󰖙",
+        "Dev" => "󰅩",
+        KEYS_TAB => "󰌌",
+        "Presets" => "󰏫",
+        "Autostart" => "󰁪",
+        "Regras de apps" => "󰒓",
+        _ => "󰍹",
+    }
+}
+
+/// Procura campos pelo texto (todas as palavras precisam aparecer no rótulo, no caminho, na ajuda ou no nome da aba).
+/// Devolve (aba, índice do campo), até `max` resultados.
+pub fn search(query: &str, max: usize) -> Vec<(usize, usize)> {
+    let terms: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
+    if terms.is_empty() {
+        return vec![];
+    }
+    let mut out = vec![];
+    for (ti, sec) in SECTIONS.iter().enumerate() {
+        for (fi, f) in sec.fields.iter().enumerate() {
+            let hay = format!("{} {} {} {}", f.label, f.path, f.help, sec.name).to_lowercase();
+            if terms.iter().all(|t| hay.contains(t)) {
+                out.push((ti, fi));
+                if out.len() >= max {
+                    return out;
+                }
+            }
+        }
+    }
+    out
+}
 
 pub fn tab_count() -> usize {
     SECTIONS.len() + 5
@@ -525,5 +596,35 @@ pub fn options(kind: Kind) -> Vec<String> {
         Program(c) => installed(c),
         Choice(c) => c.iter().map(|s| s.to_string()).collect(),
         _ => vec![],
+    }
+}
+
+#[cfg(test)]
+mod nav_tests {
+    use super::*;
+
+    #[test]
+    fn toda_aba_tem_grupo_e_icone() {
+        for i in 0..tab_count() {
+            let n = tab_name(i);
+            assert!(group_of(n) < GROUPS.len(), "{n}");
+            assert!(!tab_icon(n).is_empty(), "{n}");
+        }
+        // as abas de um grupo ficam juntas (a barra lateral mostra um cabeçalho por grupo)
+        let gs: Vec<usize> = (0..tab_count()).map(|i| group_of(tab_name(i))).collect();
+        assert!(gs.windows(2).all(|w| w[0] <= w[1]), "grupos fora de ordem: {gs:?}");
+    }
+
+    #[test]
+    fn busca_acha_por_rotulo_caminho_e_ajuda() {
+        let r = search("opacidade", 50);
+        assert!(!r.is_empty());
+        assert!(r.iter().all(|(t, f)| format!("{} {} {}", SECTIONS[*t].fields[*f].label, SECTIONS[*t].fields[*f].path, SECTIONS[*t].fields[*f].help).to_lowercase().contains("opacidade") || SECTIONS[*t].name.to_lowercase().contains("opacidade")));
+        assert!(search("launcher.preset", 5).iter().any(|(t, f)| SECTIONS[*t].fields[*f].path == "launcher.preset"));
+        assert!(search("zzzz-nao-existe", 5).is_empty());
+        assert!(search("   ", 5).is_empty(), "busca vazia não lista tudo");
+        assert!(search("borda", 3).len() <= 3, "respeita o limite");
+        // várias palavras: todas precisam aparecer
+        assert!(search("barra preset", 20).iter().any(|(t, f)| SECTIONS[*t].fields[*f].path == "bar.preset"));
     }
 }

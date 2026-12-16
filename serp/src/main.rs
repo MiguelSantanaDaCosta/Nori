@@ -165,6 +165,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Imprime TODAS as configurações com os valores padrão (formato do settings.toml): base do settings.example.toml
+    Defaults,
     /// Menu de energia: bloquear, suspender, hibernar, encerrar sessão, reiniciar, desligar (Super+Shift+E)
     Power,
     /// Visão geral dos workspaces: miniaturas das janelas, arrastar e soltar entre workspaces (Super+Ctrl+Tab)
@@ -375,7 +377,7 @@ struct WsOpts {
 
 #[derive(Subcommand)]
 enum MotionCmd {
-    /// nenhuma | sutil | suave | elastica | rapida | hyprland
+    /// nenhuma | sutil | suave | fluida | elastica | rapida | hyprland
     Preset { name: String },
     /// Liga/desliga todas as animações (saída de emergência)
     Toggle,
@@ -584,7 +586,8 @@ fn apply_and_report(s: &Settings, reload: bool) -> Result<()> {
 fn report(s: &Settings, rep: apply::Report, reload: bool) -> Result<()> {
     println!("paleta: {} | {} arquivo(s) alterado(s)", rep.palette_name, rep.changed.len());
     if reload {
-        hooks::run("apply", &[("SERP_PRIMARY", s.get("appearance.accent").unwrap_or_default())]);
+        let primary = std::fs::read_to_string(paths::root().join("generated/palette.json")).ok().and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok()).and_then(|v| v["colors"]["primary"].as_str().map(String::from)).unwrap_or_default();
+        hooks::run("apply", &[("SERP_PRIMARY", primary)]);
     }
     if !rep.reloaded.is_empty() {
         println!("recarregado: {}", rep.reloaded.join(", "));
@@ -609,6 +612,7 @@ fn main() -> Result<()> {
             _ => schedule::status()?,
         },
         Some(Cmd::Audio { action, rest, json }) => audio::run_cmd(&action, &rest, json)?,
+        Some(Cmd::Defaults) => print!("{}", toml::to_string_pretty(&config::Settings::default())?),
         Some(Cmd::Power) => powerpanel::run()?,
         Some(Cmd::Overview) => overview::run()?,
         Some(Cmd::Media) => mediapanel::run()?,
@@ -731,6 +735,7 @@ fn main() -> Result<()> {
                 report(&s, rep, true)?;
             }
             WallCmd::Boot => {
+                hooks::run("session-start", &[]);
                 if s.theme.wallpaper_mode == "random" {
                     if let Ok(f) = apply::random_wallpaper(&s) {
                         apply::set_wallpaper(&f.display().to_string())?;
