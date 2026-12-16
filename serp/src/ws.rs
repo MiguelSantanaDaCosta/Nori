@@ -93,7 +93,7 @@ fn schedule_cleanup(s: &Settings, marked: &[String]) {
          if [ ! -f \"$f\" ]; then ws='{own}'; \
          elif [ \"$(head -n1 \"$f\")\" = '{nonce}' ]; then ws=$(tail -n +2 \"$f\"); rm -f \"$f\"; \
          else exit 0; fi; \
-         for w in $ws; do xprop -id \"$w\" -remove _PICOM_SLIDE 2>/dev/null; done",
+         for w in $ws; do xprop -id \"$w\" -remove _PICOM_SLIDE 2>/dev/null; done; pkill -CONT -x mpv 2>/dev/null",
         f.display()
     );
     let _ = Command::new("setsid").args(["-f", "sh", "-c", &script]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
@@ -186,6 +186,9 @@ pub fn run(t: Target, o: Opts) -> Result<()> {
                 for d in [&cur, &target] {
                     // ocultas não aparecem; sticky ficam paradas na tela (como no Hyprland "pin")
                     marked.extend(lines(&bspc(&["query", "-N", "-d", d, "-n", ".window.!hidden.!sticky"]).unwrap_or_default()));
+                }
+                if crate::vidwall::running() {
+                    crate::vidwall::freeze_for(crate::motion::secs(s.motion.workspace_ms, s.motion.speed) as f64 + 0.5);
                 }
                 mark(&marked, dir);
                 // O X entrega a marca ao picom ANTES do unmap, mas o picom só reavalia as regras depois, e pode tratar o

@@ -92,6 +92,28 @@ pub fn stop() {
     let _ = std::fs::remove_file(pid_file());
 }
 
+/// Congela (SIGSTOP) ou retoma (SIGCONT) o vídeo do wallpaper. Durante o deslize de workspaces o vídeo competia com o picom pela
+/// GPU e a animação travava; parado, ele mostra o último quadro (ninguém repara em ~300 ms).
+pub fn freeze(on: bool) {
+    let sig = if on { libc::SIGSTOP } else { libc::SIGCONT };
+    for e in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+        let name = e.file_name().to_string_lossy().to_string();
+        let Ok(pid) = name.parse::<i32>() else { continue };
+        let p = e.path();
+        if std::fs::read_to_string(p.join("comm")).map(|c| c.trim() == "mpv").unwrap_or(false) && std::fs::read_to_string(p.join("cmdline")).map(|c| c.contains("-wid")).unwrap_or(false) {
+            unsafe {
+                libc::kill(pid, sig);
+            }
+        }
+    }
+}
+
+/// Congela e agenda a retomada (processo separado: o vídeo nunca fica parado se algo falhar no meio).
+pub fn freeze_for(secs: f64) {
+    freeze(true);
+    let _ = Command::new("setsid").args(["-f", "sh", "-c", &format!("sleep {secs:.2}; pkill -CONT -x mpv")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
 /// Argumentos do mpv (um por vez, sem shell). `SERP_VIDWALL_MPV_ARGS` acrescenta/sobrescreve (ex.: `--vo=x11` em X sem GPU).
 pub fn mpv_args(video: &Path) -> Vec<String> {
     let mut a: Vec<String> = ["-wid", "WID", "--no-audio", "--loop-file=inf", "--no-osc", "--no-osd-bar", "--no-input-default-bindings", "--no-input-cursor", "--keepaspect=yes", "--panscan=1.0", "--hwdec=auto-safe", "--really-quiet"].iter().map(|s| s.to_string()).collect();

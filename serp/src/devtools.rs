@@ -212,7 +212,20 @@ pub fn parse_containers(out: &str) -> Vec<Container> {
         .collect()
 }
 
+/// O dockerd está rodando? Olha só os processos: perguntar ao `docker` ativaria o serviço sozinho quando o `docker.socket`
+/// está habilitado (socket activation), e a barra nunca deve ligar nada.
+pub fn docker_daemon_running() -> bool {
+    std::fs::read_dir("/proc").into_iter().flatten().flatten().any(|e| {
+        let n = e.file_name();
+        n.to_string_lossy().bytes().all(|b| b.is_ascii_digit()) && std::fs::read_to_string(e.path().join("comm")).map(|c| matches!(c.trim(), "dockerd" | "rootlesskit")).unwrap_or(false)
+    })
+}
+
 pub fn containers(e: &str) -> Option<Vec<Container>> {
+    // docker parado = nenhum container; nada de chamar o docker (e acordar o serviço)
+    if e == "docker" && !docker_daemon_running() {
+        return Some(vec![]);
+    }
     run(e, &["ps", "-a", "--format", "{{.ID}}\t{{.Names}}\t{{.Image}}\t{{.Status}}"]).map(|o| parse_containers(&o))
 }
 
