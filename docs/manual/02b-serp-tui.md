@@ -1,0 +1,251 @@
+# O configurador interativo (TUI)
+
+O configurador é o `serp` (ou `nori`) **sem argumentos**: uma interface de terminal feita com `ratatui` que edita o `settings.toml`, mostra uma
+prévia ao vivo e, ao salvar (`s`), regera todos os arquivos e recarrega o que estiver rodando. Este manual explica como usá-lo, como ele é
+organizado por dentro (`serp/src/tui.rs`, `serp/src/schema.rs`, `serp/src/preview.rs`, `serp/src/mock.rs`) e como adicionar uma aba, um grupo ou
+um campo novo.
+
+**Índice**
+
+1. [Visão geral](#1-visão-geral)
+2. [Como usar](#2-como-usar)
+3. [Como funciona por dentro](#3-como-funciona-por-dentro)
+4. [Abas especiais](#4-abas-especiais)
+5. [Personalização e extensão](#5-personalização-e-extensão)
+6. [Dependências](#6-dependências)
+7. [Solução de problemas](#7-solução-de-problemas)
+8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
+9. [Veja também](#veja-também)
+
+![O configurador](../screenshots/tui-barra.jpg)
+
+---
+
+## 1. Visão geral
+
+O configurador é a face "visual" do serp. Tudo que ele faz também existe na linha de comando ([02 serp CLI](02-serp-cli.md)): `serp get/set`
+leem e gravam as mesmas chaves. A diferença é que a TUI **sabe quais chaves existem, quais valores aceitam e como mostrá-los**, porque lê a
+tabela declarativa `SECTIONS` em `serp/src/schema.rs`.
+
+Principais características:
+
+- **Barra lateral agrupada**: quatro grupos (**Aparência**, **Desktop**, **Sistema**, **Gerenciar**), cada aba com um ícone Nerd Font.
+- **A Nori na barra lateral**, com humor: normal, dormindo (Zzz) se você ficar 45 s sem tocar em nada, brava quando uma operação falha.
+  Em terminais com protocolo de imagem (kitty/ghostty) ela aparece em alta resolução; nos demais, desenhada com meios-blocos (`▀▄`).
+- **Interruptores** para opções ligar/desligar (`━━● ligado` / `●━━ desligado`) e setas `◀ valor ▶` para números e escolhas.
+- **Busca global** (`/`): procura em todos os rótulos, chaves e textos de ajuda e leva direto ao campo.
+- **Prévia ao vivo**: uma maquete da barra/launcher/canvas que muda conforme você edita, mais demonstrações animadas (Movimento) e um
+  diagrama dos monitores.
+- **Salvar e aplicar com `s`**, com marcação de "alterações não salvas" e confirmação ao sair.
+
+![Busca global](../screenshots/tui-busca.jpg)
+
+## 2. Como usar
+
+Abra com `nori` num terminal, ou com `Super+,` (janela flutuante pelo `scripts/settings-term.sh`).
+
+### 2.1 Teclas
+
+| Tecla | Ação |
+|---|---|
+| `↑` `↓` (ou `k` `j`) | escolhe o campo |
+| `←` `→` (ou `h` `l`, `-` `+`) | muda o valor (números, escolhas, interruptores) |
+| `Espaço` | liga/desliga um interruptor (em *Autostart*, liga/desliga a entrada) |
+| `Enter` | edita: abre o seletor (fonte, tema, wallpaper, ícone, preset…) ou o campo de texto |
+| `/` | **busca global**; `↑` `↓` escolhem, `Enter` vai até o campo, `Esc` cancela |
+| `Tab` / `]` / `PageDown` | próxima aba |
+| `Shift+Tab` / `[` / `PageUp` | aba anterior |
+| `1`…`9`, `0`, `F1`…`F12` | pula para a aba de mesmo número na lista (as 10 primeiras com os números, as 12 primeiras com as teclas F) |
+| `g` | lista de todas as abas (com filtro por digitação) |
+| `r` | volta o campo ao valor padrão |
+| `p` | liga/desliga o painel de prévia |
+| `s` | **salva e aplica** |
+| `q` / `Esc` / `Ctrl+C` | sai (pergunta se houver alterações não salvas) |
+| mouse | clicar numa aba a escolhe; a roda do mouse troca de aba |
+
+No rodapé aparece, sempre, a **ajuda do campo selecionado** (o texto `help` do `Field`); abaixo dela, a última mensagem de status
+(`✓` verde = deu certo, `✗` vermelho = erro) e a linha de atalhos.
+
+### 2.2 Edição de valores por tipo
+
+| Tipo (`Kind` em `schema.rs`) | Como edita | Como aparece |
+|---|---|---|
+| `Bool` | `←` `→` ou `Espaço` | `━━● ligado` (verde) / `●━━ desligado` (cinza) |
+| `Int { min, max, step }` | `←` `→` mudam de `step` em `step` | `◀ 28 px ▶` |
+| `Choice(&[..])` | `←` `→` percorrem as opções | `◀ top ▶` |
+| `Text` / `Time` / `Bezier` | `Enter` abre uma linha de texto (validada ao confirmar) | o texto |
+| `Font`, `Theme`, `Wallpaper`, `IconTheme`, `Icon` | `Enter` abre um seletor filtrável | o nome atual |
+| `NightPreview`, `ClipClear`, `ClipStats`, `InstallFonts` | `Enter` executa a ação | texto de ação |
+
+Campos **dependentes** (`needs: (caminho, valor)` em `schema.rs`) aparecem esmaecidos com `(inativo)` quando a condição não vale; por exemplo,
+*colunas* só vale com *estilo da lista = grade*.
+
+### 2.3 Presets na TUI
+
+Campos de **estilo pronto** (`bar.preset`, `notifications.preset`, `launcher.preset`, `motion.preset`) trocam vários valores de uma vez. Depois
+que você muda qualquer valor coberto pelo preset, o campo mostra `(personalizado)`.
+
+## 3. Como funciona por dentro
+
+```
+            serp/src/schema.rs                       serp/src/config.rs
+   SECTIONS: &[Section{name, fields}]           struct Settings (serde, #[serde(default)])
+   Field{path,label,kind,unit,help,needs}  ───►  Settings::get(path) / set(path, valor)
+   GROUPS / group_of / tab_icon / search         (set aplica presets, valida, reescreve)
+                  │                                              ▲
+                  ▼                                              │
+            serp/src/tui.rs  ─────────────────────────────────────┘
+   App { s: Settings, saved: Settings, tab, sel[tab], mode, status, prev, ... }
+   laço: ratatui::init → draw(Frame) → event::poll(60 ms) → on_key/on_mouse → draw …
+                  │
+                  ├── preview.rs : thread que renderiza fonte/wallpaper (ratatui-image: kitty ou halfblocks)
+                  └── mock.rs    : maquetes (Mock, MotionDemo, MonitorsMock) desenhadas com cores da paleta
+```
+
+### 3.1 O estado (`App`)
+
+- `s` é o `Settings` em edição; `saved` é a cópia do último salvamento. `dirty()` compara os dois: é o que acende **"● alterações não
+  salvas"** e dispara a confirmação ao sair.
+- `tab` é o índice da aba; `sel[tab]` guarda **a linha selecionada de cada aba** (voltar a uma aba lembra onde você estava).
+- `mode` é uma máquina de estados (`enum Mode`): `Browse` (navegação), `Text` (linha de texto), `Pick` (lista filtrável), `Search` (busca
+  global), `Capture` (captura de atalho de teclado), `ConfirmQuit`, `ConfirmClip` e `DisplayConfirm` (confirmação com contagem regressiva
+  para mudanças de tela).
+- Todo evento passa por `App::on_key`/`on_mouse`; o desenho acontece em `App::draw` → `draw_main` (lista de campos) e `draw_footer`.
+
+### 3.2 A barra lateral agrupada
+
+`schema.rs` define a navegação:
+
+- `SECTIONS` é a lista de abas de configuração, **na ordem em que aparecem** (as abas de um mesmo grupo ficam juntas).
+- `GROUPS: &[(nome, ícone)]` são os quatro grupos; `group_of(nome_da_aba)` diz a qual grupo cada aba pertence (as abas especiais caem em
+  *Gerenciar*); `tab_icon(nome)` devolve o ícone.
+- `tab_count()` = `SECTIONS.len() + 5`; `tab_name(i)` resolve as 5 abas especiais finais (Atalhos, Presets, Autostart, Regras de apps, Monitores).
+
+`App::draw` percorre `0..tab_count()`, insere uma linha de **cabeçalho** (`ÍCONE GRUPO`) cada vez que o grupo muda, e registra em
+`side_rows: Vec<Option<usize>>` qual aba corresponde a cada linha (cabeçalhos = `None`). O clique do mouse usa esse mapa (`side_list` guarda
+a área), então os cabeçalhos não são clicáveis. Um teste (`nav_tests::toda_aba_tem_grupo_e_icone`) garante que todas as abas têm grupo e
+ícone e que **os grupos estão em ordem** (senão a lateral repetiria cabeçalhos).
+
+### 3.3 A Nori da barra lateral
+
+- Se a altura do terminal permite (≥ 38 linhas), a lateral reserva 12 linhas para o cartão da Nori.
+- O humor vem de `mood`: `nori-grande-brava.png` se a última mensagem foi um erro; `nori-grande-sono.png` se `last_input` tem mais de 45 s;
+  senão `nori-grande.png`. Esses PNG são gerados por `serp apply` em `generated/` (`apply.rs`, via `lockui/mascot.rs::render_portrait`).
+- `Previews::mascot` (`preview.rs`) mostra o PNG **em resolução total** quando o terminal tem protocolo gráfico (detecção em `make_picker`:
+  ghostty/kitty fora do tmux). Caso contrário, `mascot_lines` (em `tui.rs`) redimensiona a imagem e a desenha com meios-blocos (`▀`/`▄`, dois
+  pixels por célula, com transparência).
+- Para dormir sozinha, `App::tick` detecta a passagem dos 45 s e pede um redesenho; qualquer tecla/mouse atualiza `last_input`.
+
+### 3.4 Busca global
+
+`schema::search(consulta, máx)` divide a consulta em palavras (minúsculas) e devolve `(aba, campo)` para os campos em que **todas** as
+palavras aparecem. A ordem é por relevância: acertos no **rótulo** primeiro; depois rótulo + nome da aba; depois o caminho (`bar.preset`); por
+último o texto de ajuda. Dentro de cada nível vale a ordem das abas. `Mode::Search` desenha o popup e, no `Enter`, muda `tab` e `sel[tab]`.
+Buscas vazias não listam nada.
+
+### 3.5 Salvar e aplicar
+
+`save_apply` (tecla `s`):
+
+1. se um perfil completo com wallpaper foi carregado (`pending_wall`), aplica o wallpaper (`apply::set_wallpaper`);
+2. grava o `settings.toml` (`Settings::save`, que antes tira um backup em `backups/`; ver [03 Configuração](03-configuracao.md)) e executa
+   `apply::run(&settings, true)` (regera templates e recarrega os serviços — equivale a `serp apply`);
+3. relê a paleta gerada (`load_palette`): a cor de destaque da própria TUI vem do `generated/palette.json`, por isso a interface "muda de
+   cor" quando você troca de wallpaper;
+4. mostra "Salvo e aplicado — paleta X — recarregado: …" (ou "arquivos gerados (sem sessão bspwm ativa)" fora de uma sessão);
+5. se os monitores mudaram, passa pelo fluxo de confirmação de tela (`apply_display` → `Mode::DisplayConfirm`).
+
+### 3.6 Prévias
+
+- `mock.rs::Mock` desenha uma maquete da barra, do launcher ou do canvas **com a paleta atual** e as opções em edição (posição, estilo,
+  largura...).
+- `mock.rs::MotionDemo` anima uma janela com as curvas da aba *Movimento* (a tela redesenha a cada quadro enquanto essa aba está aberta).
+- `mock.rs::MonitorsMock` mostra o diagrama de monitores (aba *Monitores*), a partir de `display::plan`.
+- Na aba *Presets*, a prévia é a do preset sob o cursor, com as cores do próprio preset.
+- `preview.rs::Previews` renderiza em segundo plano (uma thread, canal `mpsc`) a amostra de **fontes** e de **wallpapers** (aplica o matugen
+  para mostrar a paleta resultante) e as exibe via `ratatui-image`.
+
+## 4. Abas especiais
+
+| Aba | O que é | Teclas próprias |
+|---|---|---|
+| **Atalhos** | todos os atalhos do `keybinds::BINDS`, por grupo; mostra conflitos (`⚠ conflito`) e os que você alterou | `Enter` captura uma nova combinação (modo `Capture`), `r` restaura o padrão do atalho |
+| **Presets** | presets de visual e perfis completos (embutidos + os seus) | `Enter` carrega (sem salvar), `n` salva o visual como preset, `N` salva TUDO como perfil, `d` apaga os seus |
+| **Autostart** | comandos que rodam no login do bspwm | `n` novo, `Enter` edita, `d` apaga, `Espaço` liga/desliga |
+| **Regras de apps** | opacidade/estado/workspace por classe de janela | `n` nova, `Enter` edita, `d` apaga (formato `Classe \| opacidade \| estado \| workspace`) |
+| **Monitores** | layout de telas e projetor | `Enter` edita um monitor, `m` espelha, `e` estende, `x` só externo, `i` só interna, `a` aplica, `r` detecta de novo |
+
+Mudanças de tela passam por `Mode::DisplayConfirm`: se você não confirmar em alguns segundos (`s`), a configuração anterior volta sozinha,
+para não deixar a tela inutilizável.
+
+## 5. Personalização e extensão
+
+### 5.1 Adicionar um campo a uma aba existente
+
+1. `serp/src/config.rs`: adicione o campo à struct da seção (as structs já têm `#[serde(default)]`) e ao `Default`.
+2. `serp/src/schema.rs`: acrescente um `f!("secao.campo", "Rótulo", Tipo, "unidade", "ajuda"[, ("outra.chave", "valor")])` na `Section`
+   correspondente. O sexto argumento opcional é a dependência (`needs`).
+3. Use o valor onde precisar (`render.rs`, o módulo da funcionalidade).
+4. `cargo build --release && cargo test --release`; abra `nori`, o campo já aparece (e já é achado pela busca).
+
+### 5.2 Criar uma aba nova
+
+1. Crie a struct de configuração e o campo em `Settings` (como acima).
+2. Em `schema.rs`, adicione `Section { name: "Minha aba", fields: &[ ... ] }` na posição desejada de `SECTIONS` (as abas do mesmo grupo devem ficar
+   seguidas).
+3. Declare o grupo em `group_of` (por nome) e o ícone em `tab_icon`. Sem isso o teste `toda_aba_tem_grupo_e_icone` falha.
+4. Documente a aba em [03 Configuração](03-configuracao.md).
+
+### 5.3 Criar um grupo novo
+
+Acrescente `(nome, ícone)` a `GROUPS` e devolva o novo índice em `group_of`. Lembre que **a ordem dos grupos em `SECTIONS` precisa ser
+crescente** (o teste confere).
+
+### 5.4 Mudar o visual da TUI
+
+- Interruptor: `value_text` em `tui.rs` (ramo `Kind::Bool`).
+- Largura da lateral e altura da Nori: em `App::draw` (`Constraint::Length(30)` e `art_h`).
+- Tamanho/estilo da Nori: `mascot_lines(arquivo, colunas, linhas)` e `Previews::mascot`.
+- Humores: a escolha de `mood` em `App::draw` e o limite de 45 s em `App::tick`.
+
+## 6. Dependências
+
+A TUI não exige nada além do próprio `serp`. Opcionais:
+
+- **Terminal com protocolo de imagem** (ghostty, kitty) para a Nori e as prévias de wallpaper em alta resolução; nos demais, usa meios-blocos.
+- **Nerd Font** para os ícones das abas.
+- `xrandr` para a aba *Monitores*; `matugen` para a prévia de cores de wallpapers.
+
+Instalação: nenhuma etapa própria (`./install.sh` já compila o serp). Veja [05 Instalação](05-instalacao.md).
+
+## 7. Solução de problemas
+
+| Sintoma | Causa provável | O que fazer |
+|---|---|---|
+| Quadrados estranhos no lugar da Nori | terminal sem suporte ao protocolo gráfico, mas detectado como kitty/ghostty (por exemplo, variáveis `GHOSTTY_*` herdadas) | abra num terminal compatível ou rode com `env -u GHOSTTY_RESOURCES_DIR -u TERM_PROGRAM nori` |
+| Ícones das abas viram retângulos | falta uma Nerd Font | instale `ttf-jetbrains-mono-nerd` / `ttf-nerd-fonts-symbols-mono` |
+| `s` salva mas "sem sessão bspwm ativa" | o serp está rodando fora de uma sessão bspwm (SSH, TTY) | os arquivos são gerados; o recarregamento de processos é pulado fora da sessão |
+| Tela escura depois de mudar monitores | resolução/posição inválida | espere a contagem regressiva: a configuração anterior volta sozinha; ou `serp display internal` |
+| Aba "nova" não aparece | faltou registrar em `SECTIONS`/`group_of`/`tab_icon` | veja a receita 5.2; rode `cargo test` |
+
+## 8. Testes e desenvolvimento
+
+- `schema.rs::nav_tests`: toda aba tem grupo e ícone; grupos em ordem; busca (rótulo, caminho, ajuda, várias palavras, limites, consulta vazia).
+- `config.rs`: testes de presets (`launcher_preset_tests`, `bar_notif_preset_tests`).
+- A interface em si não tem teste automático. Para conferir à mão num X isolado:
+
+```bash
+Xvnc :9 -geometry 1700x1000 -depth 24 -SecurityTypes None -localhost yes -rfbport 5969 &
+DISPLAY=:9 SERP_NO_RELOAD=1 alacritty -e ./bin/serp &      # SERP_NO_RELOAD=1: nenhum processo é recarregado
+DISPLAY=:9 import -window root tui.png
+```
+
+Armadilhas: `SERP_NO_RELOAD=1` evita reiniciar serviços da sessão real ao salvar durante testes; sem um gerenciador de janelas no X de teste o
+teclado não tem foco (use `xdotool windowfocus`).
+
+## Veja também
+
+- [02 serp (CLI)](02-serp-cli.md) — os mesmos campos pela linha de comando
+- [03 Configuração](03-configuracao.md) — todas as chaves
+- [04 Desenvolvimento](04-desenvolvimento.md) — receitas para estender o serp
+- [01 Arquitetura](01-arquitetura.md)

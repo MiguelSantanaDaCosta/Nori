@@ -26,45 +26,75 @@ O GitHub passa a exibir o player direto no README.
 
 [Destaques](#destaques) · [Capturas de tela](#capturas-de-tela) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) ·
 [Como usar o serp/nori](#como-usar-o-serpnori) · [Atalhos](#atalhos-principais) · [Recursos em detalhe](#recursos-em-detalhe) ·
-[Solução de problemas](#solução-de-problemas) · [Estrutura](#estrutura-do-projeto) · [Créditos](#créditos)
+[Documentação](#documentação) · [Solução de problemas](#solução-de-problemas) · [Estrutura](#estrutura-do-projeto) · [Créditos](#créditos)
 
 ## Destaques
 
 - **Cores do wallpaper em tudo** (matugen): barra, bordas, notificações, launcher, terminais (kitty/ghostty), GTK/Qt, nvim e VS Code.
-  Trocar o wallpaper **dissolve** a imagem e as cores mudam junto.
-- **Tela de bloqueio própria**, toda em Rust, com a iguana Nori, relógio grande, data, avatar, campo de senha em pílula e fade
-  suave ao bloquear/desbloquear.
-- **Seletor de wallpapers (`Super+W`)** em grade, com busca, modo de comandos (`:setfolder`, `:random`, `:playlist`…),
-  favoritos, playlist e vídeos/GIFs como wallpaper animado.
-- **Histórico do clipboard (`Super+V`)** com fixados, imagens, busca e expansão de itens.
-- **Central de controle (`Super+C`)**: mídia com capa, Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna, perfil de energia,
-  volume, brilho e volume por aplicativo.
-- **Alt+Tab com prévias** reais das janelas, **terminal suspenso** (`Super+\``), **launcher** com modos (janelas, emoji, web,
-  arquivos, SSH) e **OCR** na captura de tela.
-- **`nori fetch`**: informações do sistema com o **logo do Arch girando em 3D**, desenhado só com letras e algarismos nas cores do
-  seu tema (e uma configuração de fastfetch no mesmo estilo).
-- **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland), com presets.
-- **Barra em ilhas** (eww): uma pílula por módulo; some sozinha quando há uma janela em tela cheia.
-- **Um configurador para tudo**: TUI no terminal, CLI (`serp set bar.position top`), presets, perfis completos, backups
-  automáticos e recuperação se o `settings.toml` quebrar.
-- Calculadora, modo noturno, não incomodar, caffeine, captura de tela com overlay, monitores/projetor, módulos para
-  programadores (git, containers, portas, VPN, discos).
+  Trocar o wallpaper **dissolve** a imagem e as cores mudam junto. **Tema por horário**: claro de dia, escuro à noite, com
+  wallpaper e luz noturna de cada período.
+- **Central de controle (`Super+C`)**: a Nori, mídia com capa, Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna, perfil de
+  energia, volume, brilho, volume por aplicativo e as notificações recentes.
+- **Player + equalizador de 10 bandas de verdade** (clique no título da faixa na barra): capa, progresso com busca, controles e um
+  EQ do PipeWire com espectro ao vivo e predefinições.
+- **Seletores de Wi-Fi e Bluetooth** (clique nos ícones da barra): conecte, pareie, esqueça e ligue/desligue sem sair da tela.
+- **Menu de energia (`Super+Shift+E`)** com a Nori e confirmação nas ações destrutivas; **visão geral dos workspaces
+  (`Super+Ctrl+Tab`)** com miniaturas e arrastar-e-soltar; **Alt+Tab com prévias** das janelas.
+- **Tela de bloqueio própria**, toda em Rust, com a iguana Nori (ela dorme quando você some e fica brava com senha errada), chips de
+  mídia e de notificações (só o número) e fade suave.
+- **Notificações com a Nori**: fundo tingido pelas cores do wallpaper, avatar com humor por urgência, 10 posições à escolha e
+  estilos prontos; **launcher** temático com 7 estilos (nori, minimalista, compacto, clássico, spotlight, grade, vidro).
+- **Perfis de desempenho (`Super+Ctrl+P`)**: estiloso, rápido, bateria (automático ao tirar o carregador) e apresentação.
+- **Seletor de wallpapers (`Super+W`)** em grade, com busca, comandos (`:setfolder`, `:random`…), favoritos, playlist e vídeos/GIFs
+  como wallpaper animado; **histórico do clipboard (`Super+V`)** com fixados, imagens e busca; **OCR** na captura de tela.
+- **`nori fetch`**: informações do sistema com o **logo do Arch girando em 3D**, só com letras e algarismos, nas cores do tema.
+- **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland) e **barra em
+  ilhas** (eww) com 6 estilos prontos que some em tela cheia.
+- **Um configurador para tudo**: TUI com abas agrupadas, busca global (`/`) e interruptores, CLI (`serp set bar.position top`),
+  presets, perfis completos, backups automáticos e recuperação se o `settings.toml` quebrar.
 
 ## Capturas de tela
 
-| Seletor de wallpapers (`Super+W`) | Histórico do clipboard (`Super+V`) |
+| Central de controle (`Super+C`) | Player e equalizador |
 |:--:|:--:|
-| ![Seletor de wallpapers](docs/screenshots/picker.jpg) | ![Clipboard](docs/screenshots/clip.jpg) |
-| **Tela de bloqueio (com a Nori)** | **Launcher** |
-| ![Bloqueio](docs/screenshots/lock.jpg) | ![Launcher](docs/screenshots/launcher.jpg) |
+| ![Central de controle](docs/screenshots/control-center.jpg) | ![Player e equalizador](docs/screenshots/media-eq.jpg) |
+| **Menu de energia** | **Wi-Fi** |
+| ![Energia](docs/screenshots/power.jpg) | ![Wi-Fi](docs/screenshots/wifi.jpg) |
+
+| Visão geral dos workspaces (`Super+Ctrl+Tab`) |
+|:--:|
+| ![Visão geral](docs/screenshots/overview.jpg) |
+
+| Alt+Tab com prévias |
+|:--:|
+| ![Alt+Tab](docs/screenshots/switcher.jpg) |
+
+| Tela de bloqueio (digitando) | A Nori dorme | A Nori brava |
+|:--:|:--:|:--:|
+| ![Bloqueio](docs/screenshots/lock-typing.jpg) | ![Dormindo](docs/screenshots/lock-sleep.jpg) | ![Brava](docs/screenshots/lock-angry.jpg) |
+
+| Notificações | Seletor de wallpapers (`Super+W`) | Clipboard (`Super+V`) |
+|:--:|:--:|:--:|
+| ![Notificações](docs/screenshots/notifications.jpg) | ![Wallpapers](docs/screenshots/picker.jpg) | ![Clipboard](docs/screenshots/clip.jpg) |
+
+**Launcher — sete estilos prontos** (`serp set launcher.preset NOME`)
+
+| nori (padrão) | minimalista | compacto |
+|:--:|:--:|:--:|
+| ![nori](docs/screenshots/launcher-nori.jpg) | ![minimalista](docs/screenshots/launcher-minimalista.jpg) | ![compacto](docs/screenshots/launcher-compacto.jpg) |
+| **clássico** | **spotlight** | **grade** |
+| ![classico](docs/screenshots/launcher-classico.jpg) | ![spotlight](docs/screenshots/launcher-spotlight.jpg) | ![grade](docs/screenshots/launcher-grade.jpg) |
 
 **`nori fetch` — o logo gira, feito de letras e números, nas cores do tema**
 
 ![nori fetch](docs/screenshots/fetch.gif)
 
-**O configurador (`serp` / `nori`)**
+**O configurador (`serp` / `nori`)** — abas agrupadas, busca global com `/` e interruptores
 
-![Configurador](docs/screenshots/tui.jpg)
+![Configurador](docs/screenshots/tui-barra.jpg)
+![Busca no configurador](docs/screenshots/tui-busca.jpg)
+
+> As capturas dos painéis usam o modo de demonstração (`NORI_DEMO=1`): redes, dispositivos e músicas são de exemplo.
 
 ## Instalação
 
@@ -115,6 +145,8 @@ O `install.sh` aceita:
 | `--dry-run` | mostra o que faria, sem alterar nada (combine com `--deps` para ver os comandos) |
 | `--no-build` | não compila (usa o `bin/serp` existente) |
 | `--uninstall` | remove os links criados (configs e backups ficam) |
+| `--components` | lista cada parte do Nori e o que ela precisa, com o estado de cada dependência |
+| `--component NOME` | restringe `--check`/`--deps` a UM componente (repita para vários): `./install.sh --component audio --deps` |
 | `-y` | não pergunta nada |
 | módulos `bspwm` `terminals` `gtk` `fastfetch` | `terminals` inclui o tema no kitty/ghostty; `gtk` liga o `gtk.css` gerado; `fastfetch` usa a configuração do Nori (com backup) |
 
@@ -142,19 +174,24 @@ Seu `settings.toml` é pessoal e fica fora do git; o `settings.example.toml` mos
 
 ### A TUI
 
+As seções ficam **agrupadas na barra lateral** (Aparência · Desktop · Sistema · Gerenciar), cada uma com seu ícone, e a Nori no
+topo reage ao que você faz (dorme se você some, fica brava num erro). Os valores aparecem como **interruptores** (`━━● ligado`).
+
 | Tecla | Ação |
 |---|---|
-| `↑` `↓` / `Tab` | navegar entre opções e seções |
+| `↑` `↓` | escolher a opção |
 | `←` `→` | mudar o valor |
+| `Espaço` | liga/desliga um interruptor |
 | `Enter` | editar / abrir seletor (fonte, tema, wallpaper, ícone…) |
+| `/` | **buscar** qualquer configuração (por rótulo, chave ou ajuda) e ir até ela |
+| `Tab` / `Shift+Tab` / mouse | trocar de seção |
+| `g` | lista de seções |
 | `r` | voltar a opção ao padrão |
-| `g` | ir direto a uma seção |
 | `p` | liga/desliga a prévia |
 | `s` | **salvar e aplicar** |
 | `q` | sair |
 
-Seções: Aparência, Barra, Launcher, Tema, Fontes, Terminal/Apps, Ícones, Canvas, Notificações, Movimento, Tela cheia,
-Temas dos apps, Bloqueio, Bateria, Dev, Capturas, Modo noturno, Clipboard, Telas, Clima, Atalhos, Autostart e Regras de apps.
+Manual completo da TUI: [docs/manual/02b-serp-tui.md](docs/manual/02b-serp-tui.md).
 
 ### Comandos mais úteis
 
@@ -393,6 +430,28 @@ não incomodar/caffeine e os módulos **Dev**. A barra **some** quando há uma j
 - **Monitores**: layout, resolução, escala, rotação, espelhamento, hotplug; mudanças reversíveis em 15 s.
 - **Modo noturno** (redshift; `Super+N` e a central ligam/desligam na hora, mesmo contra a agenda, até `nori night auto` ou botão direito no cartão), **não incomodar** (dunst), **caffeine** (impede bloqueio/suspensão), aviso de bateria baixa.
 - **Dev** (opcionais): git do terminal em foco, containers Docker/Podman, portas abertas, VPN/proxy, discos removíveis, recursos.
+
+## Documentação
+
+O Nori tem um **manual completo** em [`docs/manual/`](docs/manual/README.md) (ou [`docs/README.md`](docs/README.md)), com o
+funcionamento interno de cada parte, como instalar só o que cada uma precisa e como modificá-la:
+
+| Manual | Assunto |
+|---|---|
+| [01 Arquitetura](docs/manual/01-arquitetura.md) | o fluxo `settings.toml` → serp → arquivos gerados, processos e padrões |
+| [02 serp (CLI)](docs/manual/02-serp-cli.md) · [02b configurador (TUI)](docs/manual/02b-serp-tui.md) | todos os comandos e o configurador |
+| [03 Configuração](docs/manual/03-configuracao.md) | referência de **todas** as chaves do `settings.toml` |
+| [04 Desenvolvimento](docs/manual/04-desenvolvimento.md) | compilar, testar e receitas para estender |
+| [05 Instalação](docs/manual/05-instalacao.md) | o `install.sh`, componentes, distribuições |
+| [06 Sessão bspwm](docs/manual/06-sessao-bspwm.md) · [07 Barra](docs/manual/07-barra-eww.md) | bspwm, atalhos, picom, a barra |
+| [08 Central](docs/manual/08-central-de-controle.md) · [09 Áudio e EQ](docs/manual/09-audio-equalizador.md) · [10 Wi-Fi/Bluetooth](docs/manual/10-wifi-bluetooth.md) | os painéis novos |
+| [11 Energia](docs/manual/11-menu-de-energia.md) · [12 Visão geral e Alt+Tab](docs/manual/12-visao-geral-e-alt-tab.md) · [13 Perfis, horário, noturno](docs/manual/13-perfis-horario-noturno.md) | |
+| [14 Bloqueio](docs/manual/14-tela-de-bloqueio.md) · [15 Notificações e launcher](docs/manual/15-notificacoes-e-launcher.md) · [16 Wallpaper, clipboard, capturas, fetch](docs/manual/16-wallpaper-clipboard-capturas-fetch.md) | |
+| [17 Referência de arquivos](docs/manual/17-referencia-de-arquivos.md) · [18 Solução de problemas](docs/manual/18-solucao-de-problemas.md) | |
+
+Cada pasta importante também tem um `README.md` próprio: [`serp/`](serp/README.md), [`scripts/`](scripts/README.md),
+[`eww/`](eww/README.md), [`rofi/`](rofi/README.md), [`bspwm/`](bspwm/README.md), [`sxhkd/`](sxhkd/README.md) e
+[`docs/screenshots/`](docs/screenshots/README.md).
 
 ## Solução de problemas
 
