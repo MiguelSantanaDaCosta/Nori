@@ -140,7 +140,36 @@ pub(crate) fn cover_path(url: &str) -> Option<std::path::PathBuf> {
     None
 }
 
+/// Dados de exemplo para capturas de tela e documentação (NORI_DEMO=1): nada do seu sistema aparece.
+fn demo_state() -> St {
+    St {
+        wifi: true,
+        ssid: "Casa 5G".into(),
+        bt: true,
+        bt_dev: "Fones Nori".into(),
+        dnd: false,
+        caf: false,
+        night: false,
+        night_manual: None,
+        prof: "balanced".into(),
+        profs: ["power-saver", "balanced", "performance"].map(String::from).to_vec(),
+        vol: 0.64,
+        mute: false,
+        bright: Some(0.7),
+        apps: vec![AppVol { id: 1, name: "Spotify".into(), vol: 0.8 }, AppVol { id: 2, name: "Firefox".into(), vol: 0.45 }],
+        media: Some(Media { status: "Playing".into(), artist: "Nirvana".into(), title: "Something in the Way".into(), cover: std::env::var("NORI_DEMO_COVER").ok().map(std::path::PathBuf::from) }),
+        notifs: vec![
+            Notif { id: 3, app: "Mensagens".into(), summary: "Ana".into(), body: "Vamos almoçar hoje?".into(), critical: false },
+            Notif { id: 2, app: "Spotify".into(), summary: "Something in the Way".into(), body: "Nirvana — Nevermind".into(), critical: false },
+            Notif { id: 1, app: "Bateria".into(), summary: "Bateria baixa".into(), body: "Conecte o carregador".into(), critical: true },
+        ],
+    }
+}
+
 pub fn read_state() -> St {
+    if std::env::var_os("NORI_DEMO").is_some() {
+        return demo_state();
+    }
     let mut s = St { wifi: out("nmcli", &["radio", "wifi"]).trim() == "enabled", ..Default::default() };
     if s.wifi {
         s.ssid = out("nmcli", &["-t", "-f", "active,ssid", "dev", "wifi"]).lines().find_map(|l| l.strip_prefix("yes:")).unwrap_or("").to_string();

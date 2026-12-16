@@ -171,6 +171,14 @@ fn read_bt() -> (Vec<Item>, bool) {
 }
 
 fn read(kind: Kind) -> (Vec<Item>, bool) {
+    // dados de exemplo (NORI_DEMO=1) para capturas de tela e documentação
+    if std::env::var_os("NORI_DEMO").is_some() {
+        let it = |id: &str, sub: &str, icon: &str, active: bool, known: bool, secure: bool| Item { id: id.into(), name: id.into(), sub: sub.into(), icon: icon.into(), active, known, secure };
+        return match kind {
+            Kind::Wifi => (vec![it("Casa 5G", "WPA2 · salva", "󰤨", true, true, true), it("Casa 2.4G", "WPA2 · salva", "󰤥", false, true, true), it("Café do Centro", "aberta", "󰤢", false, false, false), it("Vizinho_Net", "WPA2", "󰤟", false, false, true)], true),
+            Kind::Bt => (vec![it("Fones Nori", "Conectado · 82%", "󰋋", true, true, false), it("Teclado MX", "Pareado", "󰌌", false, true, false), it("Mouse sem fio", "Pareado", "󰍽", false, true, false), it("Caixa de som", "Disponível", "󰓃", false, false, false)], true),
+        };
+    }
     match kind {
         Kind::Wifi => read_wifi(),
         Kind::Bt => read_bt(),

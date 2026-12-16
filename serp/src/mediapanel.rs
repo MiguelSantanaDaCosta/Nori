@@ -144,6 +144,11 @@ pub fn parse_info(line: &str) -> Option<Info> {
 }
 
 fn read(player: Option<&str>) -> (Option<Info>, Vec<String>) {
+    // dados de exemplo (NORI_DEMO=1) para capturas de tela e documentação
+    if std::env::var_os("NORI_DEMO").is_some() {
+        let info = Info { player: "spotify".into(), status: "Playing".into(), artist: "Nirvana".into(), title: "Something in the Way".into(), album: "Nevermind".into(), cover: std::env::var("NORI_DEMO_COVER").ok().map(std::path::PathBuf::from), len: 228.0, pos: 83.0, vol: 0.8, loop_: "None".into(), shuffle: true };
+        return (Some(info), vec!["spotify".into(), "firefox".into()]);
+    }
     let players: Vec<String> = out(&["-l"]).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
     let fmt = "{{status}}\u{1f}{{artist}}\u{1f}{{title}}\u{1f}{{album}}\u{1f}{{mpris:artUrl}}\u{1f}{{mpris:length}}\u{1f}{{position}}\u{1f}{{volume}}\u{1f}{{loop}}\u{1f}{{shuffle}}\u{1f}{{playerName}}";
     let pick = player.filter(|p| players.iter().any(|q| q == p)).map(String::from).or_else(|| {

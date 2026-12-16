@@ -517,6 +517,9 @@ impl App {
 }
 
 fn read_audio() -> Ev {
+    if std::env::var_os("NORI_DEMO").is_some() {
+        return Ev::Audio { vol: 64, muted: false, device: "Fones Nori BT-200".into(), eq_on: eq::load().enabled };
+    }
     let (vol, muted) = crate::audio::detect().ok().and_then(|b| crate::audio::get_state(b).ok()).map(|s| (s.volume, s.muted)).unwrap_or((0, false));
     let def = eq::default_sink();
     // descrição do dispositivo REAL (se o EQ está ligado, o padrão é o sink virtual)

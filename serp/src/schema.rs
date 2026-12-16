@@ -468,25 +468,34 @@ pub fn tab_icon(name: &str) -> &'static str {
 }
 
 /// Procura campos pelo texto (todas as palavras precisam aparecer no rótulo, no caminho, na ajuda ou no nome da aba).
+/// Os que casam no RÓTULO vêm primeiro, depois no caminho, no nome da aba e, por último, só na ajuda.
 /// Devolve (aba, índice do campo), até `max` resultados.
 pub fn search(query: &str, max: usize) -> Vec<(usize, usize)> {
     let terms: Vec<String> = query.to_lowercase().split_whitespace().map(String::from).collect();
     if terms.is_empty() {
         return vec![];
     }
-    let mut out = vec![];
+    let mut hits: Vec<(u8, usize, usize)> = vec![];
     for (ti, sec) in SECTIONS.iter().enumerate() {
         for (fi, f) in sec.fields.iter().enumerate() {
-            let hay = format!("{} {} {} {}", f.label, f.path, f.help, sec.name).to_lowercase();
-            if terms.iter().all(|t| hay.contains(t)) {
-                out.push((ti, fi));
-                if out.len() >= max {
-                    return out;
-                }
-            }
+            let (label, path, tab) = (f.label.to_lowercase(), f.path.to_lowercase(), sec.name.to_lowercase());
+            let all = |h: &str| terms.iter().all(|t| h.contains(t));
+            let rank = if all(&label) {
+                0
+            } else if all(&format!("{label} {tab}")) {
+                1
+            } else if all(&path) {
+                2
+            } else if all(&format!("{label} {path} {tab} {}", f.help.to_lowercase())) {
+                3
+            } else {
+                continue;
+            };
+            hits.push((rank, ti, fi));
         }
     }
-    out
+    hits.sort_by_key(|h| h.0); // estável: dentro de cada nível, a ordem das abas
+    hits.into_iter().take(max).map(|(_, t, f)| (t, f)).collect()
 }
 
 pub fn tab_count() -> usize {
