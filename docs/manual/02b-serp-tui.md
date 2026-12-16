@@ -32,6 +32,7 @@ Principais características:
 - **Barra lateral agrupada**: quatro grupos (**Aparência**, **Desktop**, **Sistema**, **Gerenciar**), cada aba com um ícone Nerd Font.
 - **A Nori na barra lateral**, com humor: normal, dormindo (Zzz) se você ficar 45 s sem tocar em nada, brava quando uma operação falha.
   Em terminais com protocolo de imagem (kitty/ghostty) ela aparece em alta resolução; nos demais, desenhada com meios-blocos (`▀▄`).
+- **Navegação estilo vim** (`hjkl`, `gg`/`G`, contagens como `5j`, `Ctrl+d/u`, linha de comando `:`) **e** setas **e** mouse.
 - **Interruptores** para opções ligar/desligar (`━━● ligado` / `●━━ desligado`) e setas `◀ valor ▶` para números e escolhas.
 - **Busca global** (`/`): procura em todos os rótulos, chaves e textos de ajuda e leva direto ao campo.
 - **Prévia ao vivo**: uma maquete da barra/launcher/canvas que muda conforme você edita, mais demonstrações animadas (Movimento) e um
@@ -44,27 +45,67 @@ Principais características:
 
 Abra com `nori` num terminal, ou com `Super+,` (janela flutuante pelo `scripts/settings-term.sh`).
 
-### 2.1 Teclas
+### 2.1 Navegação (setas, vim e mouse)
+
+O configurador tem **dois painéis com foco**: a **barra lateral** (seções) e a **lista de campos**. O painel com foco tem a borda em negrito, e o
+rodapé mostra `-- SEÇÕES --` ou `-- CAMPOS --`. Setas, teclas do vim e mouse funcionam juntos.
 
 | Tecla | Ação |
 |---|---|
-| `↑` `↓` (ou `k` `j`) | escolhe o campo |
-| `←` `→` (ou `h` `l`, `-` `+`) | muda o valor (números, escolhas, interruptores) |
+| `j` `k` / `↓` `↑` | desce/sobe (nas **seções** troca de seção; nos **campos** troca de campo) |
+| `h` `l` / `←` `→` | nos **campos**: muda o valor (números, escolhas, interruptores). Na **lateral**: `l`/`→`/`Enter` entram nos campos |
+| `Esc` / `Backspace` | dos campos volta para a lateral; na lateral, `Esc` sai |
+| `5j`, `3l`, `12G` | **prefixo numérico**: repete o movimento; `12G` vai à linha 12 |
+| `gg` / `G` | primeira / última linha (ou seção, com o foco na lateral) |
+| `Ctrl+d` `Ctrl+u` | meia página (10 linhas) para baixo/cima; `Ctrl+f` `Ctrl+b` = 20 linhas; `PageDown`/`PageUp` = 10 |
+| `H` `L` · `gt` `gT` · `Tab` `Shift+Tab` · `]` `[` | seção anterior/seguinte (aceitam contagem: `3L`, `2gt`) |
 | `Espaço` | liga/desliga um interruptor (em *Autostart*, liga/desliga a entrada) |
 | `Enter` | edita: abre o seletor (fonte, tema, wallpaper, ícone, preset…) ou o campo de texto |
-| `/` | **busca global**; `↑` `↓` escolhem, `Enter` vai até o campo, `Esc` cancela |
-| `Tab` / `]` / `PageDown` | próxima aba |
-| `Shift+Tab` / `[` / `PageUp` | aba anterior |
-| `1`…`9`, `0`, `F1`…`F12` | pula para a aba de mesmo número na lista (as 10 primeiras com os números, as 12 primeiras com as teclas F) |
-| `g` | lista de todas as abas (com filtro por digitação) |
+| `/` ou `g/` | **busca global** em todos os campos; `↑` `↓` escolhem, `Enter` vai, `Esc` cancela |
+| `:` | **linha de comando** (veja abaixo) |
+| `gl` / `g` + `l` | lista de todas as seções (com filtro por digitação) |
+| `F1`…`F12` | pula para a seção de mesmo número |
 | `r` | volta o campo ao valor padrão |
 | `p` | liga/desliga o painel de prévia |
-| `s` | **salva e aplica** |
-| `q` / `Esc` / `Ctrl+C` | sai (pergunta se houver alterações não salvas) |
-| mouse | clicar numa aba a escolhe; a roda do mouse troca de aba |
+| `s` | **salva e aplica** (o mesmo que `:w`) |
+| `q` / `Ctrl+C` | sai (pergunta se houver alterações não salvas) |
+| `dd` | nas listas (*Autostart*, *Regras de apps*, *Presets*), apaga o item (o `d` sozinho espera a segunda tecla, para não apagar sem querer) |
+
+> Os dígitos agora são **contagens**, como no vim; o atalho antigo "tecla 1…9 pula para a seção" foi substituído por `gt`, `:tab nome`,
+> `gl`, `F1`…`F12` e a busca. O `0` sozinho ainda vai para a 10ª seção.
+
+**Linha de comando (`:`)** — aparece na última linha da tela:
+
+| Comando | O que faz |
+|---|---|
+| `:w` | salva e aplica |
+| `:q` | sai (pergunta se houver alterações) · `:q!` sai e descarta · `:wq` / `:x` salva e sai |
+| `:set caminho valor` | altera qualquer chave, como `serp set` (ex.: `:set bar.position top`) |
+| `:get caminho` | mostra o valor atual de uma chave |
+| `:tab nome` | vai à seção cujo nome começa com/contém o texto (ex.: `:tab barra`) |
+| `:N` | vai à linha N da lista atual |
+| `:help` | resume os comandos |
+
+**Mouse**
+
+| Gesto | Efeito |
+|---|---|
+| clicar numa seção | escolhe a seção e passa o foco para os campos |
+| clicar numa linha de campo | seleciona a linha |
+| clicar em `◀` / `▶` | diminui / aumenta o valor (números e escolhas) |
+| clicar no interruptor | liga/desliga |
+| clicar no valor de um texto/seletor, ou **duplo clique** em qualquer linha | edita (equivale a `Enter`) |
+| roda do mouse sobre os campos | move a seleção de 3 em 3 linhas |
+| roda do mouse sobre a lateral | troca de seção |
 
 No rodapé aparece, sempre, a **ajuda do campo selecionado** (o texto `help` do `Field`); abaixo dela, a última mensagem de status
-(`✓` verde = deu certo, `✗` vermelho = erro) e a linha de atalhos.
+(`✓` verde = deu certo, `✗` vermelho = erro), a linha de atalhos do foco atual e, entre colchetes, o **prefixo pendente** (`[5]`, `[g]`, `[d]`).
+
+**Como funciona por dentro (navegação)** — em `serp/src/tui.rs`: `App::key_browse` trata contagem (`count`), sequências de duas teclas
+(`pending`: `gg`, `gt`, `gT`, `gl`, `dd`), o foco (`focus_side`) e a linha de comando (`Mode::Cmd`, executada por `App::run_cmd`); o que não é
+navegação cai em `key_browse_classic` (teclas específicas das abas especiais, como `m e x i a r` em *Monitores*). O mouse usa
+`main_state`/`main_area`/`main_direct` (a lista de campos guarda o deslocamento para o clique achar a linha) e `side_rows`/`side_list` (a lateral).
+Em abas cuja lista tem cabeçalhos (*Atalhos*, *Regras de apps*, *Monitores*), o clique só muda o foco; use o teclado para escolher a linha.
 
 ### 2.2 Edição de valores por tipo
 

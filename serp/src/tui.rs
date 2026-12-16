@@ -12,6 +12,7 @@ use crate::{
 };
 use anyhow::Result;
 use crate::icons;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use ratatui::{
@@ -57,6 +58,8 @@ enum Mode {
     ConfirmClip,
     /// busca global de configurações (tecla /)
     Search { buf: String, idx: usize },
+    /// linha de comando estilo vim (tecla :)
+    Cmd { buf: String },
     /// tela alterada: confirmar em N segundos ou reverte sozinho
     DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg> },
 }
@@ -81,6 +84,16 @@ struct App {
     /// arte da Nori na barra lateral (arquivo, linhas) e o último momento de atividade (ela dorme quando você some)
     art: Option<(String, Vec<Line<'static>>)>,
     last_input: Instant,
+    /// navegação estilo vim: o foco está na barra lateral (true) ou na lista de campos (false)
+    focus_side: bool,
+    /// prefixo numérico (5j) e primeira tecla de uma sequência (gg, gt, dd)
+    count: usize,
+    pending: Option<char>,
+    /// estado da lista de campos (para o clique do mouse achar a linha) e se a linha visual == índice do campo
+    main_state: RefCell<ListState>,
+    main_area: Cell<Rect>,
+    main_direct: Cell<bool>,
+    last_click: Option<(Instant, usize)>,
     presets: Vec<presets::Info>,
     preset_cache: HashMap<String, Settings>,
     /// wallpaper de um perfil completo carregado: aplicado ao salvar
@@ -213,7 +226,7 @@ impl App {
     fn new(prev: Previews) -> Result<Self> {
         let s = Settings::load()?;
         let (accent, swatches, pal) = load_palette();
-        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
+        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), focus_side: false, count: 0, pending: None, main_state: RefCell::new(ListState::default()), main_area: Cell::new(Rect::default()), main_direct: Cell::new(false), last_click: None, presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
         a.reload_presets();
         a.refresh_accent();
         Ok(a)
@@ -603,6 +616,20 @@ impl App {
         let mode = std::mem::replace(&mut self.mode, Mode::Browse);
         match mode {
             Mode::Browse => self.key_browse(k),
+            Mode::Cmd { mut buf } => match k.code {
+                KeyCode::Esc => {}
+                KeyCode::Enter => self.run_cmd(&buf),
+                KeyCode::Backspace => {
+                    if buf.pop().is_some() {
+                        self.mode = Mode::Cmd { buf };
+                    }
+                }
+                KeyCode::Char(c) => {
+                    buf.push(c);
+                    self.mode = Mode::Cmd { buf };
+                }
+                _ => self.mode = Mode::Cmd { buf },
+            },
             Mode::Search { mut buf, mut idx } => {
                 let found = schema::search(&buf, 12);
                 match k.code {
@@ -893,23 +920,85 @@ impl App {
         }
     }
 
-    /// Clique na lista de seções.
+    /// Mouse: clique na barra lateral escolhe a seção; clique nos campos seleciona a linha, ◀ ▶ mudam o valor, o interruptor liga/desliga e
+    /// um duplo clique edita; a roda rola a lista (sobre a lateral, troca de seção).
     fn on_mouse(&mut self, m: MouseEvent) {
         self.last_input = Instant::now();
         if !matches!(self.mode, Mode::Browse) {
             return;
         }
+        let over_side = m.column < self.side_rect.x + self.side_rect.width;
         match m.kind {
             MouseEventKind::Down(MouseButton::Left) => {
                 let r = self.side_list;
-                if m.column >= r.x && m.column < r.x + r.width && m.row >= r.y && m.row < r.y + r.height {
-                    if let Some(Some(t)) = self.side_rows.get((m.row - r.y) as usize) {
-                        self.tab = *t;
+                if over_side {
+                    if m.column >= r.x && m.column < r.x + r.width && m.row >= r.y && m.row < r.y + r.height {
+                        if let Some(Some(t)) = self.side_rows.get((m.row - r.y) as usize) {
+                            self.tab = *t;
+                            self.focus_side = false;
+                        }
                     }
+                    return;
+                }
+                let a = self.main_area.get();
+                if m.column < a.x || m.column >= a.x + a.width || m.row < a.y || m.row >= a.y + a.height {
+                    return;
+                }
+                self.focus_side = false;
+                if !self.main_direct.get() {
+                    return;
+                }
+                let idx = self.main_state.borrow().offset() + (m.row - a.y) as usize;
+                if idx >= self.tab_len() {
+                    return;
+                }
+                let was = self.sel[self.tab] == idx;
+                self.sel[self.tab] = idx;
+                let double = self.last_click.is_some_and(|(t, i)| i == idx && t.elapsed() < Duration::from_millis(450));
+                self.last_click = Some((Instant::now(), idx));
+                // coluna do valor: depois do rótulo (1 + 34 caracteres)
+                let vx = a.x + 35;
+                let fld = if self.is_special_list() { None } else { self.field() };
+                if let (Some(f), true) = (fld, m.column >= vx) {
+                    let (txt, _) = self.value_text(f);
+                    let w = txt.chars().count() as u16;
+                    match f.kind {
+                        Kind::Bool => self.adjust(1),
+                        Kind::Int { .. } | Kind::Choice(_) => {
+                            if m.column == vx {
+                                self.adjust(-1);
+                            } else if m.column + 1 >= vx + w.min(40) {
+                                self.adjust(1);
+                            } else if double {
+                                self.activate();
+                            }
+                        }
+                        _ => {
+                            if double || was {
+                                self.activate();
+                            }
+                        }
+                    }
+                } else if double {
+                    self.activate();
                 }
             }
-            MouseEventKind::ScrollDown => self.tab = (self.tab + 1) % schema::tab_count(),
-            MouseEventKind::ScrollUp => self.tab = (self.tab + schema::tab_count() - 1) % schema::tab_count(),
+            MouseEventKind::ScrollDown => {
+                if over_side {
+                    self.step_tab(1)
+                } else {
+                    self.focus_side = false;
+                    self.move_rows(3)
+                }
+            }
+            MouseEventKind::ScrollUp => {
+                if over_side {
+                    self.step_tab(-1)
+                } else {
+                    self.focus_side = false;
+                    self.move_rows(-3)
+                }
+            }
             _ => {}
         }
     }
@@ -918,7 +1007,156 @@ impl App {
         if self.dirty() { self.mode = Mode::ConfirmQuit } else { self.quit = true }
     }
 
+    // ── navegação estilo vim ────────────────────────────────────────────────
+    fn rows_len(&self) -> usize {
+        if self.focus_side { schema::tab_count() } else { self.tab_len() }
+    }
+
+    fn cur_row(&self) -> usize {
+        if self.focus_side { self.tab } else { self.sel[self.tab] }
+    }
+
+    fn goto_row(&mut self, r: usize) {
+        let n = self.rows_len().max(1);
+        let r = r.min(n - 1);
+        if self.focus_side {
+            self.tab = r;
+        } else {
+            self.sel[self.tab] = r;
+        }
+    }
+
+    fn move_rows(&mut self, delta: i64) {
+        let cur = self.cur_row() as i64;
+        self.goto_row((cur + delta).clamp(0, self.rows_len().max(1) as i64 - 1) as usize);
+    }
+
+    fn step_tab(&mut self, dir: i64) {
+        let n = schema::tab_count() as i64;
+        self.tab = ((self.tab as i64 + dir).rem_euclid(n)) as usize;
+    }
+
+    /// Tecla no modo de navegação: prefixos numéricos, sequências (gg, gt, gT, dd), foco lateral/campos e a linha de comando; o resto vai para `key_browse_classic`.
     fn key_browse(&mut self, k: KeyEvent) {
+        let ctrl = k.modifiers.contains(KeyModifiers::CONTROL);
+        // segunda tecla de uma sequência
+        if let Some(p) = self.pending.take() {
+            if let KeyCode::Char(c) = k.code {
+                let n = self.count.max(1);
+                self.count = 0;
+                match (p, c) {
+                    ('g', 'g') => return self.goto_row(0),
+                    ('g', 't') => return (0..n).for_each(|_| self.step_tab(1)),
+                    ('g', 'T') => return (0..n).for_each(|_| self.step_tab(-1)),
+                    ('g', 'l') => {
+                        let items: Vec<String> = (0..schema::tab_count()).map(|i| format!("{:>2}  {}", i + 1, schema::tab_name(i))).collect();
+                        self.mode = Mode::Pick { target: Target::Tab, title: "Ir para a seção".into(), items, filter: String::new(), idx: self.tab, current: String::new() };
+                        return;
+                    }
+                    ('g', '/') => return self.mode = Mode::Search { buf: String::new(), idx: 0 },
+                    ('d', 'd') => return self.key_browse_classic(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE)),
+                    _ => {} // sequência desconhecida: cancela e trata a tecla normalmente
+                }
+            } else {
+                self.count = 0;
+            }
+        }
+        // prefixo numérico: 5j, 12G… (o 0 sozinho não conta)
+        if let KeyCode::Char(c @ '0'..='9') = k.code {
+            if !ctrl && !(c == '0' && self.count == 0) {
+                self.count = (self.count * 10 + (c as usize - '0' as usize)).min(9999);
+                return;
+            }
+        }
+        let n = self.count.max(1);
+        let had_count = self.count > 0;
+        self.count = 0;
+        let in_list_tab = self.is_autostart() || self.is_rules() || self.is_presets();
+        match k.code {
+            KeyCode::Char('g') if !ctrl => self.pending = Some('g'),
+            KeyCode::Char('G') => self.goto_row(if had_count { n - 1 } else { usize::MAX / 2 }),
+            KeyCode::Char('d') if ctrl => self.move_rows(10),
+            KeyCode::Char('u') if ctrl => self.move_rows(-10),
+            KeyCode::Char('f') if ctrl => self.move_rows(20),
+            KeyCode::Char('b') if ctrl => self.move_rows(-20),
+            KeyCode::PageDown => self.move_rows(10),
+            KeyCode::PageUp => self.move_rows(-10),
+            KeyCode::Char('d') if in_list_tab && !ctrl => self.pending = Some('d'),
+            KeyCode::Char('H') => (0..n).for_each(|_| self.step_tab(-1)),
+            KeyCode::Char('L') => (0..n).for_each(|_| self.step_tab(1)),
+            KeyCode::Char(':') => self.mode = Mode::Cmd { buf: String::new() },
+            KeyCode::Esc => {
+                if self.focus_side {
+                    self.request_quit();
+                } else {
+                    self.focus_side = true; // volta para a barra lateral
+                }
+            }
+            KeyCode::Backspace if !self.focus_side => self.focus_side = true,
+            // foco na barra lateral: j/k percorrem as seções, l/Enter entram nos campos
+            KeyCode::Char('j') | KeyCode::Down if self.focus_side => self.move_rows(n as i64),
+            KeyCode::Char('k') | KeyCode::Up if self.focus_side => self.move_rows(-(n as i64)),
+            KeyCode::Char('l') | KeyCode::Right | KeyCode::Enter if self.focus_side => self.focus_side = false,
+            KeyCode::Char('h') | KeyCode::Left if self.focus_side => {}
+            // foco nos campos: j/k movem (com contagem); h/l mudam o valor (com contagem)
+            KeyCode::Char('j') | KeyCode::Down => self.move_rows(n as i64),
+            KeyCode::Char('k') | KeyCode::Up => self.move_rows(-(n as i64)),
+            KeyCode::Char('h') | KeyCode::Left | KeyCode::Char('-') if !self.is_special_list() => (0..n).for_each(|_| self.adjust(-1)),
+            KeyCode::Char('l') | KeyCode::Right | KeyCode::Char('+') if !self.is_special_list() => (0..n).for_each(|_| self.adjust(1)),
+            KeyCode::Home => self.goto_row(0),
+            KeyCode::End => self.goto_row(usize::MAX / 2),
+            _ => self.key_browse_classic(k),
+        }
+    }
+
+    /// Abas cujo conteúdo não é uma lista de campos editáveis por valor.
+    fn is_special_list(&self) -> bool {
+        self.is_autostart() || self.is_rules() || self.is_presets() || self.is_monitors() || self.is_keys()
+    }
+
+    /// Executa um comando da linha `:` (w, q, q!, wq, set CAMINHO VALOR, get CAMINHO, tab NOME, N).
+    fn run_cmd(&mut self, line: &str) {
+        let line = line.trim();
+        let (cmd, rest) = line.split_once(char::is_whitespace).map(|(a, b)| (a, b.trim())).unwrap_or((line, ""));
+        match cmd {
+            "" => {}
+            "w" | "write" => self.save_apply(),
+            "q" | "quit" => self.request_quit(),
+            "q!" | "quit!" => self.quit = true,
+            "wq" | "x" => {
+                self.save_apply();
+                if !matches!(self.status, Some((_, false))) {
+                    self.quit = true;
+                }
+            }
+            "set" => match rest.split_once(char::is_whitespace) {
+                Some((path, val)) => self.set(path, val.trim()),
+                None => self.say("uso: :set caminho valor   (ex.: :set bar.position top)", false),
+            },
+            "get" => match self.s.get(rest) {
+                Some(v) => self.say(format!("{rest} = {v}"), true),
+                None => self.say(format!("campo desconhecido: {rest}"), false),
+            },
+            "tab" | "t" => {
+                let q = rest.to_lowercase();
+                match (0..schema::tab_count()).find(|&i| schema::tab_name(i).to_lowercase().starts_with(&q) || schema::tab_name(i).to_lowercase().contains(&q)) {
+                    Some(i) => {
+                        self.tab = i;
+                        self.focus_side = false;
+                    }
+                    None => self.say(format!("nenhuma seção com '{rest}'"), false),
+                }
+            }
+            "h" | "help" => self.say(":w salva+aplica · :q sai · :q! descarta · :wq · :set chave valor · :get chave · :tab nome · :N vai à linha N", true),
+            n if n.parse::<usize>().is_ok() => {
+                let r = n.parse::<usize>().unwrap_or(1).max(1) - 1;
+                self.goto_row(r);
+            }
+            o => self.say(format!("comando desconhecido: {o}  (:help lista os comandos)"), false),
+        }
+    }
+
+    fn key_browse_classic(&mut self, k: KeyEvent) {
         let n = self.tab_len();
         match k.code {
             KeyCode::Char('q') | KeyCode::Esc => self.request_quit(),
@@ -1066,7 +1304,7 @@ impl App {
             rows_items.push(ListItem::new(format!("   {} {}", schema::tab_icon(name), name)));
             self.side_rows.push(Some(i));
         }
-        let blk = Block::new().borders(Borders::ALL).title(" Seções ").border_style(acc);
+        let blk = Block::new().borders(Borders::ALL).title(" Seções ").border_style(if self.focus_side { acc.add_modifier(Modifier::BOLD) } else { Style::new().add_modifier(Modifier::DIM) });
         self.side_list = blk.inner(list_area);
         f.render_stateful_widget(
             List::new(rows_items).block(blk).highlight_style(Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD)),
@@ -1087,6 +1325,11 @@ impl App {
             }
             Mode::Pick { target, title, items, filter, idx, current } => self.draw_pick(f, area, target, title, items, filter, *idx, current),
             Mode::Capture(c) => self.draw_capture(f, area, c),
+            Mode::Cmd { buf } => {
+                let r = Rect { x: area.x, y: area.y + area.height.saturating_sub(1), width: area.width, height: 1 };
+                f.render_widget(Clear, r);
+                f.render_widget(Paragraph::new(Line::from(vec![Span::styled(":", acc.add_modifier(Modifier::BOLD)), Span::raw(format!("{buf}█"))])), r);
+            }
             Mode::Search { buf, idx } => {
                 let found = schema::search(buf, 12);
                 let r = centered(area, 78, (found.len() as u16).clamp(1, 12) + 4);
@@ -1296,7 +1539,7 @@ impl App {
                 f.render_widget(Mock { s: &self.s, pal: &pal, focus }, inner);
             }
         }
-        let blk = Block::new().borders(Borders::ALL).title(format!(" {} ", schema::tab_name(self.tab))).border_style(acc);
+        let blk = Block::new().borders(Borders::ALL).title(format!(" {} ", schema::tab_name(self.tab))).border_style(if self.focus_side { Style::new().add_modifier(Modifier::DIM) } else { acc.add_modifier(Modifier::BOLD) });
         let inner = blk.inner(area);
         f.render_widget(blk, area);
 
@@ -1311,6 +1554,7 @@ impl App {
 
         let mut rows: Vec<ListItem> = vec![];
         let mut visual = 0usize;
+        self.main_direct.set(self.is_presets() || self.is_autostart() || !(self.is_monitors() || self.is_rules() || self.is_keys()));
         if self.is_presets() {
             for (i, info) in self.presets.iter().enumerate() {
                 if i == self.sel[self.tab] {
@@ -1399,7 +1643,12 @@ impl App {
                 rows.push(ListItem::new(Line::from(vec![Span::styled(format!(" {}", pad(fld.label, 34)), dim), Span::styled(val, vst.patch(dim)), Span::styled(note, Style::new().add_modifier(Modifier::DIM))])));
             }
         }
-        f.render_stateful_widget(List::new(rows).highlight_style(Style::new().add_modifier(Modifier::REVERSED)), list_area, &mut ListState::default().with_selected(Some(visual)));
+        {
+            let mut st = self.main_state.borrow_mut();
+            st.select(Some(visual));
+            f.render_stateful_widget(List::new(rows).highlight_style(Style::new().add_modifier(Modifier::REVERSED)), list_area, &mut *st);
+        }
+        self.main_area.set(list_area);
 
         if let Some(a) = sw_area {
             let mut spans = vec![Span::raw(" ")];
@@ -1474,7 +1723,9 @@ impl App {
             Some((m, false)) => Line::styled(format!(" ✗ {m}"), Style::new().fg(Color::Red)),
             None => Line::raw(""),
         };
-        let keys = " ↑↓ campo · ←→ valor · Espaço liga/desliga · / buscar · Tab seções · r padrão · p prévia · s salvar+aplicar · q sair";
+        let pend = format!("{}{}", if self.count > 0 { self.count.to_string() } else { String::new() }, self.pending.map(|c| c.to_string()).unwrap_or_default());
+        let keys_txt = if self.focus_side { " -- SEÇÕES -- j/k move · l/Enter entra · gg/G · / busca · : comando · s salva · q sai" } else { " -- CAMPOS -- j/k move · h/l valor · Esc volta · gg/G · Ctrl+d/u · / busca · : comando · s salva · q sai" };
+        let keys = format!("{keys_txt}{}", if pend.is_empty() { String::new() } else { format!("      [{pend}]") });
         f.render_widget(Paragraph::new(vec![Line::styled(help, dim), status, Line::styled(keys, dim)]), area);
     }
 }

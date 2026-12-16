@@ -179,17 +179,21 @@ topo reage ao que você faz (dorme se você some, fica brava num erro). Os valor
 
 | Tecla | Ação |
 |---|---|
-| `↑` `↓` | escolher a opção |
-| `←` `→` | mudar o valor |
+| `j` `k` / `↓` `↑` | desce / sobe (seções na lateral, campos na lista) |
+| `h` `l` / `←` `→` | muda o valor do campo; na lateral, `l` entra nos campos |
+| `Esc` | dos campos volta para a lateral; na lateral, sai |
+| `5j`, `12G`, `gg`, `G`, `Ctrl+d/u` | contagens e saltos, como no vim |
+| `H` `L` / `gt` `gT` / `Tab` | seção anterior / seguinte |
 | `Espaço` | liga/desliga um interruptor |
 | `Enter` | editar / abrir seletor (fonte, tema, wallpaper, ícone…) |
-| `/` | **buscar** qualquer configuração (por rótulo, chave ou ajuda) e ir até ela |
-| `Tab` / `Shift+Tab` / mouse | trocar de seção |
-| `g` | lista de seções |
+| `/` | **buscar** qualquer configuração e ir até ela |
+| `:` | linha de comando: `:w` `:q` `:wq` `:set chave valor` `:get chave` `:tab nome` |
 | `r` | voltar a opção ao padrão |
 | `p` | liga/desliga a prévia |
 | `s` | **salvar e aplicar** |
 | `q` | sair |
+
+O **mouse** também funciona: clique nas seções e nos campos, nas setas `◀ ▶` e nos interruptores; duplo clique edita; a roda rola.
 
 Manual completo da TUI: [docs/manual/02b-serp-tui.md](docs/manual/02b-serp-tui.md).
 
