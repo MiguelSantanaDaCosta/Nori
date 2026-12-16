@@ -13,7 +13,7 @@ o shell. Todos usam caminhos absolutos a partir de `~/.config/bspwm-serp`.
 | `settings-term.sh` | `Super+,` e engrenagem da barra | terminal flutuante com o configurador, como um toggle |
 | `shot.sh`, `shot_overlay.py` | `Super+Shift+S`, `Print` | captura de tela com overlay (foto, vídeo, editor, QR, OCR); o overlay é **o único trecho em Python** do projeto |
 | `toggle.sh wifi\|bt` | botão direito dos ícones da barra | liga/desliga o rádio (`nmcli`/`bluetoothctl`) |
-| `wallpaper.sh` | legado | seletor antigo em rofi (o atual é `serp picker`) |
+| `wallpaper.sh restore\|pick` | legado | restaura o último wallpaper / seletor antigo em rofi (o atual é `serp picker`, `Super+W`) |
 
 Para criar um script novo: `chmod +x`, use `#!/usr/bin/env bash`, `SERP="$HOME/.config/bspwm-serp"` e chame o `serp` por `"$SERP/bin/serp"`.
 O instalador marca todos os `scripts/*.sh` como executáveis.
