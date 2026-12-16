@@ -117,8 +117,50 @@ pub struct Bar {
     pub island_opacity: u32,
     /// "icon" ou "circle" (anel que se enche com a carga)
     pub battery_style: String,
+    /// estilo pronto (troca os campos visuais de uma vez; depois dá para ajustar)
+    pub preset: String,
     pub modules: Modules,
 }
+
+pub const BAR_PRESETS: &[&str] = &["ilhas", "minimalista", "compacta", "flutuante", "vidro", "cheia"];
+
+impl Bar {
+    /// Campos visuais de cada estilo (posição e monitor ficam como estão). `minimalista` também reduz os módulos de interface
+    /// ao essencial; os módulos de desenvolvimento nunca são tocados.
+    pub fn with_preset(&self, name: &str) -> Bar {
+        let mut b = self.clone();
+        // (estilo, espessura, margem, comprimento, opacidade, raio, opacidade das ilhas, workspaces, segundos, bateria)
+        let (style, width, margin, length, opacity, radius, island, ws, secs, bat) = match name {
+            "minimalista" => ("solid", 32, 0, 100, 55, 0, 0, "dots", false, "icon"),
+            "compacta" => ("islands", 34, 4, 100, 80, 12, 85, "dots", false, "icon"),
+            "flutuante" => ("islands", 48, 16, 70, 70, 26, 85, "dots", true, "circle"),
+            "vidro" => ("solid", 40, 10, 96, 45, 20, 60, "dots", false, "circle"),
+            "cheia" => ("solid", 50, 0, 100, 95, 0, 0, "numbers", true, "circle"),
+            _ => ("islands", 44, 8, 98, 88, 18, 92, "dots", true, "circle"),
+        };
+        b.style = style.into();
+        b.width = width;
+        b.margin = margin;
+        b.length = length;
+        b.opacity = opacity;
+        b.radius = radius;
+        b.island_opacity = island.max(30);
+        b.workspace_style = ws.into();
+        b.show_seconds = secs;
+        b.battery_style = bat.into();
+        if name == "minimalista" {
+            let m = &mut b.modules;
+            (m.media, m.weather, m.keyboard, m.bluetooth, m.settings, m.sysmon) = (false, false, false, false, false, false);
+        }
+        b.preset = name.into();
+        b
+    }
+
+    pub fn matches_preset(&self) -> bool {
+        *self == self.with_preset(&self.preset)
+    }
+}
+
 impl Default for Bar {
     fn default() -> Self {
         Self {
@@ -137,6 +179,7 @@ impl Default for Bar {
             style: "islands".into(),
             island_opacity: 92,
             battery_style: "circle".into(),
+            preset: "ilhas".into(),
             modules: Modules::default(),
         }
     }
@@ -917,10 +960,38 @@ pub struct Notifications {
     /// avatar da Nori com humor: dorme nas de baixa urgência e fica brava nas críticas
     pub mascot: bool,
     pub frame: u32,
+    /// distância até a borda da tela
+    pub offset_x: u32,
+    pub offset_y: u32,
+    /// estilo pronto (troca os campos visuais de uma vez; a posição não muda)
+    pub preset: String,
+}
+
+pub const NOTIF_PRESETS: &[&str] = &["nori", "minimalista", "compacta", "vidro", "destaque"];
+
+impl Notifications {
+    pub fn with_preset(&self, name: &str) -> Notifications {
+        let mut n = self.clone();
+        // (largura, ícone, tinta, opacidade, borda, nome do app, mascote, duração)
+        let (w, ic, tint, op, frame, app, mascot, to) = match name {
+            "minimalista" => (300, 32, 0, 100, 0, false, false, 5),
+            "compacta" => (280, 28, 8, 96, 1, false, true, 4),
+            "vidro" => (340, 48, 22, 70, 1, true, true, 6),
+            "destaque" => (400, 64, 30, 96, 3, true, true, 8),
+            _ => (340, 48, 16, 94, 2, true, true, 6),
+        };
+        (n.width, n.icon_size, n.tint, n.opacity, n.frame, n.show_app, n.mascot, n.timeout) = (w, ic, tint, op, frame, app, mascot, to);
+        n.preset = name.into();
+        n
+    }
+
+    pub fn matches_preset(&self) -> bool {
+        *self == self.with_preset(&self.preset)
+    }
 }
 impl Default for Notifications {
     fn default() -> Self {
-        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true, right_click: "close_current".into(), tint: 16, opacity: 94, show_app: true, mascot: true, frame: 2 }
+        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true, right_click: "close_current".into(), tint: 16, opacity: 94, show_app: true, mascot: true, frame: 2, offset_x: 16, offset_y: 16, preset: "nori".into() }
     }
 }
 
@@ -1053,6 +1124,14 @@ impl Settings {
         };
         obj.insert((*last).to_string(), new);
         *self = serde_json::from_value(root).context("valor inválido")?;
+        if path == "bar.preset" {
+            let name = if BAR_PRESETS.contains(&self.bar.preset.as_str()) { self.bar.preset.clone() } else { "ilhas".into() };
+            self.bar = self.bar.with_preset(&name);
+        }
+        if path == "notifications.preset" {
+            let name = if NOTIF_PRESETS.contains(&self.notifications.preset.as_str()) { self.notifications.preset.clone() } else { "nori".into() };
+            self.notifications = self.notifications.with_preset(&name);
+        }
         if path == "launcher.preset" {
             let name = if LAUNCHER_PRESETS.contains(&self.launcher.preset.as_str()) { self.launcher.preset.clone() } else { "nori".into() };
             self.launcher = self.launcher.with_preset(&name);
@@ -1088,5 +1167,36 @@ mod launcher_preset_tests {
         x.width = 999;
         assert!(!x.matches_preset());
         assert_eq!(Launcher::default(), Launcher::default().with_preset("nori"), "o padrão É o preset nori");
+    }
+}
+
+#[cfg(test)]
+mod bar_notif_preset_tests {
+    use super::*;
+
+    #[test]
+    fn presets_da_barra_e_das_notificacoes() {
+        let b = Bar::default();
+        assert_eq!(b, b.with_preset("ilhas"), "o padrão é o preset ilhas");
+        let mut base = Bar::default();
+        base.position = "top".into();
+        base.modules.git = true;
+        for p in BAR_PRESETS {
+            let x = base.with_preset(p);
+            assert!(x.matches_preset(), "{p}");
+            assert_eq!(x.position, "top", "posição preservada");
+            assert!(x.modules.git, "módulos de dev intocados");
+        }
+        let m = base.with_preset("minimalista");
+        assert!(!m.modules.media && m.modules.clock && m.modules.workspaces && m.style == "solid");
+        let n = Notifications::default();
+        assert_eq!(n, n.with_preset("nori"));
+        let mut nn = Notifications::default();
+        nn.position = "bottom-left".into();
+        for p in NOTIF_PRESETS {
+            let x = nn.with_preset(p);
+            assert!(x.matches_preset(), "{p}");
+            assert_eq!(x.position, "bottom-left");
+        }
     }
 }

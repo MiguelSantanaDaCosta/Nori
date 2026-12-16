@@ -375,6 +375,7 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
         (p, _) => p,
     };
     put("dunst_origin", origin.into());
+    put("dunst_offset", format!("({}, {})", s.notifications.offset_x, s.notifications.offset_y));
     let n = &s.notifications;
     put("dunst_timeout", n.timeout.to_string());
     put("dunst_width", n.width.to_string());

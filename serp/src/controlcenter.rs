@@ -20,6 +20,8 @@ use x11rb::wrapper::ConnectionExt as _;
 const W: f64 = 400.0;
 const PAD: f64 = 18.0;
 const MEDIA_H: f64 = 104.0;
+const HEAD_H: f64 = 74.0;
+const NOTIF_H: f64 = 54.0;
 const TILE_H: f64 = 62.0;
 const GAP: f64 = 10.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
@@ -29,6 +31,15 @@ pub struct AppVol {
     pub id: u32,
     pub name: String,
     pub vol: f64,
+}
+
+#[derive(Clone, Default, Debug, PartialEq)]
+pub struct Notif {
+    pub id: i64,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
+    pub critical: bool,
 }
 
 #[derive(Clone, Default, Debug, PartialEq)]
@@ -55,6 +66,7 @@ pub struct St {
     pub bright: Option<f64>,
     pub apps: Vec<AppVol>,
     pub media: Option<Media>,
+    pub notifs: Vec<Notif>,
 }
 
 // ───────────────────────── leitura do estado ─────────────────────────
@@ -66,6 +78,24 @@ fn out(prog: &str, args: &[&str]) -> String {
 pub fn parse_wpctl(s: &str) -> Option<(f64, bool)> {
     let v = s.split_whitespace().nth(1)?.parse::<f64>().ok()?;
     Some((v, s.contains("MUTED")))
+}
+
+/// `dunstctl history` -> notificações, as mais novas primeiro (id maior = mais nova).
+pub fn parse_history(json: &str) -> Vec<Notif> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(json) else { return vec![] };
+    let mut r: Vec<Notif> = v["data"][0]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .iter()
+        .map(|n| {
+            let g = |k: &str| n[k]["data"].as_str().unwrap_or("").replace('\n', " ");
+            Notif { id: n["id"]["data"].as_i64().unwrap_or(0), app: g("appname"), summary: g("summary"), body: g("body"), critical: g("urgency").eq_ignore_ascii_case("CRITICAL") }
+        })
+        .collect();
+    r.sort_by_key(|n| std::cmp::Reverse(n.id));
+    r.truncate(20);
+    r
 }
 
 /// Saída de `brightnessctl -m` ("disp,backlight,32765,50%,65535") -> 0.5
@@ -118,6 +148,7 @@ pub fn read_state() -> St {
         s.bt_dev = out("bluetoothctl", &["devices", "Connected"]).lines().next().map(|l| l.splitn(3, ' ').nth(2).unwrap_or("").to_string()).unwrap_or_default();
     }
     s.dnd = out("dunstctl", &["is-paused"]).trim() == "true";
+    s.notifs = parse_history(&out("dunstctl", &["history"]));
     s.caf = crate::notif::caffeine_on();
     s.night = Command::new("pgrep").args(["-x", "redshift"]).stdout(Stdio::null()).status().map(|x| x.success()).unwrap_or(false);
     s.prof = out("powerprofilesctl", &["get"]).trim().to_string();
@@ -171,9 +202,13 @@ enum Hit {
     Prev,
     Play,
     Next,
+    NotifRm(usize),
+    NotifClear,
 }
 
 struct Lay {
+    notif_head: f64,
+    notif_rows: Vec<f64>,
     tiles: Vec<(f64, f64, f64, f64)>,
     sliders: Vec<(Sl, f64, f64)>, // (qual, y, altura)
     apps_header: Option<f64>,
@@ -183,8 +218,8 @@ struct Lay {
 const TRACK_X0: f64 = PAD + 44.0;
 const TRACK_X1: f64 = W - PAD - 52.0;
 
-fn lay(st: &St, slots: usize) -> Lay {
-    let mut y = PAD + MEDIA_H + 12.0;
+fn lay(st: &St, slots: usize, nslots: usize) -> Lay {
+    let mut y = PAD + HEAD_H + MEDIA_H + 12.0;
     let tw = (W - 2.0 * PAD - GAP) / 2.0;
     let mut tiles = vec![];
     for i in 0..6 {
@@ -207,7 +242,17 @@ fn lay(st: &St, slots: usize) -> Lay {
             y += 52.0;
         }
     }
-    Lay { tiles, sliders, apps_header, h: y + PAD - 6.0 }
+    // notificações: cabeçalho + até `nslots` linhas (sempre ao menos uma, com "tudo em dia" quando vazio)
+    y += 8.0;
+    let notif_head = y + 4.0;
+    y += 30.0;
+    let mut notif_rows = vec![];
+    for _ in 0..nslots.max(1) {
+        notif_rows.push(y);
+        y += NOTIF_H + 6.0;
+    }
+    let _ = st;
+    Lay { notif_head, notif_rows, tiles, sliders, apps_header, h: y + PAD - 12.0 }
 }
 
 struct Pal {
@@ -218,6 +263,7 @@ struct Pal {
     subtext: Rgb,
     primary: Rgb,
     on_primary: Rgb,
+    error: Rgb,
 }
 
 fn rgb(m: &palette::Palette, k: &str, d: &str) -> Rgb {
@@ -235,6 +281,9 @@ struct App {
     font: String,
     st: St,
     slots: usize,
+    nslots: usize,
+    nori: Option<ImageSurface>,
+    nori_file: String,
     rx: Receiver<St>,
     tx: Sender<St>,
     cover: Option<(std::path::PathBuf, Option<ImageSurface>)>,
@@ -259,13 +308,15 @@ fn act(tx: &Sender<St>, prog: &str, args: Vec<String>, refresh: bool) {
 
 impl App {
     fn lay(&self) -> Lay {
-        lay(&self.st, self.slots)
+        lay(&self.st, self.slots, self.nslots)
     }
 
     fn hit(&self, x: f64, y: f64) -> Option<Hit> {
         let l = self.lay();
         // mídia: botões
-        if (PAD..=W - PAD).contains(&x) && (PAD..=PAD + MEDIA_H).contains(&y) {
+        let ym = y - HEAD_H;
+        if (PAD..=W - PAD).contains(&x) && (PAD..=PAD + MEDIA_H).contains(&ym) {
+            let y = ym;
             let by = PAD + MEDIA_H - 40.0;
             if y >= by && x > PAD + MEDIA_H + 10.0 {
                 let bx = PAD + MEDIA_H + 10.0;
@@ -277,6 +328,14 @@ impl App {
                 };
             }
             return None;
+        }
+        if y >= l.notif_head - 4.0 && y <= l.notif_head + 22.0 && x > W - PAD - 90.0 && !self.st.notifs.is_empty() {
+            return Some(Hit::NotifClear);
+        }
+        for (i, ry) in l.notif_rows.iter().enumerate() {
+            if y >= *ry && y <= ry + NOTIF_H && x >= PAD && x <= W - PAD && i < self.st.notifs.len() {
+                return Some(Hit::NotifRm(i));
+            }
         }
         for (i, t) in l.tiles.iter().enumerate() {
             if x >= t.0 && x <= t.0 + t.2 && y >= t.1 && y <= t.1 + t.3 {
@@ -390,6 +449,18 @@ impl App {
                 act(&self.tx, "wpctl", vec!["set-mute".into(), "@DEFAULT_AUDIO_SINK@".into(), "toggle".into()], true);
                 self.dirty = true;
             }
+            Hit::NotifRm(i) => {
+                if let Some(n) = self.st.notifs.get(i) {
+                    act(&self.tx, "dunstctl", vec!["history-rm".into(), n.id.to_string()], true);
+                    self.st.notifs.remove(i);
+                    self.dirty = true;
+                }
+            }
+            Hit::NotifClear => {
+                self.st.notifs.clear();
+                act(&self.tx, "dunstctl", vec!["history-clear".into()], true);
+                self.dirty = true;
+            }
             Hit::Prev => act(&self.tx, "playerctl", vec!["previous".into()], true),
             Hit::Next => act(&self.tx, "playerctl", vec!["next".into()], true),
             Hit::Play => act(&self.tx, "playerctl", vec!["play-pause".into()], true),
@@ -408,8 +479,18 @@ impl App {
         }
     }
 
+    fn load_nori(&mut self) {
+        // humor: dorme com o não perturbe, brava se há crítica, senão normal
+        let f = if self.st.dnd { "nori-sono.png" } else if self.st.notifs.iter().any(|n| n.critical) { "nori-brava.png" } else { "nori.png" };
+        if self.nori_file != f {
+            self.nori_file = f.to_string();
+            self.nori = image::open(paths::root().join("generated").join(f)).ok().and_then(|i| crate::clippick::bgra(&i.to_rgba8()));
+        }
+    }
+
     fn draw(&mut self) {
         self.load_cover();
+        self.load_nori();
         let l = self.lay();
         let cr = Context::new(&self.frame).unwrap();
         let p = &self.pal;
@@ -417,7 +498,29 @@ impl App {
         let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
         col(p.bg);
         let _ = cr.paint();
+        // ── cabeçalho: a Nori (com humor), saudação e data
+        {
+            let hour: i32 = crate::lockui::strftime("%H").parse().unwrap_or(12);
+            let greet = if hour < 5 { "Boa madrugada" } else if hour < 12 { "Bom dia" } else if hour < 18 { "Boa tarde" } else { "Boa noite" };
+            let user = std::env::var("USER").unwrap_or_default();
+            if let Some(img) = &self.nori {
+                cr.save().ok();
+                cr.arc(PAD + 30.0, PAD + 30.0, 30.0, 0.0, std::f64::consts::TAU);
+                cr.clip();
+                cr.translate(PAD, PAD);
+                let k = 60.0 / img.width().max(1) as f64;
+                cr.scale(k, k);
+                let _ = cr.set_source_surface(img, 0.0, 0.0);
+                let _ = cr.paint();
+                cr.restore().ok();
+            }
+            text_at(&cr, &format!("{greet}, {user}"), &font, PAD + 74.0, PAD + 6.0, 18.0, p.text, 1.0, true, Anchor::Left, false);
+            let date = crate::lockui::date_text();
+            text_at(&cr, &date, &font, PAD + 74.0, PAD + 32.0, 13.0, p.subtext, 1.0, false, Anchor::Left, false);
+        }
         // ── mídia
+        cr.save().ok();
+        cr.translate(0.0, HEAD_H);
         rrect(&cr, PAD, PAD, W - 2.0 * PAD, MEDIA_H, 18.0);
         col(p.surface);
         let _ = cr.fill();
@@ -470,6 +573,7 @@ impl App {
                 clip_text(&cr, "Abra um player para controlar aqui", PAD + 38.0, 12.0, p.subtext, false);
             }
         }
+        cr.restore().ok();
         // ── atalhos
         let st = &self.st;
         let prof = profile_label(&st.prof).to_string();
@@ -533,6 +637,36 @@ impl App {
         }
         if let Some(hy) = l.apps_header {
             text_at(&cr, "Aplicativos", &font, PAD + 4.0, hy, 12.0, p.subtext, 1.0, true, Anchor::Left, false);
+        }
+        // ── notificações
+        let nn = self.st.notifs.len();
+        text_at(&cr, &if nn > 0 { format!("Notificações · {nn}") } else { "Notificações".to_string() }, &font, PAD + 4.0, l.notif_head, 12.0, p.subtext, 1.0, true, Anchor::Left, false);
+        if nn > 0 {
+            let hot = self.hover == Some(Hit::NotifClear);
+            text_at(&cr, "Limpar", &font, W - PAD - 4.0, l.notif_head, 12.0, if hot { p.primary } else { p.subtext }, 1.0, true, Anchor::Right, false);
+        }
+        if nn == 0 {
+            rrect(&cr, PAD, l.notif_rows[0], W - 2.0 * PAD, NOTIF_H, 16.0);
+            col(p.surface);
+            let _ = cr.fill();
+            text_at(&cr, "Tudo em dia ✨", &font, W / 2.0, l.notif_rows[0] + 16.0, 14.0, p.subtext, 1.0, false, Anchor::Center, false);
+        }
+        for (i, ry) in l.notif_rows.iter().enumerate() {
+            let Some(n) = self.st.notifs.get(i) else { break };
+            rrect(&cr, PAD, *ry, W - 2.0 * PAD, NOTIF_H, 16.0);
+            col(if self.hover == Some(Hit::NotifRm(i)) { p.surface_hi } else { p.surface });
+            let _ = cr.fill();
+            // barra de cor à esquerda: crítica em erro, as demais no tema
+            rrect(&cr, PAD + 8.0, *ry + 10.0, 4.0, NOTIF_H - 20.0, 2.0);
+            col(if n.critical { p.error } else { p.primary });
+            let _ = cr.fill();
+            cr.save().ok();
+            cr.rectangle(PAD + 22.0, *ry, W - 2.0 * PAD - 34.0, NOTIF_H);
+            cr.clip();
+            let head = if n.app.is_empty() { n.summary.clone() } else { format!("{} · {}", n.app, n.summary) };
+            text_at(&cr, &head, &font, PAD + 22.0, *ry + 8.0, 13.0, p.text, 1.0, true, Anchor::Left, false);
+            text_at(&cr, if n.body.is_empty() { "(sem texto)" } else { &n.body }, &font, PAD + 22.0, *ry + 30.0, 12.0, p.subtext, 1.0, false, Anchor::Left, false);
+            cr.restore().ok();
         }
     }
 
@@ -598,7 +732,8 @@ fn run_inner(s: &Settings) -> Result<()> {
     let (tx, rx) = channel::<St>();
     let st0 = read_state();
     let slots = st0.apps.len().clamp(2, 5);
-    let h = lay(&st0, slots).h.ceil();
+    let nslots = st0.notifs.len().clamp(1, 4);
+    let h = lay(&st0, slots, nslots).h.ceil();
     let (pal_map, _) = palette::resolve(s)?;
     let pal = Pal {
         bg: rgb(&pal_map, "bg", "#181825"),
@@ -608,6 +743,7 @@ fn run_inner(s: &Settings) -> Result<()> {
         subtext: rgb(&pal_map, "subtext", "#a6adc8"),
         primary: rgb(&pal_map, "primary", "#cba6f7"),
         on_primary: rgb(&pal_map, "on_primary", "#181825"),
+        error: rgb(&pal_map, "error", "#f38ba8"),
     };
     let (px, py) = (mx + mw - W as i32 - 14, my + 58);
     let win = conn.generate_id()?;
@@ -655,6 +791,9 @@ fn run_inner(s: &Settings) -> Result<()> {
         font: s.fonts.ui.clone(),
         st: st0,
         slots,
+        nslots,
+        nori: None,
+        nori_file: String::new(),
         rx,
         tx: tx.clone(),
         cover: None,
@@ -771,6 +910,18 @@ mod tests {
     }
 
     #[test]
+    fn le_o_historico_do_dunst() {
+        let j = r#"{"type":"aa{sv}","data":[[
+          {"id":{"type":"i","data":3},"appname":{"type":"s","data":"Spotify"},"summary":{"type":"s","data":"Faixa"},"body":{"type":"s","data":"Artista\nlinha 2"},"urgency":{"type":"s","data":"NORMAL"}},
+          {"id":{"type":"i","data":9},"appname":{"type":"s","data":"Bateria"},"summary":{"type":"s","data":"Crítica"},"body":{"type":"s","data":""},"urgency":{"type":"s","data":"CRITICAL"}}]]}"#;
+        let n = parse_history(j);
+        assert_eq!(n.len(), 2);
+        assert_eq!((n[0].id, n[0].critical, n[0].app.as_str()), (9, true, "Bateria"), "mais nova primeiro");
+        assert_eq!(n[1].body, "Artista linha 2");
+        assert!(parse_history("lixo").is_empty());
+    }
+
+    #[test]
     fn perfil_de_energia_gira() {
         let p: Vec<String> = ["power-saver", "balanced", "performance"].iter().map(|s| s.to_string()).collect();
         assert_eq!(next_profile("power-saver", &p).as_deref(), Some("balanced"));
@@ -782,9 +933,9 @@ mod tests {
     #[test]
     fn layout_cresce_com_apps_e_acha_cartoes() {
         let mut st = St { bright: Some(0.5), ..Default::default() };
-        let a = lay(&st, 3);
+        let a = lay(&st, 3, 1);
         st.apps = vec![AppVol::default(); 2];
-        let b = lay(&st, 3);
+        let b = lay(&st, 3, 1);
         assert!(b.h > a.h + 90.0);
         assert_eq!(b.tiles.len(), 6);
         assert!(b.tiles.iter().all(|t| t.0 + t.2 <= W && t.1 + t.3 <= b.h));

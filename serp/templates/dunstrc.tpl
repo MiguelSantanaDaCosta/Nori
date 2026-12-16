@@ -5,7 +5,7 @@
     width = ({{dunst_width}}, {{dunst_width}})
     height = (0, 220)
     origin = {{dunst_origin}}
-    offset = (16, 16)
+    offset = {{dunst_offset}}
     notification_limit = {{dunst_max}}
     gap_size = 8
     padding = 14

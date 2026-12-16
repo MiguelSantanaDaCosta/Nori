@@ -217,7 +217,7 @@ pub(crate) fn rrect(cr: &Context, x: f64, y: f64, w: f64, h: f64, r: f64) {
     cr.close_path();
 }
 
-fn strftime(fmt: &str) -> String {
+pub(crate) fn strftime(fmt: &str) -> String {
     let Ok(f) = CString::new(fmt) else { return String::new() };
     unsafe {
         let t = libc::time(std::ptr::null_mut());
@@ -229,7 +229,7 @@ fn strftime(fmt: &str) -> String {
     }
 }
 
-fn date_text() -> String {
+pub(crate) fn date_text() -> String {
     let lang = std::env::var("LC_TIME").or_else(|_| std::env::var("LC_ALL")).or_else(|_| std::env::var("LANG")).unwrap_or_default();
     let fmt = crate::lock::date_format(&lang).trim_start_matches("--date-str=").to_string();
     let s = strftime(&fmt);

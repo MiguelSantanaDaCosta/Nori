@@ -290,11 +290,15 @@ padrão e o `nori fetch` gira mais rápido com a CPU carregada e fica avermelhad
 
 ### Central de controle — `Super+C`
 
-Painel no canto superior direito. Clique nos cartões (Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna; *Energia* gira entre os
+Painel no canto superior direito, com a **Nori** (que dorme com o não perturbe e fica brava com notificações críticas), a saudação e a lista das **notificações recentes** (clique numa para apagar, "Limpar" esvazia o histórico). Clique nos cartões (Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna; *Energia* gira entre os
 perfis), arraste ou role sobre as barras de volume, brilho e de cada aplicativo, e controle a mídia (com a capa). `Esc` ou clicar fora
 fecha. Usa `nmcli`, `bluetoothctl`, `wpctl`, `pactl`, `brightnessctl`, `powerprofilesctl`, `playerctl` e `dunstctl`.
 
 ### Notificações
+
+**Posição à escolha** (*Notificações → Posição*): os quatro cantos, os centros das bordas ou o meio da tela, com a distância da borda
+ajustável. **Estilos prontos** (`nori`, `minimalista`, `compacta`, `vidro`, `destaque`) em *Estilo pronto*; a barra também tem os seus
+(`ilhas`, `minimalista`, `compacta`, `flutuante`, `vidro`, `cheia`) em *Barra → Estilo pronto*.
 
 Fundo tingido com as cores do matugen (container primário) e levemente translúcido (o picom desfoca atrás), nome do app numa linha
 pequena, ícones arredondados e o **avatar da Nori com humor**: normal nas notificações comuns, dormindo (Zzz) nas de baixa urgência e

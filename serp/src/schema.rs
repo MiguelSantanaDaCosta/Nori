@@ -69,7 +69,7 @@ const CMONS: &[&str] = &["primary", "0", "1", "2"];
 const CPOS: &[&str] = &["top-right", "top-left", "bottom-right", "bottom-left", "center"];
 const CSTYLE: &[&str] = &["rings", "bars"];
 const ICON_PACKS: &[&str] = &["material", "fontawesome", "minimal", "ascii"];
-const NPOS: &[&str] = &["auto", "top-left", "top-center", "top-right", "bottom-left", "bottom-center", "bottom-right"];
+const NPOS: &[&str] = &["auto", "top-left", "top-center", "top-right", "left-center", "center", "right-center", "bottom-left", "bottom-center", "bottom-right"];
 const WSSTYLE: &[&str] = &["dots", "numbers"];
 const WALLMODE: &[&str] = &["last", "random"];
 const MODES: &[&str] = &["dark", "light"];
@@ -99,6 +99,7 @@ pub const SECTIONS: &[Section] = &[
     ]},
     Section { name: "Barra", fields: &[
         f!("bar.enabled", "Barra ligada", Bool, "", "Liga/desliga a barra inteira"),
+        f!("bar.preset", "Estilo pronto", Choice(crate::config::BAR_PRESETS), "", "ilhas (padrão) · minimalista (faixa fina e só o essencial) · compacta · flutuante · vidro · cheia. Troca espessura, margem, comprimento, opacidade e estilo de uma vez; a posição não muda"),
         f!("bar.position", "Posição", Choice(POSITIONS), "", "Esquerda/direita = vertical; topo/base = horizontal"),
         f!("bar.monitor", "Monitor", Choice(MONS), "", "primary = só no principal; all = em todos; 0/1/2 = número do monitor"),
         f!("bar.width", "Espessura", Int { min: 28, max: 96, step: 2 }, "px", "Largura (vertical) ou altura (horizontal); botões e ícones se ajustam a ela"),
@@ -230,7 +231,10 @@ pub const SECTIONS: &[Section] = &[
         f!("canvas.media", "Música tocando", Bool, "", "Artista e título do player", ("canvas.enabled", "true")),
     ]},
     Section { name: "Notificações", fields: &[
-        f!("notifications.position", "Posição", Choice(NPOS), "", "auto = lado oposto ao da barra"),
+        f!("notifications.preset", "Estilo pronto", Choice(crate::config::NOTIF_PRESETS), "", "nori (padrão) · minimalista · compacta · vidro · destaque. Troca tamanho, cor, borda e ícone de uma vez; a posição não muda"),
+        f!("notifications.position", "Posição", Choice(NPOS), "", "Onde as notificações aparecem: cantos, centros das bordas ou o meio da tela. auto = lado oposto ao da barra"),
+        f!("notifications.offset_x", "  distância horizontal da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
+        f!("notifications.offset_y", "  distância vertical da borda", Int { min: 0, max: 400, step: 4 }, "px", ""),
         f!("notifications.timeout", "Duração", Int { min: 0, max: 60, step: 1 }, "s", "0 = fica até clicar"),
         f!("notifications.width", "Largura", Int { min: 200, max: 700, step: 10 }, "px", ""),
         f!("notifications.icon_size", "Tamanho do ícone", Int { min: 16, max: 96, step: 4 }, "px", ""),
