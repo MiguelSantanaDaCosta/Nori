@@ -320,10 +320,10 @@ O perfil é uma camada por cima do `settings.toml`, que nunca é alterado. `nori
 ### Áudio — `nori audio`
 
 O módulo de volume da barra e as teclas de mídia usam o `nori audio`: `toggle` (mudo), `up [N]`, `down [N]`, `status` e `watch` (a barra
-escuta as mudanças na hora). Clique no ícone alterna o mudo e a roda do mouse muda o volume em 5 %. Usa `wpctl` (PipeWire) ou
+escuta as mudanças na hora). Clique no ícone abre o painel de áudio (com mudo, volume e equalizador), o botão direito alterna o mudo e a roda do mouse muda o volume em 5 %. Usa `wpctl` (PipeWire) ou
 `pactl` (PulseAudio); não precisa mais de `pamixer` nem de `jq`.
 
-**Painel de áudio com equalizador** (botão direito no volume da barra, ou `nori audio panel`): anel de volume, mudo/±5 %, dispositivo de
+**Painel de áudio com equalizador** (clique no volume da barra, ou `nori audio panel`): anel de volume, mudo/±5 %, dispositivo de
 saída e um **equalizador de 10 bandas de verdade** (−12 a +12 dB) com espectro ao vivo atrás dos faders e predefinições (Flat, Graves,
 Vocal, Noite, V). Por baixo, o EQ é um `filter-chain` do PipeWire (filtros `bq_peaking`) que vira a saída padrão e entrega o som
 processado ao dispositivo que estava em uso; os ganhos mudam ao vivo, sem cortar o áudio, e ao desligar tudo volta ao que era. O estado é
