@@ -309,6 +309,21 @@ impl Default for Launcher {
     }
 }
 
+/// Visão geral dos workspaces (ver overview.rs)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Overview {
+    /// colunas da grade de workspaces
+    pub columns: u32,
+    /// guarda a miniatura das janelas ao sair de um workspace (para a visão geral e o Alt+Tab mostrarem as dos workspaces escondidos)
+    pub thumbnails: bool,
+}
+impl Default for Overview {
+    fn default() -> Self {
+        Self { columns: 5, thumbnails: true }
+    }
+}
+
 /// Tamanho do painel de mídia / equalizador (ver mediapanel.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1059,6 +1074,7 @@ pub struct Settings {
     pub perf: Perf,
     pub schedule: Schedule,
     pub media: MediaPanel,
+    pub overview: Overview,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

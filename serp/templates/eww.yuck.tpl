@@ -35,7 +35,7 @@
     (box :class "btn" (label :text "{{ic_settings}}"))))
 
 (defwidget workspaces []
-  (eventbox :onscroll "$HOME/.config/bspwm-serp/eww/scripts/ws-scroll.sh {}"
+  (eventbox :onscroll "$HOME/.config/bspwm-serp/eww/scripts/ws-scroll.sh {}" :onrightclick "setsid -f $HOME/.config/bspwm-serp/bin/serp overview"
     (box :class "ws" :orientation "{{o}}" :space-evenly false :spacing 8
       (for w in ws
         (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp ws goto '${w.id}' || bspc desktop -f '${w.id}'" :cursor "pointer"

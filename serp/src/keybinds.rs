@@ -47,6 +47,7 @@ pub const BINDS: &[Bind] = &[
     b!("monocle", "Janelas", "Alternar monocle", "super + m", "bspc desktop -l next"),
     b!("switcher", "Janelas", "Alt+Tab com prévias das janelas", "alt + Tab", "~/.config/bspwm-serp/bin/serp switcher"),
     b!("switcher_rev", "Janelas", "Alt+Tab ao contrário", "alt + shift + Tab", "~/.config/bspwm-serp/bin/serp switcher --reverse"),
+    b!("overview", "Janelas", "Visão geral dos workspaces", "super + ctrl + Tab", "~/.config/bspwm-serp/bin/serp overview"),
     b!("focus_next", "Janelas", "Próxima janela", "super + Tab", "bspc node -f next.local.!hidden.window"),
     b!("focus_prev", "Janelas", "Janela anterior", "super + shift + Tab", "bspc node -f prev.local.!hidden.window"),
     b!("focus_dir", "Janelas", "Foco ←↓↑→ (só o modificador)", "super + {Left,Down,Up,Right}", "bspc node -f {west,south,north,east}"),

@@ -216,6 +216,9 @@ pub fn run(t: Target, o: Opts) -> Result<()> {
             moved = Some(id);
         }
     }
+    if s.overview.thumbnails {
+        crate::overview::cache_current(); // miniaturas das janelas que vão ser escondidas
+    }
     bspc(&["desktop", "-f", &target])?;
     if let Some(id) = moved {
         let _ = bspc(&["node", &id, "-f"]);

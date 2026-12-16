@@ -340,6 +340,14 @@ seta recarrega a busca. No Bluetooth, dispositivos novos são pareados, confiado
 continua ligando/desligando; na central (`Super+C`) o cartão liga/desliga e o `›` (ou o botão direito) abre o seletor.
 `nori net wifi|bt`.
 
+### Visão geral dos workspaces — `Super+Ctrl+Tab`
+
+Grade com todos os workspaces do monitor, cada um com as janelas nas **posições reais** e as **miniaturas**. Clique num workspace para ir
+até ele, clique numa janela para focá-la e **arraste uma janela para outro workspace** para movê-la. Setas escolhem, `Enter` vai,
+`1…0` vão direto, `Esc` fecha; o botão direito nos workspaces da barra também abre. As janelas de workspaces escondidos não podem ser
+capturadas ao vivo, então o serp guarda a miniatura de cada janela ao sair do workspace (em `~/.cache/bspwm-serp/ws-thumbs`; desligável
+em *Visão geral*); o Alt+Tab usa as mesmas miniaturas. `nori overview`.
+
 ### Alt+Tab, terminal suspenso e launcher
 
 - **Alt+Tab**: faixa com a miniatura de cada janela (ordem de uso); `Tab`/setas percorrem, soltar o Alt troca, `Esc` cancela. Um toque

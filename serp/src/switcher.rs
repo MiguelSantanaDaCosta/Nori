@@ -91,7 +91,7 @@ fn window_title(conn: &RustConnection, w: u32) -> String {
 }
 
 /// Conteúdo atual da janela como superfície do cairo (None se não der para capturar).
-fn snapshot(conn: &RustConnection, w: u32) -> Option<ImageSurface> {
+pub(crate) fn snapshot(conn: &RustConnection, w: u32) -> Option<ImageSurface> {
     let g = conn.get_geometry(w).ok()?.reply().ok()?;
     if g.width < 8 || g.height < 8 {
         return None;
@@ -242,7 +242,7 @@ pub fn run(reverse: bool) -> Result<()> {
     let pal = Pal { bg: rgb(&pm, "bg", "#181825"), surface: rgb(&pm, "surface", "#313244"), surface_hi: rgb(&pm, "surface_hi", "#45475a"), text: rgb(&pm, "text", "#cdd6f4"), subtext: rgb(&pm, "subtext", "#a6adc8"), primary: rgb(&pm, "primary", "#cba6f7"), outline: rgb(&pm, "outline", "#6c7086") };
 
     // miniaturas e títulos (antes de abrir a janela do próprio seletor, para ela não aparecer nas capturas)
-    let cards: Vec<Card> = wins.iter().map(|w| Card { title: window_title(&conn, w.id), shot: if w.visible { snapshot(&conn, w.id) } else { None }, win: w.clone() }).collect();
+    let cards: Vec<Card> = wins.iter().map(|w| Card { title: window_title(&conn, w.id), shot: if w.visible { snapshot(&conn, w.id) } else { crate::overview::load_thumb(w.id) }, win: w.clone() }).collect();
 
     let max_w = mw as f64 - 60.0;
     let (pad, gap) = (22.0, 14.0);

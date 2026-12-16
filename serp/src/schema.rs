@@ -323,6 +323,10 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
+    Section { name: "Visão geral", fields: &[
+        f!("overview.columns", "Colunas da grade", Int { min: 1, max: 10, step: 1 }, "", "Quantos workspaces por linha na visão geral (Super+Ctrl+Tab ou botão direito nos workspaces da barra)"),
+        f!("overview.thumbnails", "Miniaturas dos workspaces escondidos", Bool, "", "Guarda a imagem de cada janela ao sair do workspace, para a visão geral e o Alt+Tab mostrarem as janelas de outros workspaces. Desligue se não quiser que imagens das janelas fiquem em ~/.cache/bspwm-serp/ws-thumbs"),
+    ]},
     Section { name: "Painel de mídia", fields: &[
         f!("media.width", "Largura", Int { min: 420, max: 1000, step: 10 }, "px", "Largura do painel que abre ao clicar no título da faixa (player + equalizador)"),
         f!("media.height", "Altura", Int { min: 540, max: 900, step: 10 }, "px", "Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher"),
