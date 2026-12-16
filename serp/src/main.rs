@@ -1,6 +1,8 @@
 #![recursion_limit = "1024"]
 mod apply;
 mod barfs;
+mod fetch;
+mod logo_mask;
 mod clippick;
 mod clip;
 mod config;
@@ -108,6 +110,23 @@ enum Cmd {
     Dev {
         #[command(subcommand)]
         cmd: DevCmd,
+    },
+    /// Informações do sistema com o logo do Arch girando em 3D (letras e algarismos, nas cores do tema)
+    Fetch {
+        /// imprime um quadro só (para o .zshrc/.bashrc) em vez de girar
+        #[arg(long)]
+        once: bool,
+        /// para sozinho depois de N segundos (0 = gira até apertar uma tecla)
+        #[arg(long, default_value_t = 0.0)]
+        seconds: f64,
+        #[arg(long, default_value_t = 24)]
+        fps: u32,
+        /// sem os ícones da Nerd Font
+        #[arg(long)]
+        no_icons: bool,
+        /// só o logo, sem as informações
+        #[arg(long)]
+        logo_only: bool,
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
@@ -525,6 +544,7 @@ fn main() -> Result<()> {
         Some(Cmd::MenuTag) => menutag::daemon()?,
         Some(Cmd::Lock { print }) => lock::run(&s, print)?,
         Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only }) => fetch::run(once, seconds, fps, !no_icons, logo_only)?,
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
         Some(Cmd::LockPam) => std::process::exit(lockui::pam::cli_check()),

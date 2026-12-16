@@ -37,3 +37,6 @@ estrutura*.xz
 # diagnósticos e scripts soltos de desenvolvimento
 diag-motion.*
 bash.sh
+
+# configuração própria do fastfetch (o serp nunca grava nela)
+fastfetch.user.jsonc

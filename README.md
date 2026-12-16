@@ -37,6 +37,8 @@ O GitHub passa a exibir o player direto no README.
 - **Seletor de wallpapers (`Super+W`)** em grade, com busca, modo de comandos (`:setfolder`, `:random`, `:playlist`…),
   favoritos, playlist e vídeos/GIFs como wallpaper animado.
 - **Histórico do clipboard (`Super+V`)** com fixados, imagens, busca e expansão de itens.
+- **`nori fetch`**: informações do sistema com o **logo do Arch girando em 3D**, desenhado só com letras e algarismos nas cores do
+  seu tema (e uma configuração de fastfetch no mesmo estilo).
 - **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland), com presets.
 - **Barra em ilhas** (eww): uma pílula por módulo; some sozinha quando há uma janela em tela cheia.
 - **Um configurador para tudo**: TUI no terminal, CLI (`serp set bar.position top`), presets, perfis completos, backups
@@ -51,6 +53,10 @@ O GitHub passa a exibir o player direto no README.
 | ![Seletor de wallpapers](docs/screenshots/picker.jpg) | ![Clipboard](docs/screenshots/clip.jpg) |
 | **Tela de bloqueio (com a Nori)** | **Launcher** |
 | ![Bloqueio](docs/screenshots/lock.jpg) | ![Launcher](docs/screenshots/launcher.jpg) |
+
+**`nori fetch` — o logo gira, feito de letras e números, nas cores do tema**
+
+![nori fetch](docs/screenshots/fetch.gif)
 
 **O configurador (`serp` / `nori`)**
 
@@ -106,7 +112,7 @@ O `install.sh` aceita:
 | `--no-build` | não compila (usa o `bin/serp` existente) |
 | `--uninstall` | remove os links criados (configs e backups ficam) |
 | `-y` | não pergunta nada |
-| módulos `bspwm` `terminals` `gtk` | `terminals` inclui o tema no kitty/ghostty; `gtk` liga o `gtk.css` gerado |
+| módulos `bspwm` `terminals` `gtk` `fastfetch` | `terminals` inclui o tema no kitty/ghostty; `gtk` liga o `gtk.css` gerado; `fastfetch` usa a configuração do Nori (com backup) |
 
 Ele nunca apaga nada seu: o que já existe vai para `~/.config/bspwm-serp-backup-<data>`.
 Escolha **bspwm** na tela de login (ou `exec bspwm` no `~/.xinitrc`).
@@ -165,6 +171,7 @@ serp motion toggle                  # liga/desliga todas as animações
 serp preset list | load NOME | save NOME [--all]   # presets de visual e perfis completos
 serp keys list | set ID "super + Return" | reset ID
 
+serp fetch [--once]                 # informações do sistema com o logo girando (--once: um quadro, bom para o .zshrc)
 serp lock                           # bloqueia a tela
 serp clip pick | list | clear       # histórico do clipboard
 serp dnd toggle | caffeine toggle   # não incomodar / impedir bloqueio e suspensão
@@ -220,6 +227,26 @@ O matugen extrai a paleta da imagem e o Nori a espalha por tudo. Ao trocar de wa
 (curva ease-in-out, ajustável em *Tema → Dissolver ao trocar*), a paleta é calculada em paralelo (com cache) e as cores entram no
 meio da dissolução: bordas das janelas animadas, barra e notificações recarregadas no lugar, sem reiniciar. Vídeos e GIFs viram
 **wallpaper animado** (mpv + xwinwrap); a paleta vem de um quadro do vídeo. `serp theme mode toggle` alterna claro/escuro em tudo.
+
+### Informações do sistema — `nori fetch`
+
+O logo do Arch é uma nuvem de pontos extrudada, girada em 3D com perspectiva e rasterizada com z-buffer no terminal; cada célula vira
+uma **letra ou algarismo** mais "pesado" quanto mais clara a luz, e as cores seguem a paleta do wallpaper. Ao lado, SO, kernel, uptime,
+pacotes (pacman/dpkg/flatpak), shell, WM, terminal, CPU, GPU, memória e disco (com barras), bateria e o tema em uso.
+
+```bash
+nori fetch                  # gira até você apertar uma tecla (o último quadro fica na tela)
+nori fetch --once           # um quadro só: ponha no ~/.zshrc ou ~/.bashrc
+nori fetch --seconds 5      # gira 5 s e para
+nori fetch --no-icons       # sem ícones da Nerd Font · --logo-only: só o logo
+```
+
+**Para personalizar sem perder as edições:** copie `generated/fastfetch.jsonc` para `fastfetch.user.jsonc` (na raiz do projeto) e edite à
+vontade. Se esse arquivo existe, o Nori o usa no lugar do modelo (as cores do tema continuam valendo: escreva `{{primary_rgb}}`,
+`{{text_rgb}}`, `{{secondary_rgb}}`, `{{outline_rgb}}` ou `{{subtext_rgb}}`) e **nunca grava nele**; ele fica fora do git.
+
+Para o `fastfetch` comum: `./install.sh fastfetch` liga a configuração gerada (`generated/fastfetch.jsonc`, com o mesmo logo congelado
+e as cores do tema). Ela é regerada a cada `serp apply`, então acompanha o wallpaper.
 
 ### Seletor de wallpapers — `Super+W`
 

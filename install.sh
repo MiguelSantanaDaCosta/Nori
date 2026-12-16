@@ -7,6 +7,7 @@
 #   bspwm      compila o serp, gera as configs e liga ~/.config/bspwm a este repositório (backup do anterior)
 #   terminals  inclui o tema gerado no kitty e no ghostty (backup antes)
 #   gtk        liga gtk-3.0/gtk.css e gtk-4.0/gtk.css ao tema gerado (backup antes)
+#   fastfetch  usa a configuração do Nori no fastfetch (logo e cores do tema; backup antes). `nori fetch` é a versão que gira
 #
 # Opções:
 #   --deps       instala as dependências: Arch (pacman + AUR via yay/paru), Debian/Ubuntu (apt) e Fedora (dnf);
@@ -303,6 +304,14 @@ do_gtk() {
   done
 }
 
+do_fastfetch() {
+  step "fastfetch"
+  local f="$HOME/.config/fastfetch/config.jsonc"
+  if [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/fastfetch.jsonc" ]; then say "  já está: $f"; return; fi
+  backup "$f"; run mkdir -p "$(dirname "$f")"; run ln -s "$HERE/generated/fastfetch.jsonc" "$f"; ok "$f → generated/fastfetch.jsonc"
+  say "  dica: ${B}nori fetch${Z} mostra o mesmo, com o logo girando (coloque no .zshrc/.bashrc: nori fetch --once)"
+}
+
 do_uninstall() {
   step "Removendo os links do Nori"
   for l in "$HOME/.local/bin/serp" "$HOME/.local/bin/nori"; do [ -L "$l" ] && { run rm -f "$l"; ok "removido $l"; }; done
@@ -319,7 +328,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --deps) DEPS=1 ;; --check) CHECK=1 ;; --dry-run|-n) DRY=1 ;; --no-build) BUILD=0 ;; --uninstall) UNINSTALL=1 ;;
     -y|--yes) YES=1 ;; -h|--help) usage; exit 0 ;;
-    bspwm|terminals|gtk) MODULES+=("$1") ;;
+    bspwm|terminals|gtk|fastfetch) MODULES+=("$1") ;;
     *) err "opção desconhecida: $1"; usage; exit 1 ;;
   esac
   shift

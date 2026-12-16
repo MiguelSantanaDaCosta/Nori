@@ -152,6 +152,15 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
         v.insert(k.to_string(), val);
     };
 
+    // cores como "r;g;b" (o fastfetch quer assim) e a raiz do projeto
+    for (k, hexv) in pal.iter() {
+        let h = hexv.trim_start_matches('#');
+        if h.len() == 6 {
+            let n = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).unwrap_or(128);
+            put(&format!("{k}_rgb"), format!("{};{};{}", n(0), n(2), n(4)));
+        }
+    }
+    put("root", paths::root().display().to_string());
     // aparência
     put("gap", s.appearance.gap.to_string());
     put("border_width", s.appearance.border_width.to_string());
@@ -353,6 +362,7 @@ fn outputs(flavor: crate::picomx::Flavor) -> Vec<(PathBuf, &'static str, &'stati
         (r.join("generated/ghostty-colors"), "ghostty.tpl", tpl!("ghostty.tpl")),
         (r.join("generated/gtk.css"), "gtk.css.tpl", tpl!("gtk.css.tpl")),
         (r.join("generated/lock-color"), "lock-color.tpl", tpl!("lock-color.tpl")),
+        (r.join("generated/fastfetch.jsonc"), "fastfetch.jsonc.tpl", tpl!("fastfetch.jsonc.tpl")),
     ]
 }
 
@@ -364,9 +374,17 @@ pub fn render_all(s: &Settings, pal: &Palette) -> Result<Vec<(PathBuf, String)>>
     v.insert("ft_opacity_rules".into(), crate::lists::render_picom_opacity_legacy(s));
     v.insert("ft_anim".into(), crate::motion::ftlabs_block(s));
     let mut out = Vec::new();
+    // fastfetch: se você tem o seu próprio fastfetch.user.jsonc, ele vale no lugar do modelo (as {{cores}} continuam funcionando
+    // nele) e o serp NUNCA o grava; assim as suas edições não são sobrescritas a cada `serp apply`
+    let user_ff = std::fs::read_to_string(paths::root().join("fastfetch.user.jsonc")).ok();
     for (path, name, tpl) in outputs(flavor) {
-        out.push((path, fill(name, tpl, &v)?));
+        let text = match (&user_ff, name) {
+            (Some(u), "fastfetch.jsonc.tpl") => fill("fastfetch.user.jsonc", u, &v)?,
+            _ => fill(name, tpl, &v)?,
+        };
+        out.push((path, text));
     }
+    out.push((paths::root().join("generated/nori-logo.ans"), crate::fetch::static_logo(&crate::fetch::Theme::from_map(pal, ""))));
     out.push((paths::root().join("sxhkd/sxhkdrc"), keybinds::render_sxhkdrc(s)));
     out.push((crate::night::conf_path(), crate::night::render_conf(s)));
     out.push((paths::root().join("generated/autostart.sh"), crate::lists::render_autostart(s)));
