@@ -21,6 +21,7 @@ mod switcher;
 mod wallfx;
 mod notif;
 mod calc;
+mod audio;
 mod battery;
 mod menutag;
 mod picomx;
@@ -149,6 +150,13 @@ enum Cmd {
     Schedule {
         #[arg(default_value = "status")]
         action: String,
+    },
+    /// Áudio: toggle | up [N] | down [N] | status | watch (use --json para a barra)
+    Audio {
+        action: String,
+        step: Option<String>,
+        #[arg(long)]
+        json: bool,
     },
     /// Seletor de rede: wifi | bt (clique no ícone da barra)
     Net {
@@ -587,6 +595,7 @@ fn main() -> Result<()> {
             }
             _ => schedule::status()?,
         },
+        Some(Cmd::Audio { action, step, json }) => audio::run_cmd(&action, step.as_deref(), json)?,
         Some(Cmd::Net { which }) => match which.as_str() {
             "wifi" | "wi-fi" => netpick::run(netpick::Kind::Wifi)?,
             "bt" | "bluetooth" => netpick::run(netpick::Kind::Bt)?,

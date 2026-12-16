@@ -76,9 +76,9 @@ pub const BINDS: &[Bind] = &[
     b!("reload", "Sessão", "Recarregar barra e atalhos", "super + shift + r", "~/.config/bspwm-serp/scripts/bar.sh; pkill -USR1 -x sxhkd"),
     b!("quit", "Sessão", "Sair do bspwm", "super + shift + ctrl + Escape", "bspc quit"),
     // mídia
-    b!("vol_up", "Mídia", "Volume +", "XF86AudioRaiseVolume", "pamixer -i 5"),
-    b!("vol_down", "Mídia", "Volume −", "XF86AudioLowerVolume", "pamixer -d 5"),
-    b!("vol_mute", "Mídia", "Mudo", "XF86AudioMute", "pamixer -t"),
+    b!("vol_up", "Mídia", "Volume +", "XF86AudioRaiseVolume", "~/.config/bspwm-serp/bin/serp audio up 5"),
+    b!("vol_down", "Mídia", "Volume −", "XF86AudioLowerVolume", "~/.config/bspwm-serp/bin/serp audio down 5"),
+    b!("vol_mute", "Mídia", "Mudo", "XF86AudioMute", "~/.config/bspwm-serp/bin/serp audio toggle"),
     b!("play", "Mídia", "Play/Pause", "XF86AudioPlay", "playerctl play-pause"),
     b!("next", "Mídia", "Próxima faixa", "XF86AudioNext", "playerctl next"),
     b!("prev", "Mídia", "Faixa anterior", "XF86AudioPrev", "playerctl previous"),

@@ -87,7 +87,7 @@ notify-send xss-lock i3lock`, **Rust ≥ 1.85** (`cargo`), as bibliotecas `cairo
 desenvolvimento) e uma **Nerd Font**.
 
 **Opcionais:** `matugen` (cores do wallpaper — sem ele o Nori usa temas fixos), `redshift`, `maim satty zbar gpu-screen-recorder`
-(capturas), `playerctl pamixer brightnessctl`, `qalc` (calculadora), `mpv xwinwrap` (wallpaper animado), `docker`/`podman`, `udisks2`.
+(capturas), `playerctl brightnessctl` (volume: `wpctl` do PipeWire ou `pactl`), `qalc` (calculadora), `mpv xwinwrap` (wallpaper animado), `docker`/`podman`, `udisks2`.
 
 Detalhes que dependem da distribuição, todos tratados sozinhos:
 - **picom ≥ 12** liga as animações; o fork `picom-ftlabs` e versões antigas funcionam com opções mais simples.
@@ -316,6 +316,12 @@ Em *Tema por horário*: claro de dia e escuro à noite (horários seus, o padrã
 vídeo parado, taxa de atualização menor e perfil de energia econômico) e **Apresentação** (sem animações, notificações pausadas, tela
 sempre ligada, vídeo parado). O **Automático** (padrão) usa Bateria quando o carregador é desconectado e volta ao Estiloso ao plugar.
 O perfil é uma camada por cima do `settings.toml`, que nunca é alterado. `nori mode menu|cycle|status|<perfil>`.
+
+### Áudio — `nori audio`
+
+O módulo de volume da barra e as teclas de mídia usam o `nori audio`: `toggle` (mudo), `up [N]`, `down [N]`, `status` e `watch` (a barra
+escuta as mudanças na hora). Clique no ícone alterna o mudo e a roda do mouse muda o volume em 5 %. Usa `wpctl` (PipeWire) ou
+`pactl` (PulseAudio); não precisa mais de `pamixer` nem de `jq`.
 
 ### Wi-Fi e Bluetooth — clique nos ícones
 

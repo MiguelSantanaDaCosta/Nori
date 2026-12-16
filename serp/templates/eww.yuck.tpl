@@ -3,7 +3,7 @@
 ;; ── dados ────────────────────────────────────────────────────
 (deflisten ws  :initial "[]"                    "$HOME/.config/bspwm-serp/eww/scripts/workspaces.sh")
 (deflisten focus :initial "{\"t\":\"\"}" "$HOME/.config/bspwm-serp/eww/scripts/focus.sh")
-(deflisten vol :initial "{\"v\":0,\"l\":0,\"m\":false}" "$HOME/.config/bspwm-serp/eww/scripts/volume.sh")
+(deflisten vol :initial "{\"v\":0,\"l\":0,\"m\":false}" "$HOME/.config/bspwm-serp/bin/serp audio watch --json")
 (defpoll dev :interval "{{dev_interval}}s" :run-while {{run_dev}}
   :initial "{\"git_on\":false,\"git\":\"\",\"git_dirty\":false,\"ct_on\":false,\"ct\":0,\"ct_tip\":\"\",\"ports\":0,\"ports_tip\":\"\",\"vpn_on\":false,\"proxy_on\":false,\"net_tip\":\"\",\"disks\":0,\"disks_tip\":\"\"}"
   `$HOME/.config/bspwm-serp/bin/serp dev bar`)
@@ -114,8 +114,8 @@
     (eventbox :onclick "setsid -f $HOME/.config/bspwm-serp/bin/serp net bt" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
       (box :class "btn ${sys.bt ? 'on bt' : 'off'}"
         (label :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
-    (eventbox :onclick "pamixer -t"
-              :onscroll "pamixer $([ {} = up ] && echo -i || echo -d) 5"
+    (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp audio toggle"
+              :onscroll "$HOME/.config/bspwm-serp/bin/serp audio $([ {} = up ] && echo up || echo down) 5"
               :cursor "pointer" :visible {{show_volume}}
       (box :class "btn ${vol.m ? 'off' : 'on vol'}"
         (label :text {vol.m || vol.v == 0 ? "{{ic_volume_muted}}" : {{ramp_volume}}[vol.l]})))
@@ -182,8 +182,8 @@
       (eventbox :onclick "setsid -f $HOME/.config/bspwm-serp/bin/serp net bt" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
         (pill :cls "bt ${sys.bt ? 'on' : 'off'}"
           (label :class "mod-icon" :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
-      (eventbox :onclick "pamixer -t"
-                :onscroll "pamixer $([ {} = up ] && echo -i || echo -d) 5"
+      (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp audio toggle"
+                :onscroll "$HOME/.config/bspwm-serp/bin/serp audio $([ {} = up ] && echo up || echo down) 5"
                 :cursor "pointer" :visible {{show_volume}}
         (pill :cls "vol ${vol.m ? 'muted' : 'active'}"
           (label :class "mod-icon" :text {vol.m || vol.v == 0 ? "{{ic_volume_muted}}" : {{ramp_volume}}[vol.l]})

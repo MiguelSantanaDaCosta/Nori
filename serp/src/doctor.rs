@@ -54,7 +54,7 @@ const BINS: &[(&str, bool, &str)] = &[
     ("feh", false, "wallpaper"),
     ("redshift", false, "modo noturno"),
     ("playerctl", false, "controles de mídia"),
-    ("pamixer", false, "volume"),
+    ("wpctl", false, "volume (ou pactl)"),
     ("brightnessctl", false, "brilho"),
     ("nmcli", false, "rede"),
     ("bluetoothctl", false, "bluetooth"),
