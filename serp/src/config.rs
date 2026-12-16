@@ -209,6 +209,26 @@ impl Default for Launcher {
     }
 }
 
+/// Tema por horário (ver schedule.rs)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Schedule {
+    pub enabled: bool,
+    /// início do dia e da noite, "HH:MM"
+    pub day_start: String,
+    pub night_start: String,
+    /// wallpaper (arquivo ou pasta, sorteia) de cada período; vazio = não troca
+    pub day_wallpaper: String,
+    pub night_wallpaper: String,
+    /// a luz noturna acompanha o mesmo relógio (acende ao anoitecer, apaga ao amanhecer)
+    pub night_light: bool,
+}
+impl Default for Schedule {
+    fn default() -> Self {
+        Self { enabled: false, day_start: "07:00".into(), night_start: "19:00".into(), day_wallpaper: String::new(), night_wallpaper: String::new(), night_light: true }
+    }
+}
+
 /// Perfis de desempenho (ver perf.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -896,6 +916,7 @@ pub struct Settings {
     pub lock: Lock,
     pub battery: Battery,
     pub perf: Perf,
+    pub schedule: Schedule,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

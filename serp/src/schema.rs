@@ -315,6 +315,14 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
+    Section { name: "Tema por horário", fields: &[
+        f!("schedule.enabled", "Tema por horário", Bool, "", "Claro de dia e escuro à noite (e o wallpaper de cada período). Não altera o seu tema salvo: é uma camada por cima. Super+Ctrl+T troca à mão até a próxima virada"),
+        f!("schedule.day_start", "  o dia começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
+        f!("schedule.night_start", "  a noite começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),
+        f!("schedule.day_wallpaper", "  wallpaper do dia", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
+        f!("schedule.night_wallpaper", "  wallpaper da noite", Text, "", "Arquivo ou pasta (sorteia). Vazio = não troca", ("schedule.enabled", "true")),
+        f!("schedule.night_light", "  luz noturna junto", Bool, "", "Acende ao anoitecer e apaga ao amanhecer, no mesmo horário", ("schedule.enabled", "true")),
+    ]},
     Section { name: "Perfis", fields: &[
         f!("perf.mode", "Perfil", Choice(&["auto", "estiloso", "rapido", "bateria", "apresentacao"]), "", "auto: bateria quando desconectado · estiloso: tudo como configurado · rapido: sem blur e animações curtas · bateria: economia total · apresentacao: sem animações, sem notificações, tela sempre ligada. Atalho: Super+Ctrl+P"),
         f!("perf.on_battery", "  no auto, na bateria usar", Choice(&["bateria", "rapido", "estiloso"]), "", "Perfil que o modo automático escolhe quando o carregador é desconectado", ("perf.mode", "auto")),

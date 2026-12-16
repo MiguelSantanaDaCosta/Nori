@@ -30,7 +30,8 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
 /// (nada some nem pisca enquanto a imagem se dissolve).
 pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     // o perfil de desempenho entra só aqui, por cima das configurações (o settings.toml fica intacto)
-    let eff = crate::perf::effective_settings(s);
+    let mut eff = crate::perf::effective_settings(s);
+    crate::schedule::overlay(&mut eff);
     let s = &eff;
     let (pal, name) = palette::resolve(s)?;
     let files = render::render_all(s, &pal)?;
@@ -73,6 +74,11 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         crate::battery::start();
     } else if crate::battery::running() {
         crate::battery::stop();
+    }
+    if s.schedule.enabled {
+        crate::schedule::start();
+    } else if crate::schedule::running() {
+        crate::schedule::stop();
     }
     if s.display.hotplug {
         crate::display::start_watch();

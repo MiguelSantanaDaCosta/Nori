@@ -15,6 +15,7 @@ mod launch;
 mod lockui;
 mod perf;
 mod picker;
+mod schedule;
 mod switcher;
 mod wallfx;
 mod notif;
@@ -143,6 +144,11 @@ enum Cmd {
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
+    /// Tema por horário: status | watch | now (força a troca do período atual)
+    Schedule {
+        #[arg(default_value = "status")]
+        action: String,
+    },
     /// Perfil de desempenho/estilo: auto | estiloso | rapido | bateria | apresentacao | menu | cycle | status
     Mode {
         #[arg(default_value = "menu")]
@@ -567,6 +573,13 @@ fn main() -> Result<()> {
         Some(Cmd::MenuTag) => menutag::daemon()?,
         Some(Cmd::Lock { print }) => lock::run(&s, print)?,
         Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Schedule { action }) => match action.as_str() {
+            "watch" => schedule::watch()?,
+            "now" => {
+                schedule::tick(true)?;
+            }
+            _ => schedule::status()?,
+        },
         Some(Cmd::Mode { name }) => match name.as_str() {
             "menu" => perf::menu()?,
             "cycle" => perf::cycle()?,
@@ -638,9 +651,17 @@ fn main() -> Result<()> {
                 let light = match mode.as_str() {
                     "light" | "claro" => true,
                     "dark" | "escuro" => false,
-                    "toggle" | "alternar" => s.theme.mode != "light",
+                    "toggle" | "alternar" => if s.schedule.enabled { !schedule::is_light(&s) } else { s.theme.mode != "light" },
                     m => bail!("modo inválido '{m}' — use: dark, light ou toggle"),
                 };
+                if s.schedule.enabled {
+                    // com o tema por horário ligado, a troca manual vale só até a próxima virada de período
+                    schedule::set_manual(schedule::period(&s), light);
+                    println!("tema: {} (até a próxima virada do horário)", if light { "claro" } else { "escuro" });
+                    apply_and_report(&s, true)?;
+                    let _ = std::process::Command::new("notify-send").args(["-a", "serp", if light { "Tema claro" } else { "Tema escuro" }]).spawn();
+                    return Ok(());
+                }
                 s.theme.mode = if light { "light" } else { "dark" }.into();
                 // temas embutidos: troca pelo par claro/escuro; matugen já usa theme.mode
                 match palette::pair(&s.theme.static_theme, light) {

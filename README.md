@@ -300,6 +300,12 @@ Fundo tingido com as cores do matugen (container primário) e levemente translú
 pequena, ícones arredondados e o **avatar da Nori com humor**: normal nas notificações comuns, dormindo (Zzz) nas de baixa urgência e
 brava nas críticas (bateria, erros). Em *Notificações*: cor do tema no fundo, opacidade, borda, nome do app e Nori ligados/desligados.
 
+### Tema por horário
+
+Em *Tema por horário*: claro de dia e escuro à noite (horários seus, o padrão é 07:00 e 19:00), com **wallpaper de cada período**
+(arquivo, ou uma pasta para sortear) e a **luz noturna** acompanhando o mesmo relógio. É uma camada por cima do seu tema: o
+`settings.toml` não muda. `Super+Ctrl+T` troca à mão até a próxima virada. `nori schedule status|now`.
+
 ### Perfis de desempenho — `Super+Ctrl+P`
 
 **Estiloso** (tudo como você configurou), **Rápido** (sem blur e animações curtas), **Bateria** (sem blur/sombras/animações, wallpaper em
