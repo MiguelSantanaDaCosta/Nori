@@ -284,8 +284,9 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("bar_opacity", dec(s.bar.opacity));
     let islands = s.bar.style != "solid";
     put("pill_opacity", dec(s.bar.island_opacity));
-    put("ws_ms", crate::motion::ws_ms(s).to_string());
-    put("ws_curve", crate::motion::ws_css_curve(&s.motion));
+    // a bolinha da barra tem tempo próprio e curto: acompanhar os ~1 s da animação das janelas deixava a barra com cara de atrasada
+    put("ws_ms", s.bar.ws_anim_ms.to_string());
+    put("ws_curve", "cubic-bezier(0.2, 0.9, 0.2, 1)".into());
     put("bar_widget", if islands { "bar-islands" } else { "bar" }.into());
     // dados extras só rodam quando algum módulo da barra os usa
     let mo_ = &s.bar.modules;

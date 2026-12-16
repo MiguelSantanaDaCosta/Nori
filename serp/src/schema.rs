@@ -112,6 +112,7 @@ pub const SECTIONS: &[Section] = &[
         f!("bar.workspace_style", "Estilo dos workspaces", Choice(WSSTYLE), "", "Pílulas ou números"),
         f!("bar.clock_24h", "Relógio 24h", Bool, "", "Desligado = 12h"),
         f!("bar.show_seconds", "Mostrar segundos", Bool, "", ""),
+        f!("bar.ws_anim_ms", "Animação dos workspaces na barra", Int { min: 0, max: 600, step: 20 }, "ms", "Só a bolinha da barra (a animação das janelas é outra, em Movimento). Menor = resposta mais rápida; 0 = instantâneo"),
         f!("bar.modules.title", "Módulo: título da janela", Bool, "", "Nome da janela em foco (barra horizontal, estilo islands)"),
         f!("bar.modules.sysmon", "Módulo: CPU / RAM / temp", Bool, "", "Uso do sistema ao lado do relógio de rede (barra horizontal)"),
         f!("bar.modules.settings", "Módulo: engrenagem (serp)", Bool, "", "Abre/esconde um terminal flutuante com o serp. Atalho: Super+,"),

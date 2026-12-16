@@ -32,7 +32,7 @@ $icon-font: "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font", $font, monospac
   border-radius: $btn * 0.375;
   background-color: $surface;
   color: $subtext;
-  transition: all 180ms ease;
+  transition: background-color 120ms ease, color 120ms ease;
 
   label { font-size: $btn * 0.47; }
   &:hover { background-color: $surface-hi; color: $text; }
@@ -68,7 +68,7 @@ $pill-r: max($bar-radius, 9px);
   // contorno sutil e sombra leve: separa a ilha da parede (como as pílulas do rice2)
   border: 1px solid rgba($outline, 0.18);
   &.v { min-width: $pill-h; padding: 8px 0; }
-  .mod-icon { font-size: 15px; color: $subtext; transition: color 150ms ease; }
+  .mod-icon { font-size: 15px; color: $subtext; transition: color 100ms ease; }
   .mod-text { font-size: 12px; font-weight: bold; color: $text; min-width: 0; }
   label { min-width: 0; }
   .title    { font-size: 12px; color: $subtext; }

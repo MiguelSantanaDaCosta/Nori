@@ -109,6 +109,8 @@ pub struct Bar {
     pub workspace_style: String,
     pub clock_24h: bool,
     pub show_seconds: bool,
+    /// duração da animação das bolinhas de workspace na barra (independente da animação das janelas); 0 = instantâneo
+    pub ws_anim_ms: u32,
     /// "islands" = cada módulo numa pílula própria (como no rice2/Serpantinum); "solid" = faixa única
     pub style: String,
     /// opacidade das pílulas no estilo islands (%)
@@ -131,6 +133,7 @@ impl Default for Bar {
             workspace_style: "dots".into(),
             clock_24h: true,
             show_seconds: true,
+            ws_anim_ms: 140,
             style: "islands".into(),
             island_opacity: 92,
             battery_style: "circle".into(),
