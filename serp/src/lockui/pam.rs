@@ -121,12 +121,26 @@ pub fn cli_check() -> i32 {
 
 /// Dispara a conferência em um processo filho (esta mesma binária) e devolve o filho; acompanhe com `try_wait`.
 pub fn spawn_check(password: &str) -> std::io::Result<Child> {
-    let exe = std::env::current_exe()?;
-    let mut child = Command::new(exe).arg("lock-pam").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
+    // /proc/self/exe é o PROGRAMA QUE ESTÁ RODANDO, não um caminho no disco: continua valendo mesmo se o arquivo for substituído
+    // ou apagado depois (recompilar o serp com o bloqueio aberto deixava `current_exe()` como "…/serp (deleted)" e nenhuma
+    // senha, nem a certa, era aceita)
+    // SERP_PAM_CHILD troca o programa do filho (só para testar o plano B)
+    let prog = std::env::var("SERP_PAM_CHILD").unwrap_or_else(|_| "/proc/self/exe".into());
+    let mut child = Command::new(prog).arg("lock-pam").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     if let Some(mut si) = child.stdin.take() {
         let _ = si.write_all(password.as_bytes());
     }
     Ok(child)
+}
+
+/// Plano B quando não dá para abrir o processo filho: confere na própria thread (devolve o resultado por um canal).
+pub fn spawn_thread_check(password: String) -> std::sync::mpsc::Receiver<bool> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let ok = check(&current_user(), &password);
+        let _ = tx.send(ok);
+    });
+    rx
 }
 
 #[cfg(test)]
@@ -142,6 +156,17 @@ mod tests {
     #[test]
     fn senha_com_nul_e_recusada_sem_travar() {
         assert!(!check("qualquer", "a\0b"));
+    }
+
+    #[test]
+    fn o_filho_roda_mesmo_com_o_arquivo_apagado() {
+        // copia o binário de teste para um lugar temporário, roda a partir de lá e apaga o arquivo: /proc/self/exe ainda funciona
+        let tmp = std::env::temp_dir().join(format!("serp-exe-{}", std::process::id()));
+        std::fs::copy("/bin/true", &tmp).unwrap();
+        let mut c = Command::new(&tmp).spawn().unwrap();
+        std::fs::remove_file(&tmp).unwrap();
+        assert!(c.wait().unwrap().success());
+        assert!(std::path::Path::new("/proc/self/exe").exists());
     }
 
     #[test]

@@ -10,6 +10,7 @@ use anyhow::{Context as _, Result, bail};
 use cairo::{Context, Format, ImageSurface};
 use std::ffi::CString;
 use std::path::PathBuf;
+use std::io::Write;
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
@@ -440,6 +441,10 @@ struct App<'a> {
     xstate: xkb::State,
     compose: Option<xkb::compose::State>,
     auth: Option<(Child, Instant)>,
+    /// plano B da verificação (thread), usado se o processo filho não puder ser aberto
+    auth_thread: Option<(std::sync::mpsc::Receiver<bool>, Instant)>,
+    /// falhas INTERNAS seguidas (não é senha errada): depois de 3 a tela entrega o bloqueio ao i3lock
+    internal_fails: u32,
     last_input: Instant,
     extras: std::sync::Arc<std::sync::Mutex<Extras>>,
     screen_off: bool,
@@ -654,13 +659,18 @@ impl<'a> App<'a> {
             self.ui.wrong = 0.0;
             return;
         }
-        match pam::spawn_check(&String::from_utf8_lossy(&self.ui.pw)) {
+        let pw = String::from_utf8_lossy(&self.ui.pw).to_string();
+        match pam::spawn_check(&pw) {
             Ok(c) => {
                 self.auth = Some((c, Instant::now()));
                 self.ui.busy = true;
+                log_line("verificando a senha (processo filho)");
             }
             Err(e) => {
-                self.ui.msg = format!("erro: {e}");
+                // não conseguiu abrir o processo filho: confere aqui mesmo, numa thread, em vez de recusar a senha
+                log_line(&format!("falha ao abrir o processo filho ({e}); usando a thread"));
+                self.auth_thread = Some((pam::spawn_thread_check(pw), Instant::now()));
+                self.ui.busy = true;
             }
         }
     }
@@ -740,6 +750,18 @@ fn dunst_pause(pause: bool) -> Option<bool> {
     let was = Command::new("dunstctl").arg("is-paused").output().ok().map(|o| String::from_utf8_lossy(&o.stdout).trim() == "true");
     let _ = Command::new("dunstctl").args(["set-paused", if pause { "true" } else { "false" }]).stderr(Stdio::null()).status();
     was
+}
+
+/// Registro de diagnóstico (nunca com senha): ~/.cache/bspwm-serp/lock.log, cortado em ~64 KB.
+fn log_line(msg: &str) {
+    let p = crate::paths::cache_dir().join("lock.log");
+    let _ = std::fs::create_dir_all(p.parent().unwrap());
+    if std::fs::metadata(&p).map(|m| m.len() > 65_536).unwrap_or(false) {
+        let _ = std::fs::remove_file(&p);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{} {msg}", strftime("%F %T"));
+    }
 }
 
 /// Executa a tela de bloqueio. `Ok` = desbloqueado (ou fim da demonstração).
@@ -862,6 +884,8 @@ pub fn run(o: &Opts) -> Result<()> {
         xstate,
         compose,
         auth: None,
+        auth_thread: None,
+        internal_fails: 0,
         last_input: Instant::now(),
         extras: std::sync::Arc::new(std::sync::Mutex::new(Extras::default())),
         screen_off: false,
@@ -943,42 +967,88 @@ pub fn run(o: &Opts) -> Result<()> {
                 _ => {}
             }
         }
-        // resultado da autenticação
+        // resultado da autenticação: certa, errada (o PAM recusou) ou falha INTERNA (o verificador nem rodou direito)
+        enum AuthRes {
+            Ok,
+            Wrong,
+            Internal(String),
+        }
+        let mut res: Option<(AuthRes, bool)> = None; // (resultado, veio da thread?)
         if let Some((child, t0)) = &mut app.auth {
             match child.try_wait() {
                 Ok(Some(st)) => {
-                    let ok = st.success();
-                    app.auth = None;
-                    if ok {
-                        app.ui.clear();
-                        if o.fade_ms > 0.0 && !o.demo {
-                            // já autenticou: devolve o teclado/mouse e esmaece a interface antes de fechar
-                            closing = Some(Instant::now());
-                            let _ = app.conn.ungrab_keyboard(x11rb::CURRENT_TIME);
-                            let _ = app.conn.ungrab_pointer(x11rb::CURRENT_TIME);
-                            ui_dirty = true;
-                        } else {
-                            break Ok(());
-                        }
-                        continue;
-                    }
-                    app.auth_failed("Senha incorreta");
-                    ui_dirty = true;
+                    res = Some((
+                        match st.code() {
+                            Some(0) => AuthRes::Ok,
+                            Some(1) => AuthRes::Wrong,
+                            c => AuthRes::Internal(format!("o verificador saiu com {c:?}")),
+                        },
+                        false,
+                    ))
                 }
                 Ok(None) if t0.elapsed() > AUTH_TIMEOUT => {
                     let _ = child.kill();
                     let _ = child.wait();
-                    app.auth = None;
-                    app.auth_failed("Tempo esgotado");
-                    ui_dirty = true;
+                    res = Some((AuthRes::Internal("tempo esgotado".into()), false));
                 }
-                Err(_) => {
-                    app.auth = None;
-                    app.auth_failed("Erro ao verificar");
-                    ui_dirty = true;
-                }
+                Err(e) => res = Some((AuthRes::Internal(format!("{e}")), false)),
                 _ => {}
             }
+            if res.is_some() {
+                app.auth = None;
+            }
+        }
+        if let Some((rx, t0)) = &app.auth_thread {
+            match rx.try_recv() {
+                Ok(true) => res = Some((AuthRes::Ok, true)),
+                Ok(false) => res = Some((AuthRes::Wrong, true)),
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => res = Some((AuthRes::Internal("thread caiu".into()), true)),
+                Err(std::sync::mpsc::TryRecvError::Empty) if t0.elapsed() > AUTH_TIMEOUT => res = Some((AuthRes::Internal("tempo esgotado".into()), true)),
+                _ => {}
+            }
+            if res.is_some() {
+                app.auth_thread = None;
+            }
+        }
+        match res {
+            Some((AuthRes::Ok, _)) => {
+                log_line("senha aceita: desbloqueando");
+                app.internal_fails = 0;
+                app.ui.clear();
+                if o.fade_ms > 0.0 && !o.demo {
+                    // já autenticou: devolve o teclado/mouse e esmaece a interface antes de fechar
+                    closing = Some(Instant::now());
+                    let _ = app.conn.ungrab_keyboard(x11rb::CURRENT_TIME);
+                    let _ = app.conn.ungrab_pointer(x11rb::CURRENT_TIME);
+                    ui_dirty = true;
+                } else {
+                    break Ok(());
+                }
+                continue;
+            }
+            Some((AuthRes::Wrong, _)) => {
+                log_line("senha recusada pelo PAM");
+                app.internal_fails = 0;
+                app.auth_failed("Senha incorreta");
+                ui_dirty = true;
+            }
+            Some((AuthRes::Internal(why), from_thread)) => {
+                log_line(&format!("FALHA INTERNA na verificação ({why}){}", if from_thread { " [thread]" } else { "" }));
+                app.internal_fails += 1;
+                if app.internal_fails >= 3 {
+                    // o verificador não funciona: não prende você aqui; o i3lock (que tem o PAM dele) assume o bloqueio
+                    break Err(anyhow::anyhow!("a verificação de senha falhou {} vezes seguidas ({why})", app.internal_fails));
+                }
+                if !from_thread {
+                    // primeira tentativa por outro caminho, com a MESMA senha digitada
+                    let pw = String::from_utf8_lossy(&app.ui.pw).to_string();
+                    app.auth_thread = Some((pam::spawn_thread_check(pw), Instant::now()));
+                } else {
+                    app.auth_failed("Erro ao verificar — tente de novo");
+                    ui_dirty = true;
+                }
+            }
+            None => {}
         }
         if o.demo && o.demo_seconds > 0.0 && start.elapsed().as_secs_f64() > o.demo_seconds {
             break Ok(());
