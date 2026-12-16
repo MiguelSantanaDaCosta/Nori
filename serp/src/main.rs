@@ -14,6 +14,7 @@ mod lock;
 mod launch;
 mod lockui;
 mod perf;
+mod netpick;
 mod picker;
 mod schedule;
 mod switcher;
@@ -148,6 +149,10 @@ enum Cmd {
     Schedule {
         #[arg(default_value = "status")]
         action: String,
+    },
+    /// Seletor de rede: wifi | bt (clique no ícone da barra)
+    Net {
+        which: String,
     },
     /// Perfil de desempenho/estilo: auto | estiloso | rapido | bateria | apresentacao | menu | cycle | status
     Mode {
@@ -581,6 +586,11 @@ fn main() -> Result<()> {
                 schedule::tick(true)?;
             }
             _ => schedule::status()?,
+        },
+        Some(Cmd::Net { which }) => match which.as_str() {
+            "wifi" | "wi-fi" => netpick::run(netpick::Kind::Wifi)?,
+            "bt" | "bluetooth" => netpick::run(netpick::Kind::Bt)?,
+            o => bail!("use: serp net wifi | bt (recebi '{o}')"),
         },
         Some(Cmd::Mode { name }) => match name.as_str() {
             "menu" => perf::menu()?,

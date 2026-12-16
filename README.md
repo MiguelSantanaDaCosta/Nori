@@ -317,6 +317,15 @@ vídeo parado, taxa de atualização menor e perfil de energia econômico) e **A
 sempre ligada, vídeo parado). O **Automático** (padrão) usa Bateria quando o carregador é desconectado e volta ao Estiloso ao plugar.
 O perfil é uma camada por cima do `settings.toml`, que nunca é alterado. `nori mode menu|cycle|status|<perfil>`.
 
+### Wi-Fi e Bluetooth — clique nos ícones
+
+Clicar no ícone de Wi-Fi ou de Bluetooth da barra abre um **seletor**: redes ao alcance com sinal e cadeado, dispositivos pareados e os que
+aparecem na busca. Um clique conecta (redes salvas e abertas na hora; as novas pedem a senha ali mesmo, enviada ao `nmcli` pela entrada
+padrão, nunca pelos argumentos do processo), clicar numa conectada desconecta, a lixeira esquece, o interruptor liga/desliga o rádio e a
+seta recarrega a busca. No Bluetooth, dispositivos novos são pareados, confiados e conectados em sequência. O botão **direito** no ícone
+continua ligando/desligando; na central (`Super+C`) o cartão liga/desliga e o `›` (ou o botão direito) abre o seletor.
+`nori net wifi|bt`.
+
 ### Alt+Tab, terminal suspenso e launcher
 
 - **Alt+Tab**: faixa com a miniatura de cada janela (ordem de uso); `Tab`/setas percorrem, soltar o Alt troca, `Esc` cancela. Um toque

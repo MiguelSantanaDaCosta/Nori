@@ -108,10 +108,10 @@
     (devtools)
     (focus-flags)
     (box :class "btn kb" :visible {{show_keyboard}} (label :text kb))
-    (eventbox :onclick "$HOME/.config/bspwm-serp/scripts/toggle.sh wifi" :cursor "pointer" :visible {{show_network}}
+    (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp net wifi" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh wifi" :cursor "pointer" :visible {{show_network}}
       (box :class "btn ${sys.net == 'off' ? 'off' : 'on net'}"
         (label :text {sys.net == "off" ? "{{ic_wifi_off}}" : (sys.net == "eth" ? "{{ic_ethernet}}" : {{ramp_wifi}}[sys.sl])})))
-    (eventbox :onclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
+    (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp net bt" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
       (box :class "btn ${sys.bt ? 'on bt' : 'off'}"
         (label :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
     (eventbox :onclick "pamixer -t"
@@ -175,11 +175,11 @@
           (box :space-evenly false :spacing 4 :tooltip "Temperatura" :visible {stats.temp > 0}
             (label :class "mod-icon" :text "󰔏") (label :class "mod-text" :text "${stats.temp}°"))))
       (box :visible {{show_keyboard}} (pill :cls "kb" (label :class "mod-text" :text kb)))
-      (eventbox :onclick "$HOME/.config/bspwm-serp/scripts/toggle.sh wifi" :cursor "pointer" :visible {{show_network}}
+      (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp net wifi" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh wifi" :cursor "pointer" :visible {{show_network}}
         (pill :cls "net ${sys.net == 'off' ? 'off' : 'on'}" :tooltip {sys.net == "off" ? "Wi-Fi desligado" : "${sys.ssid} · ${sys.sig}%"}
           (label :class "mod-icon" :text {sys.net == "off" ? "{{ic_wifi_off}}" : (sys.net == "eth" ? "{{ic_ethernet}}" : {{ramp_wifi}}[sys.sl])})
           (label :class "mod-text" :visible {"{{o}}" == "h" && sys.net == "wifi" && sys.ssid != ""} :limit-width 14 :text {sys.ssid})))
-      (eventbox :onclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
+      (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp net bt" :onrightclick "$HOME/.config/bspwm-serp/scripts/toggle.sh bt" :cursor "pointer" :visible {{show_bluetooth}}
         (pill :cls "bt ${sys.bt ? 'on' : 'off'}"
           (label :class "mod-icon" :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
       (eventbox :onclick "pamixer -t"

@@ -412,6 +412,11 @@ impl App {
     fn click(&mut self, h: Hit, x: f64) {
         let me = "/proc/self/exe";
         match h {
+            Hit::Tile(i) if i < 2 && x > self.lay().tiles[i].0 + self.lay().tiles[i].2 - 38.0 => {
+                // o "›" do cartão abre o seletor
+                let _ = Command::new("/proc/self/exe").args(["net", if i == 0 { "wifi" } else { "bt" }]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+                self.quit = true;
+            }
             Hit::Tile(i) => {
                 match i {
                     0 => {
@@ -600,6 +605,9 @@ impl App {
             cr.rectangle(x + 52.0, y, w - 60.0, h);
             cr.clip();
             text_at(&cr, name, &font, x + 52.0, y + 12.0, 14.0, fg, 1.0, true, Anchor::Left, false);
+            if i < 2 {
+                text_at(&cr, "󰅂", ICONS, x + w - 14.0, y + h / 2.0 - 10.0, 20.0, fg2, 0.85, false, Anchor::Right, false);
+            }
             text_at(&cr, sub, &font, x + 52.0, y + 33.0, 12.0, fg2, 0.9, false, Anchor::Left, false);
             cr.restore().ok();
         }
@@ -708,7 +716,7 @@ pub fn run() -> Result<()> {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }
     if let Some(pid) = std::fs::read_to_string(pid_file()).ok().and_then(|t| t.trim().parse::<i32>().ok()) {
-        if std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false) && pid != std::process::id() as i32 {
+        if std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false) && std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("center")).unwrap_or(false) && pid != std::process::id() as i32 {
             unsafe {
                 libc::kill(pid, libc::SIGTERM);
             }
@@ -838,12 +846,16 @@ fn run_inner(s: &Settings) -> Result<()> {
                                 app.click(hh, x);
                             }
                         }
-                        3 => {
+                        3 => match app.hit(x, y) {
                             // botão direito na luz noturna: volta a seguir a agenda
-                            if app.hit(x, y) == Some(Hit::Tile(4)) {
-                                act(&app.tx, "/proc/self/exe", vec!["night".into(), "auto".into()], true);
+                            Some(Hit::Tile(4)) => act(&app.tx, "/proc/self/exe", vec!["night".into(), "auto".into()], true),
+                            // botão direito no Wi-Fi / Bluetooth: abre o seletor de redes / dispositivos
+                            Some(Hit::Tile(i @ (0 | 1))) => {
+                                let _ = Command::new("/proc/self/exe").args(["net", if i == 0 { "wifi" } else { "bt" }]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+                                app.quit = true;
                             }
-                        }
+                            _ => {}
+                        },
                         4 | 5 => {
                             if let Some(Hit::Slider(sl)) = app.hit(x, y) {
                                 let d = if e.detail == 4 { 0.05 } else { -0.05 };

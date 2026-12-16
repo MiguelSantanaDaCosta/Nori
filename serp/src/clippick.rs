@@ -612,7 +612,7 @@ pub fn run() -> Result<()> {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }
     if let Some(pid) = std::fs::read_to_string(pid_file()).ok().and_then(|t| t.trim().parse::<i32>().ok()) {
-        if std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false) && pid != std::process::id() as i32 {
+        if std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false) && std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("pick")).unwrap_or(false) && pid != std::process::id() as i32 {
             unsafe {
                 libc::kill(pid, libc::SIGTERM);
             }
