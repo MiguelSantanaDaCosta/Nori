@@ -37,6 +37,10 @@ O GitHub passa a exibir o player direto no README.
 - **Seletor de wallpapers (`Super+W`)** em grade, com busca, modo de comandos (`:setfolder`, `:random`, `:playlist`…),
   favoritos, playlist e vídeos/GIFs como wallpaper animado.
 - **Histórico do clipboard (`Super+V`)** com fixados, imagens, busca e expansão de itens.
+- **Central de controle (`Super+C`)**: mídia com capa, Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna, perfil de energia,
+  volume, brilho e volume por aplicativo.
+- **Alt+Tab com prévias** reais das janelas, **terminal suspenso** (`Super+\``), **launcher** com modos (janelas, emoji, web,
+  arquivos, SSH) e **OCR** na captura de tela.
 - **`nori fetch`**: informações do sistema com o **logo do Arch girando em 3D**, desenhado só com letras e algarismos nas cores do
   seu tema (e uma configuração de fastfetch no mesmo estilo).
 - **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland), com presets.
@@ -200,6 +204,11 @@ serp doctor [--perf]                # diagnóstico
 | `Alt+Espaço` | launcher (`Ctrl+Tab` dentro dele: calculadora) |
 | **`Super+W`** | **seletor de wallpapers** |
 | **`Super+V`** | **histórico do clipboard** |
+| **`Super+C`** | **central de controle** |
+| `Alt+Tab` / `Alt+Shift+Tab` | alternar janelas com prévias |
+| `Super+\`` | terminal suspenso (Quake) |
+| `Super+O` / `Super+.` / `Super+/` | launcher: janelas / emoji / busca na web |
+| `Super+Shift+O` / `Super+Ctrl+S` | launcher: arquivos / servidores SSH |
 | `Super+,` | configurações (serp) em janela flutuante |
 | `Super+L` | bloquear a tela |
 | `Super+Shift+E` | menu de energia |
@@ -273,6 +282,27 @@ senha** quando você digita. A senha é conferida por PAM, num processo separado
 interface surge com fade e some ao desbloquear. Se a tela própria falhar, o `i3lock` assume na hora — a tela nunca fica aberta por erro.
 Opções (*Bloqueio*): tela (`serp`/`i3lock`), mascote ligado/desligado, tamanho, cores (`albina` pastel ou `tema` do matugen), fade,
 apagar o monitor após N segundos.
+
+Extras da Nori no bloqueio: ela **dorme** (olhos fechados e "Zzz") quando você fica parado e fica **brava** com senha errada. Na base
+aparecem a mídia tocando e só a **quantidade** de notificações (nunca o conteúdo); ambos desligáveis em *Bloqueio*. Se a senha certa
+não passar, `~/.cache/bspwm-serp/lock.log` mostra o que houve (nunca grava senha). As notificações usam o avatar da Nori como ícone
+padrão e o `nori fetch` gira mais rápido com a CPU carregada e fica avermelhado com a bateria abaixo de 20 %.
+
+### Central de controle — `Super+C`
+
+Painel no canto superior direito. Clique nos cartões (Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna; *Energia* gira entre os
+perfis), arraste ou role sobre as barras de volume, brilho e de cada aplicativo, e controle a mídia (com a capa). `Esc` ou clicar fora
+fecha. Usa `nmcli`, `bluetoothctl`, `wpctl`, `pactl`, `brightnessctl`, `powerprofilesctl`, `playerctl` e `dunstctl`.
+
+### Alt+Tab, terminal suspenso e launcher
+
+- **Alt+Tab**: faixa com a miniatura de cada janela (ordem de uso); `Tab`/setas percorrem, soltar o Alt troca, `Esc` cancela. Um toque
+  rápido alterna para a janela anterior.
+- **Terminal suspenso** (`Super+\``): desce do topo e some com a mesma tecla.
+- **Launcher** (`Alt+Space`) com modos: janelas, emoji, busca na web (`g`, `yt`, `gh`, `aw`, `w`, `maps`…), arquivos (`fd`) e servidores
+  SSH; os extras ligam em *Launcher*.
+- **OCR**: no overlay da captura (`Super+Shift+S`), o botão/tecla `T` copia o texto da área (tesseract; para português instale
+  `tesseract-data-por`).
 
 ### Histórico do clipboard — `Super+V`
 
