@@ -24,23 +24,23 @@ use x11rb::wrapper::ConnectionExt as _;
 use xkbcommon::xkb;
 
 const W: f64 = 540.0;
-const H: f64 = 750.0;
+const H: f64 = 612.0;
 const PAD: f64 = 18.0;
-const COVER: f64 = 184.0;
+const COVER: f64 = 116.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
 const PROG_X0: f64 = PAD + 44.0;
 const PROG_X1: f64 = W - PAD - 44.0;
-const PROG_Y: f64 = 290.0;
-const CTRL_Y: f64 = 334.0;
-const VOL_Y: f64 = 392.0;
+const PROG_Y: f64 = 236.0;
+const CTRL_Y: f64 = 278.0;
+const VOL_Y: f64 = 330.0;
 // equalizador (embaixo do player)
-const EQ_HEAD_Y: f64 = 424.0;
-const EQ_PRE_Y: f64 = 454.0;
-const EQ_BOX_Y: f64 = 492.0;
-const EQ_BOX_H: f64 = 200.0;
-const FAD_TOP: f64 = 514.0;
-const FAD_BOT: f64 = 646.0;
-const CHIP_Y: f64 = 706.0;
+const EQ_HEAD_Y: f64 = 360.0;
+const EQ_PRE_Y: f64 = 388.0;
+const EQ_BOX_Y: f64 = 422.0;
+const EQ_BOX_H: f64 = 152.0;
+const FAD_TOP: f64 = 440.0;
+const FAD_BOT: f64 = 538.0;
+const CHIP_Y: f64 = 580.0;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
