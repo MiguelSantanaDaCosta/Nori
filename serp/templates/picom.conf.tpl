@@ -54,4 +54,10 @@ rules: ({
   match = "class_g = 'Rofi' || class_g = 'Dunst'";
   corner-radius = 0;
   blur-background = {{blur}};
-}{{inactive_rule}}{{app_rules}}{{anim_rule}})
+}{{inactive_rule}}{{app_rules}}{{anim_rule}}, {
+  # tela de bloqueio do serp: por último, para vencer a regra de "janela sem foco" (70%); sempre opaca e sem efeitos
+  match = "class_g = 'SerpLock'";
+  shadow = false;
+  corner-radius = 0;
+  blur-background = false;
+{{lock_anim}}})

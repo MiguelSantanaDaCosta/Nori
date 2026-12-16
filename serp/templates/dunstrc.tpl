@@ -24,7 +24,8 @@
     progress_bar_height = 8
     progress_bar_corner_radius = 4
     mouse_left_click = close_current
-    mouse_right_click = close_all
+    mouse_middle_click = close_all
+    mouse_right_click = {{dunst_right}}
     timeout = {{dunst_timeout}}
 
 [urgency_low]

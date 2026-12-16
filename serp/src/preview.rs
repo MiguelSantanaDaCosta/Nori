@@ -190,14 +190,14 @@ fn render_font(family: &str, bg: &str, fg: &str, accent: &str) -> Result<Dynamic
         let sample = "fn main() { let ok = a != b && c >= d; }\nlet f = (x) => x -> y <= z;  // => -> != === >=\nif a === b || c !== d { <div/> }\nThe quick brown fox 0123456789  {} [] :: ~/.config\nAção, coração, ênfase, ü, ñ";
         let title = format!("<span font_family=\"{fam}\" size=\"40pt\" foreground=\"{accent}\">{fam}</span>");
         let body = format!("<span font_family=\"{fam}\" size=\"21pt\" foreground=\"{fg}\">{}</span>", esc(sample));
-        let st = Command::new("magick")
+        let st = Command::new(crate::paths::magick())
             .args(["-background", bg, &format!("pango:{title}"), &format!("pango:{body}"), "-gravity", "West", "-append", "-bordercolor", bg, "-border", "28"])
             .arg(&out)
             .output();
         let pango_ok = st.as_ref().map(|o| o.status.success()).unwrap_or(false) && out.exists();
         if !pango_ok {
             let body = "The quick brown fox jumps over\nthe lazy dog  0123456789\n{} [] () <> => != -> :: ~/.config\nAção, coração, ênfase, ü, ñ";
-            let st = Command::new("magick")
+            let st = Command::new(crate::paths::magick())
                 .args(["-background", bg, "-font", &file, "-fill", accent, "-pointsize", "44", &format!("label:{family}"), "(", "-fill", fg, "-pointsize", "26", &format!("label:{body}"), ")", "-gravity", "West", "-append", "-bordercolor", bg, "-border", "28"])
                 .arg(&out)
                 .output()
@@ -217,7 +217,7 @@ fn render_wall(path: &str, s: &Settings) -> Result<(DynamicImage, Option<palette
         Ok(i) => i.thumbnail(800, 450),
         Err(_) => {
             // formatos que a crate image não abre: usa o ImageMagick
-            let out = Command::new("magick").arg(format!("{path}[0]")).args(["-thumbnail", "800x450", "png:-"]).output().context("magick")?;
+            let out = Command::new(crate::paths::magick()).arg(format!("{path}[0]")).args(["-thumbnail", "800x450", "png:-"]).output().context("magick")?;
             if !out.status.success() {
                 bail!("não consegui abrir {path}");
             }

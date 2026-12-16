@@ -61,6 +61,12 @@ pub fn render_bspc_rules(s: &Settings) -> String {
     out
 }
 
+/// Mesmas regras de opacidade por app, no formato antigo (`opacity-rule`) do fork picom-ftlabs.
+pub fn render_picom_opacity_legacy(s: &Settings) -> String {
+    let items: Vec<String> = s.rules.iter().filter(|r| valid_class(&r.class) && r.opacity < 100).map(|r| format!("\"{}:class_g = '{}'\"", r.opacity, r.class)).collect();
+    items.join(", ")
+}
+
 pub fn render_picom_rules(s: &Settings) -> String {
     let mut out = String::new();
     for r in s.rules.iter().filter(|r| valid_class(&r.class) && r.opacity < 100) {

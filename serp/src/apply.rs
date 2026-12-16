@@ -23,6 +23,12 @@ fn spawn(cmd: &str) {
 
 /// Gera todos os arquivos e, se `reload` e houver uma sessão bspwm, recarrega o que mudou.
 pub fn run(s: &Settings, reload: bool) -> Result<Report> {
+    run_with(s, reload, false)
+}
+
+/// `soft` = troca de wallpaper com dissolução: as bordas do bspwm são animadas por fora e o dunst recarrega sem reiniciar
+/// (nada some nem pisca enquanto a imagem se dissolve).
+pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     let (pal, name) = palette::resolve(s)?;
     let files = render::render_all(s, &pal)?;
     let mut changed = render::write_all(files)?;
@@ -52,12 +58,24 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
     } else if crate::clip::running() {
         crate::clip::stop();
     }
+    if s.battery.warn {
+        crate::battery::start();
+    } else if crate::battery::running() {
+        crate::battery::stop();
+    }
     if s.display.hotplug {
         crate::display::start_watch();
     } else if crate::display::watch_running() {
         crate::display::stop_watch();
     }
-    if s.theme.slideshow {
+    // marcador dos menus de contexto (só faz sentido com o picom v13 e o menu roll ligado)
+    if s.appearance.animations && s.motion.menu_roll && crate::picomx::detect() == crate::picomx::Flavor::Stock {
+        crate::menutag::start();
+    } else if crate::menutag::running() {
+        crate::menutag::stop();
+    }
+    crate::barfs::start();
+    if s.theme.slideshow || crate::picker::read_playlist().active {
         start_slideshow();
     } else if slideshow_running() {
         stop_slideshow();
@@ -67,7 +85,7 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
     let root = paths::root();
     let r = root.display();
 
-    if touched("generated/bspwm.sh") {
+    if touched("generated/bspwm.sh") && !soft {
         sh(&format!("bash {r}/generated/bspwm.sh"));
         rep.reloaded.push("bspwm");
     }
@@ -81,13 +99,23 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
         rep.reloaded.push("picom");
     }
     if touched("dunst/dunstrc") {
-        sh("pkill -x dunst");
-        spawn(&format!("dunst -conf {r}/dunst/dunstrc"));
-        rep.reloaded.push("dunst");
+        if soft && Command::new("dunstctl").args(["reload", &format!("{r}/dunst/dunstrc")]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false) {
+            rep.reloaded.push("dunst");
+        } else {
+            sh("pkill -x dunst");
+            spawn(&format!("dunst -conf {r}/dunst/dunstrc"));
+            rep.reloaded.push("dunst");
+        }
     }
     if touched("eww/eww.yuck") || touched("eww/vars.scss") {
+        // troca de wallpaper (só as cores mudaram): recarrega o CSS da barra no lugar, sem fechá-la; se falhar, o bar.sh refaz tudo.
         // bar.sh decide o que abrir (barra e/ou canvas) conforme as configurações
-        spawn(&format!("{r}/scripts/bar.sh"));
+        let only_colors = soft && !touched("eww/eww.yuck");
+        let ok = only_colors
+            && Command::new("eww").args(["-c", &format!("{r}/eww"), "reload"]).env("XDG_SESSION_TYPE", "x11").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        if !ok {
+            spawn(&format!("{r}/scripts/bar.sh"));
+        }
         rep.reloaded.push("barra");
     }
     if touched("generated/redshift.conf") {
@@ -105,13 +133,98 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
     Ok(rep)
 }
 
+fn hex3(h: &str) -> [f64; 3] {
+    let h = h.trim_start_matches('#');
+    let p = |i: usize| h.get(i..i + 2).and_then(|x| u8::from_str_radix(x, 16).ok()).unwrap_or(128) as f64;
+    [p(0), p(2), p(4)]
+}
+
+/// Cor intermediária entre duas "#rrggbb" (t de 0 a 1).
+pub fn mix_hex(a: &str, b: &str, t: f64) -> String {
+    let (x, y) = (hex3(a), hex3(b));
+    let c = |i: usize| (x[i] + (y[i] - x[i]) * t.clamp(0.0, 1.0)).round() as u8;
+    format!("#{:02x}{:02x}{:02x}", c(0), c(1), c(2))
+}
+
+/// Cores de borda do bspwm (nome da opção, chave da paleta): as mesmas do `bspwm.sh.tpl`.
+const BORDERS: [(&str, &str); 4] = [("focused_border_color", "primary"), ("active_border_color", "outline"), ("normal_border_color", "surface_hi"), ("presel_feedback_color", "tertiary")];
+
+fn old_palette() -> Option<palette::Palette> {
+    let j: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(paths::root().join("generated/palette.json")).ok()?).ok()?;
+    serde_json::from_value(j["colors"].clone()).ok()
+}
+
+/// Troca o wallpaper como uma coisa só: a imagem se dissolve, a paleta nova (matugen, em paralelo e com cache) entra no meio da
+/// dissolução e as bordas do bspwm acompanham. Sem bspwm, sem fade ligado ou com vídeo/GIF, cai na troca direta de antes.
+pub fn change_wallpaper(s: &Settings, file: &str) -> Result<Report> {
+    let old = std::fs::read_to_string(paths::wallpaper_state()).ok().map(|t| PathBuf::from(t.trim()));
+    let f = std::fs::canonicalize(paths::expand(file)).map_err(|e| anyhow::anyhow!("arquivo não encontrado: {file} ({e})"))?;
+    std::fs::create_dir_all(paths::state_dir())?;
+    std::fs::write(paths::wallpaper_state(), f.display().to_string())?;
+    let can_fade = s.theme.wallpaper_fade
+        && running("bspwm")
+        && std::env::var_os("SERP_NO_RELOAD").is_none()
+        && !crate::vidwall::is_video(&f)
+        && old.as_ref().is_some_and(|o| o.exists() && !crate::vidwall::is_video(o) && *o != f);
+    if !can_fade {
+        if running("bspwm") {
+            show_wallpaper(&f);
+        }
+        return run(s, true);
+    }
+    let old = old.unwrap();
+    let old_pal = old_palette();
+    let s_pal = s.clone();
+    let mut pal_job = Some(std::thread::spawn(move || palette::resolve(&s_pal).map(|(p, _)| p)));
+    let mut new_pal: Option<palette::Palette> = None;
+    let mut applying: Option<std::thread::JoinHandle<Result<Report>>> = None;
+    let mut ready_at = 0.0f64;
+    let mut last_step = -1.0f64;
+    let r = crate::wallfx::crossfade(&old, &f, s.theme.wallpaper_fade_ms, &mut |e| {
+        if new_pal.is_none() && pal_job.as_ref().is_some_and(|j| j.is_finished()) {
+            new_pal = pal_job.take().and_then(|j| j.join().ok()).and_then(|r| r.ok());
+            ready_at = e;
+        }
+        let Some(np) = &new_pal else { return };
+        // bordas: interpolam da paleta antiga para a nova ao longo do resto da dissolução
+        if let Some(op) = &old_pal {
+            let k = if ready_at >= 1.0 { 1.0 } else { ((e - ready_at) / (1.0 - ready_at)).clamp(0.0, 1.0) };
+            if (k - last_step).abs() >= 0.06 || (k >= 1.0 && last_step < 1.0) {
+                last_step = k;
+                for (opt, key) in BORDERS {
+                    if let (Some(a), Some(b)) = (op.get(key), np.get(key)) {
+                        let _ = Command::new("bspc").args(["config", opt, &mix_hex(a, b, k)]).status();
+                    }
+                }
+            }
+        }
+        // o resto (barra, dunst, kitty, GTK…) entra quando a imagem já passou de um terço
+        if applying.is_none() && e >= 0.35 {
+            let s2 = s.clone();
+            applying = Some(std::thread::spawn(move || run_with(&s2, true, true)));
+        }
+    });
+    if let Err(e) = r {
+        // não deu para dissolver (imagem ilegível, X indisponível…): troca direta
+        eprintln!("dissolução: {e:#}");
+        show_wallpaper(&f);
+    }
+    let rep = match applying.take() {
+        Some(h) => h.join().map_err(|_| anyhow::anyhow!("falha ao aplicar as cores"))??,
+        None => run_with(s, true, true)?,
+    };
+    // garante as bordas exatas no fim
+    sh(&format!("bash {}/generated/bspwm.sh", paths::root().display()));
+    Ok(rep)
+}
+
 /// Guarda o wallpaper como atual e, numa sessão bspwm, aplica com feh.
 pub fn set_wallpaper(file: &str) -> Result<PathBuf> {
     let f = std::fs::canonicalize(paths::expand(file)).map_err(|e| anyhow::anyhow!("arquivo não encontrado: {file} ({e})"))?;
     std::fs::create_dir_all(paths::state_dir())?;
     std::fs::write(paths::wallpaper_state(), f.display().to_string())?;
     if running("bspwm") {
-        let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill"]).arg(&f).status();
+        show_wallpaper(&f);
     }
     Ok(f)
 }
@@ -122,7 +235,22 @@ pub fn restore_wallpaper() {
         return;
     }
     if let Ok(f) = std::fs::read_to_string(paths::wallpaper_state()) {
-        let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill", f.trim()]).status();
+        show_wallpaper(std::path::Path::new(f.trim()));
+    }
+}
+
+/// Imagem: feh. Vídeo/GIF: quadro estático por baixo (feh) + o vídeo por cima (xwinwrap + mpv).
+fn show_wallpaper(f: &std::path::Path) {
+    if crate::vidwall::is_video(f) {
+        if let Some(t) = crate::vidwall::thumb(f) {
+            let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill"]).arg(&t).status();
+        }
+        if let Err(e) = crate::vidwall::start(f) {
+            eprintln!("wallpaper animado: {e}");
+        }
+    } else {
+        crate::vidwall::stop();
+        let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill"]).arg(f).status();
     }
 }
 
@@ -171,21 +299,33 @@ pub fn stop_slideshow() {
     sh("pkill -f 'serp wallpaper daemon'");
 }
 
-/// Laço do slideshow: relê as configurações a cada 15 s e sai quando for desligado.
+/// Laço do slideshow e da playlist: relê as configurações a cada 15 s e sai quando os dois estiverem desligados.
+/// A playlist (`:playlist` no seletor) tem prioridade: segue a ordem dos marcados (ou sorteia, no modo shuffle).
 pub fn slideshow_loop() -> Result<()> {
     let mut elapsed = 0u64;
     loop {
         std::thread::sleep(std::time::Duration::from_secs(15));
         elapsed += 15;
         let s = Settings::load()?;
+        let mut pl = crate::picker::read_playlist();
+        if pl.active && !pl.items.is_empty() {
+            if elapsed >= pl.minutes.max(1) as u64 * 60 {
+                elapsed = 0;
+                let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as usize).unwrap_or(0);
+                let i = if pl.shuffle { n % pl.items.len() } else { pl.idx % pl.items.len() };
+                pl.idx = i + 1;
+                crate::picker::write_playlist(&pl);
+                let _ = change_wallpaper(&s, &pl.items[i]);
+            }
+            continue;
+        }
         if !s.theme.slideshow {
             return Ok(());
         }
         if elapsed >= s.theme.slideshow_min.max(1) as u64 * 60 {
             elapsed = 0;
             if let Ok(f) = random_wallpaper(&s) {
-                set_wallpaper(&f.display().to_string())?;
-                let _ = run(&s, true);
+                let _ = change_wallpaper(&s, &f.display().to_string());
             }
         }
     }

@@ -112,6 +112,14 @@ pub fn doctor() -> Result<()> {
         if gtk { r.ok("python3 com GTK3 + cairo (overlay de captura)") } else { r.bad("python3 sem GTK3/cairo (o overlay de captura não abre)", "instale python-gobject e python-cairo") }
     }
 
+    match crate::picomx::detect() {
+        crate::picomx::Flavor::Stock => r.ok("picom oficial (v12+): animações por Bézier, deslize de workspace e regras completas"),
+        crate::picomx::Flavor::FtLabs => r.warn(
+            "picom-ftlabs (fork): sem `rules:`, sem deslize de workspace, sem curvas; só mola + fade",
+            "para o conjunto completo: sudo pacman -S picom  (o pacman vai oferecer trocar o picom-ftlabs-git)",
+        ),
+    }
+
     println!("Arquivos");
     let rc = root.join("bspwm/bspwmrc");
     if !rc.exists() {

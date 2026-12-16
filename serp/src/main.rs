@@ -1,9 +1,21 @@
 #![recursion_limit = "1024"]
 mod apply;
+mod barfs;
+mod clippick;
 mod clip;
 mod config;
 mod display;
 mod night;
+mod vidwall;
+mod lock;
+mod lockui;
+mod picker;
+mod wallfx;
+mod notif;
+mod calc;
+mod battery;
+mod menutag;
+mod picomx;
 mod themes;
 mod devtools;
 mod doctor;
@@ -31,7 +43,7 @@ use clap::{Parser, Subcommand};
 use config::Settings;
 
 #[derive(Parser)]
-#[command(name = "serp", version, about = "Configurador do rice bspwm-serp (sem argumentos abre a TUI)")]
+#[command(name = "serp", version, about = "Nori — configurador do rice de bspwm (sem argumentos abre a TUI)")]
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
@@ -75,6 +87,8 @@ enum Cmd {
         #[command(subcommand)]
         cmd: PresetCmd,
     },
+    /// (uso interno) marca os menus de contexto com a direção do rolo para o picom
+    MenuTag,
     /// Diagnóstico: dependências, arquivos, processos e logs
     Doctor {
         /// Em vez do diagnóstico, mede CPU e RAM de cada processo do rice
@@ -94,6 +108,51 @@ enum Cmd {
     Dev {
         #[command(subcommand)]
         cmd: DevCmd,
+    },
+    /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
+    Picker,
+    /// (interno) daemon: esconde a barra quando há tela cheia no monitor dela
+    #[command(hide = true)]
+    Barfs,
+    /// (interno) só a dissolução entre dois wallpapers, sem mexer em cores nem em configurações
+    #[command(hide = true)]
+    WallFade { old: String, new: String, #[arg(default_value_t = 1100)] ms: u32 },
+    /// (interno) confere a senha do usuário por PAM: lê do stdin, sai 0 se aceita. Usado pela tela de bloqueio
+    #[command(hide = true)]
+    LockPam,
+    /// (interno) mostra a tela de bloqueio só para ver/testar: não captura o teclado nem autentica
+    #[command(hide = true)]
+    LockDemo {
+        #[arg(long, default_value_t = 8.0)]
+        seconds: f64,
+        /// finge N caracteres digitados
+        #[arg(long, default_value_t = 0)]
+        typed: usize,
+    },
+    /// Bloqueia a tela (relógio, data, campo de senha e a iguana Nori); usado pelo lock.sh e pelo xss-lock
+    Lock {
+        /// só mostra o comando do i3lock, sem bloquear
+        #[arg(long)]
+        print: bool,
+    },
+    /// Não incomodar: on | off | toggle | status
+    Dnd { action: String },
+    /// Notificações (histórico em rofi)
+    Notif {
+        #[command(subcommand)]
+        cmd: NotifCmd,
+    },
+    /// Caffeine (impede bloqueio, apagar a tela e suspensão): on | off | toggle | status
+    Caffeine { action: String },
+    /// Calculadora (usada pelo launcher)
+    Calc {
+        #[command(subcommand)]
+        cmd: CalcCmd,
+    },
+    /// Aviso de bateria baixa
+    Battery {
+        #[command(subcommand)]
+        cmd: BatteryCmd,
     },
     /// Backups automáticos das configurações (listar / restaurar)
     Backup {
@@ -171,6 +230,32 @@ enum DevCmd {
 }
 
 #[derive(Subcommand)]
+enum NotifCmd {
+    /// Lista o histórico do dunst (Enter mostra de novo, Alt+Del apaga)
+    History,
+}
+
+#[derive(Subcommand)]
+enum CalcCmd {
+    /// Modo "script" do rofi (não chame à mão)
+    Rofi {
+        #[arg(allow_hyphen_values = true)]
+        arg: Option<String>,
+    },
+    /// Avalia uma conta e imprime o resultado
+    Eval {
+        #[arg(allow_hyphen_values = true, num_args = 1..)]
+        expr: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum BatteryCmd {
+    /// Fica vigiando a bateria (usado pelo serp; roda em segundo plano)
+    Watch,
+}
+
+#[derive(Subcommand)]
 enum BackupCmd {
     /// Lista os backups (1 = mais recente)
     List,
@@ -189,14 +274,34 @@ enum HooksCmd {
 #[derive(Subcommand)]
 enum WsCmd {
     /// Vai para o workspace N (1-10)
-    Goto { n: u32 },
-    Next,
-    Prev,
+    Goto {
+        n: u32,
+        #[command(flatten)]
+        o: WsOpts,
+    },
+    Next {
+        #[command(flatten)]
+        o: WsOpts,
+    },
+    Prev {
+        #[command(flatten)]
+        o: WsOpts,
+    },
+}
+
+#[derive(clap::Args)]
+struct WsOpts {
+    /// leva a janela em foco junto (ela muda de workspace e você a acompanha)
+    #[arg(long = "move")]
+    move_win: bool,
+    /// com a fila de deslizes cheia (roda do mouse girada rápido), descarta a troca em vez de empilhar
+    #[arg(long)]
+    drop_late: bool,
 }
 
 #[derive(Subcommand)]
 enum MotionCmd {
-    /// nenhuma | sutil | suave | elastica | rapida
+    /// nenhuma | sutil | suave | elastica | rapida | hyprland
     Preset { name: String },
     /// Liga/desliga todas as animações (saída de emergência)
     Toggle,
@@ -257,7 +362,7 @@ enum NightCmd {
 enum ClipCmd {
     /// Guarda o que for copiado (iniciado automaticamente)
     Daemon,
-    /// Lista em rofi: Enter copia, Alt+Del apaga o item, Alt+Shift+Del limpa tudo
+    /// Abre o histórico (Super+V): Enter copia, Tab expande, Ctrl+P fixa, Del apaga (rofi se a janela falhar)
     Pick,
     List,
     /// Apaga todo o histórico
@@ -397,6 +502,10 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
 
 fn apply_and_report(s: &Settings, reload: bool) -> Result<()> {
     let rep = apply::run(s, reload)?;
+    report(s, rep, reload)
+}
+
+fn report(s: &Settings, rep: apply::Report, reload: bool) -> Result<()> {
     println!("paleta: {} | {} arquivo(s) alterado(s)", rep.palette_name, rep.changed.len());
     if reload {
         hooks::run("apply", &[("SERP_PRIMARY", s.get("appearance.accent").unwrap_or_default())]);
@@ -410,9 +519,32 @@ fn apply_and_report(s: &Settings, reload: bool) -> Result<()> {
 fn main() -> Result<()> {
     let cli = Cli::parse();
     // comandos de recuperação precisam rodar mesmo com o settings.toml quebrado
-    let tolerant = matches!(cli.cmd, Some(Cmd::Doctor { .. } | Cmd::SafeBoot | Cmd::Export { .. } | Cmd::Import { .. } | Cmd::Backup { .. }));
+    let tolerant = matches!(cli.cmd, Some(Cmd::MenuTag | Cmd::Calc { .. } | Cmd::Doctor { .. } | Cmd::SafeBoot | Cmd::Export { .. } | Cmd::Import { .. } | Cmd::Backup { .. }));
     let mut s = if tolerant { Settings::load().unwrap_or_default() } else { Settings::load()? };
     match cli.cmd {
+        Some(Cmd::MenuTag) => menutag::daemon()?,
+        Some(Cmd::Lock { print }) => lock::run(&s, print)?,
+        Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Barfs) => barfs::run()?,
+        Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
+        Some(Cmd::LockPam) => std::process::exit(lockui::pam::cli_check()),
+        Some(Cmd::LockDemo { seconds, typed }) => {
+            let (pal, _) = palette::resolve(&s)?;
+            let img = lock::background(&s, lock::screen_size());
+            let mut o = lock::ui_opts(&s, &pal, img.as_deref(), None);
+            o.demo = true;
+            o.demo_seconds = seconds;
+            o.demo_typed = typed;
+            lockui::run(&o)?
+        }
+        Some(Cmd::Dnd { action }) => notif::dnd(&action)?,
+        Some(Cmd::Notif { cmd: NotifCmd::History }) => notif::history_menu()?,
+        Some(Cmd::Caffeine { action }) => notif::caffeine(&action)?,
+        Some(Cmd::Calc { cmd }) => match cmd {
+            CalcCmd::Rofi { arg } => calc::rofi_mode(arg.as_deref())?,
+            CalcCmd::Eval { expr } => println!("{}", calc::eval(&expr.join(" "))?),
+        },
+        Some(Cmd::Battery { cmd: BatteryCmd::Watch }) => battery::watch()?,
         Some(Cmd::Doctor { perf: true, secs }) => doctor::perf(secs)?,
         Some(Cmd::Doctor { .. }) => doctor::doctor()?,
         Some(Cmd::SafeBoot) => doctor::safe_boot()?,
@@ -475,14 +607,14 @@ fn main() -> Result<()> {
         },
         Some(Cmd::Wallpaper { cmd }) => match cmd {
             WallCmd::Set { file } => {
-                apply::set_wallpaper(&file)?;
-                apply_and_report(&s, true)?;
+                let rep = apply::change_wallpaper(&s, &file)?;
+                report(&s, rep, true)?;
             }
             WallCmd::Restore => apply::restore_wallpaper(),
             WallCmd::Random => {
                 let f = apply::random_wallpaper(&s)?;
-                apply::set_wallpaper(&f.display().to_string())?;
-                apply_and_report(&s, true)?;
+                let rep = apply::change_wallpaper(&s, &f.display().to_string())?;
+                report(&s, rep, true)?;
             }
             WallCmd::Boot => {
                 if s.theme.wallpaper_mode == "random" {
@@ -605,11 +737,14 @@ fn main() -> Result<()> {
                 println!("evento '{event}' disparado");
             }
         },
-        Some(Cmd::Ws { cmd }) => ws::run(match cmd {
-            WsCmd::Goto { n } => ws::Target::Goto(n),
-            WsCmd::Next => ws::Target::Next,
-            WsCmd::Prev => ws::Target::Prev,
-        })?,
+        Some(Cmd::Ws { cmd }) => {
+            let (t, o) = match cmd {
+                WsCmd::Goto { n, o } => (ws::Target::Goto(n), o),
+                WsCmd::Next { o } => (ws::Target::Next, o),
+                WsCmd::Prev { o } => (ws::Target::Prev, o),
+            };
+            ws::run(t, ws::Opts { move_win: o.move_win, drop_late: o.drop_late })?
+        }
         Some(Cmd::Motion { cmd }) => match cmd {
             MotionCmd::Preset { name } => {
                 if !config::MOTION_PRESETS.contains(&name.as_str()) {

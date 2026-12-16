@@ -22,7 +22,7 @@ pub const BINDS: &[Bind] = &[
     b!("files", "Programas", "Gerenciador de arquivos", "super + e", "{files}"),
     b!("browser", "Programas", "Navegador", "super + b", "{browser}"),
     b!("launcher", "Programas", "Launcher", "alt + space", "~/.config/bspwm-serp/scripts/launcher.sh"),
-    b!("wallpaper", "Programas", "Escolher wallpaper", "super + w", "~/.config/bspwm-serp/scripts/wallpaper.sh pick"),
+    b!("wallpaper", "Programas", "Escolher wallpaper", "super + w", "~/.config/bspwm-serp/bin/serp picker"),
     b!("power", "Programas", "Menu de energia", "super + shift + e", "~/.config/bspwm-serp/scripts/power.sh"),
     b!("clipboard", "Programas", "Histórico do clipboard", "super + v", "~/.config/bspwm-serp/bin/serp clip pick"),
     b!("anim_toggle", "Sessão", "Liga/desliga todas as animações", "super + ctrl + a", "~/.config/bspwm-serp/bin/serp motion toggle"),
@@ -55,6 +55,13 @@ pub const BINDS: &[Bind] = &[
     b!("ws_send", "Workspaces", "Enviar janela p/ workspace", "super + shift + {1-9,0}", "bspc node -d '^{1-9,10}'"),
     b!("ws_prev", "Workspaces", "Workspace anterior", "super + Prior", "bspc desktop -f prev.local"),
     b!("ws_next", "Workspaces", "Próximo workspace", "super + Next", "bspc desktop -f next.local"),
+    b!("settings_term", "Sessão", "Configurações (serp) em terminal flutuante", "super + comma", "~/.config/bspwm-serp/scripts/settings-term.sh"),
+    b!("notif_history", "Sessão", "Histórico de notificações", "super + ctrl + n", "~/.config/bspwm-serp/bin/serp notif history"),
+    b!("dnd_toggle", "Sessão", "Não incomodar (liga/desliga)", "super + shift + n", "~/.config/bspwm-serp/bin/serp dnd toggle"),
+    b!("caffeine_toggle", "Sessão", "Caffeine: impedir bloqueio e suspensão", "super + ctrl + c", "~/.config/bspwm-serp/bin/serp caffeine toggle"),
+    b!("calc", "Programas", "Calculadora", "super + equal", "~/.config/bspwm-serp/scripts/launcher.sh calc"),
+    b!("ws_wheel", "Workspaces", "Roda do mouse: workspace anterior/próximo", "super + button{4,5}", "bspc desktop -f {prev,next}.local"),
+    b!("ws_send_wheel", "Workspaces", "Roda do mouse: leva a janela p/ o workspace anterior/próximo", "super + shift + button{4,5}", "bspc node -d {prev,next}.local --follow"),
     // sessão
     b!("reload", "Sessão", "Recarregar barra e atalhos", "super + shift + r", "~/.config/bspwm-serp/scripts/bar.sh; pkill -USR1 -x sxhkd"),
     b!("quit", "Sessão", "Sair do bspwm", "super + shift + ctrl + Escape", "bspc quit"),
@@ -107,11 +114,16 @@ pub fn render_sxhkdrc(s: &Settings) -> String {
             last = b.group;
         }
         // com o deslize de workspace ligado, a troca passa pelo `serp ws` (que dá a direção ao picom)
-        let slide = s.appearance.animations && s.motion.workspace;
+        let slide = s.appearance.animations && s.motion.workspace && crate::picomx::detect() == crate::picomx::Flavor::Stock;
         let base_cmd = match (b.id, slide) {
             ("ws_goto", true) => "~/.config/bspwm-serp/bin/serp ws goto {1-9,10}",
             ("ws_prev", true) => "~/.config/bspwm-serp/bin/serp ws prev",
             ("ws_next", true) => "~/.config/bspwm-serp/bin/serp ws next",
+            ("ws_wheel", true) => "~/.config/bspwm-serp/bin/serp ws {prev,next} --drop-late",
+            ("ws_send_wheel", true) => "~/.config/bspwm-serp/bin/serp ws {prev,next} --move --drop-late",
+            // sem deslize também descarta o excesso da roda: usa o serp ws, que já ignora o que não cabe
+            ("ws_wheel", false) => "~/.config/bspwm-serp/bin/serp ws {prev,next} --drop-late",
+            ("ws_send_wheel", false) => "~/.config/bspwm-serp/bin/serp ws {prev,next} --move --drop-late",
             _ => b.cmd,
         };
         let cmd = base_cmd

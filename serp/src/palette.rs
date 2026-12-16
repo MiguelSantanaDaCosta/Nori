@@ -114,7 +114,30 @@ const MATUGEN_MAP: &[(&str, &str)] = &[
     ("on_error_container", "on_error_container"),
 ];
 
+/// Paleta do matugen com cache por (imagem, data, modo, esquema, cor de origem): repetir um wallpaper é instantâneo e a troca
+/// com dissolução pode calcular a paleta enquanto a imagem ainda está sendo preparada.
 pub fn from_matugen(image: &str, s: &Settings) -> Result<Palette> {
+    use std::hash::{Hash, Hasher};
+    let mtime = std::fs::metadata(image).and_then(|m| m.modified()).ok();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (image, mtime, &s.theme.mode, &s.theme.scheme, &s.theme.prefer).hash(&mut h);
+    let cache = paths::cache_dir().join("palettes").join(format!("{:016x}.json", h.finish()));
+    if let Ok(t) = std::fs::read_to_string(&cache) {
+        if let Ok(p) = serde_json::from_str::<Palette>(&t) {
+            if !p.is_empty() {
+                return Ok(p);
+            }
+        }
+    }
+    let p = from_matugen_uncached(image, s)?;
+    if let (Some(dir), Ok(j)) = (cache.parent(), serde_json::to_string(&p)) {
+        let _ = std::fs::create_dir_all(dir);
+        let _ = std::fs::write(&cache, j);
+    }
+    Ok(p)
+}
+
+fn from_matugen_uncached(image: &str, s: &Settings) -> Result<Palette> {
     let out = Command::new("matugen")
         .args(["image", image, "-m", &s.theme.mode, "-t", &s.theme.scheme, "--prefer", &s.theme.prefer, "--dry-run", "--json", "hex"])
         .output()
@@ -135,9 +158,9 @@ pub fn from_matugen(image: &str, s: &Settings) -> Result<Palette> {
 pub fn resolve(s: &Settings) -> Result<(Palette, String)> {
     if s.theme.matugen {
         if let Ok(img) = std::fs::read_to_string(paths::wallpaper_state()) {
-            let img = img.trim();
-            if std::path::Path::new(img).is_file() {
-                return Ok((from_matugen(img, s)?, "matugen".into()));
+            // vídeo/GIF: a paleta vem de um quadro do vídeo
+            if let Some(still) = crate::vidwall::still(std::path::Path::new(img.trim())) {
+                return Ok((from_matugen(&still.display().to_string(), s)?, "matugen".into()));
             }
         }
         // matugen ligado, mas ainda sem wallpaper escolhido: cai no tema embutido

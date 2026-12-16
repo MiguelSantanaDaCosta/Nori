@@ -44,6 +44,8 @@ impl Default for Appearance {
 #[serde(default)]
 pub struct Modules {
     pub power: bool,
+    /// engrenagem ao lado do botão de energia: abre/esconde um terminal com o serp
+    pub settings: bool,
     pub workspaces: bool,
     pub media: bool,
     pub clock: bool,
@@ -60,11 +62,16 @@ pub struct Modules {
     pub vpn: bool,
     pub disks: bool,
     pub resources: bool,
+    /// título da janela em foco (só barra horizontal)
+    pub title: bool,
+    /// CPU / RAM / temperatura (só barra horizontal)
+    pub sysmon: bool,
 }
 impl Default for Modules {
     fn default() -> Self {
         Self {
             power: true,
+            settings: true,
             workspaces: true,
             media: true,
             clock: true,
@@ -80,6 +87,8 @@ impl Default for Modules {
             vpn: false,
             disks: false,
             resources: false,
+            title: true,
+            sysmon: true,
         }
     }
 }
@@ -100,6 +109,12 @@ pub struct Bar {
     pub workspace_style: String,
     pub clock_24h: bool,
     pub show_seconds: bool,
+    /// "islands" = cada módulo numa pílula própria (como no rice2/Serpantinum); "solid" = faixa única
+    pub style: String,
+    /// opacidade das pílulas no estilo islands (%)
+    pub island_opacity: u32,
+    /// "icon" ou "circle" (anel que se enche com a carga)
+    pub battery_style: String,
     pub modules: Modules,
 }
 impl Default for Bar {
@@ -116,6 +131,9 @@ impl Default for Bar {
             workspace_style: "dots".into(),
             clock_24h: true,
             show_seconds: true,
+            style: "islands".into(),
+            island_opacity: 92,
+            battery_style: "circle".into(),
             modules: Modules::default(),
         }
     }
@@ -132,6 +150,8 @@ pub struct Launcher {
     pub icons: bool,
     pub icon_theme: String,
     pub placeholder: String,
+    /// Ctrl+Tab no launcher troca para a calculadora (qalc ou avaliador próprio)
+    pub calculator: bool,
 }
 impl Default for Launcher {
     fn default() -> Self {
@@ -144,6 +164,7 @@ impl Default for Launcher {
             icons: true,
             icon_theme: "Papirus-Dark".into(),
             placeholder: "Pesquise apps ou digite um comando...".into(),
+            calculator: true,
         }
     }
 }
@@ -161,6 +182,9 @@ pub struct Theme {
     pub wallpaper_mode: String,
     pub slideshow: bool,
     pub slideshow_min: u32,
+    /// dissolve o wallpaper antigo no novo (e as cores junto) em vez de trocar de uma vez
+    pub wallpaper_fade: bool,
+    pub wallpaper_fade_ms: u32,
 }
 impl Default for Theme {
     fn default() -> Self {
@@ -174,6 +198,8 @@ impl Default for Theme {
             wallpaper_mode: "last".into(),
             slideshow: false,
             slideshow_min: 30,
+            wallpaper_fade: true,
+            wallpaper_fade_ms: 1100,
         }
     }
 }
@@ -269,20 +295,50 @@ pub struct Motion {
     /// janelas deslizam/redimensionam suavemente quando o layout muda
     pub geometry: bool,
     pub geometry_ms: u32,
+    /// animação própria ao entrar em tela cheia (Super+F): a janela cresce do tamanho antigo até a tela toda
+    pub fullscreen: bool,
+    pub fullscreen_ms: u32,
+    /// curva da tela cheia (padrão: a `overshot` do Hyprland) · "follow" = a curva global · "custom" usa `fullscreen_bezier`
+    pub fullscreen_curve: String,
+    pub fullscreen_bezier: String,
+    /// fade junto com o crescimento (o Hyprland não faz; desligado por padrão)
+    pub fullscreen_fade: bool,
+    pub fullscreen_fade_from: u32,
     /// transição de opacidade ao ganhar/perder foco
     pub focus: bool,
     pub focus_ms: u32,
     /// deslize ao trocar de workspace
     pub workspace: bool,
     pub workspace_ms: u32,
+    /// slide | slidefade | slidevert | fade (como o estilo de `workspaces` no Hyprland)
+    pub workspace_style: String,
+    /// "follow" = a curva global (sem overshoot); ou o nome de uma curva só para o deslize
+    pub workspace_curve: String,
+    /// intervalo mínimo entre dois deslizes em ms (0 = automático: duração + 60 ms)
+    pub workspace_gap_ms: u32,
+    /// pausa entre marcar as janelas e trocar de workspace, para o picom reavaliar as regras
+    pub workspace_settle_ms: u32,
     /// launcher, menus, diálogos e notificações
     pub popups: bool,
     pub popup_style: String,
     pub popup_ms: u32,
     pub popup_scale: u32,
+    /// menus de contexto se desenrolam (como uma cortina) a partir do ponto do clique
+    pub menu_roll: bool,
+    pub menu_roll_ms: u32,
+    /// a tela de bloqueio desce do alto e sobe ao desbloquear
+    pub lock: bool,
+    pub lock_ms: u32,
+    /// Animação por MOLA do picom-ftlabs/compfy (o picom v13 usa curvas de Bézier e ignora estes quatro)
+    pub spring_stiffness: u32,
+    /// massa da janela em centésimos (50 = 0.5): mais pesada = mais lenta
+    pub spring_mass: u32,
+    pub spring_damping: u32,
+    /// corta a animação ao chegar no tamanho final (desliga o balanço/overshoot)
+    pub spring_clamp: bool,
 }
 
-pub const MOTION_PRESETS: &[&str] = &["nenhuma", "sutil", "suave", "elastica", "rapida"];
+pub const MOTION_PRESETS: &[&str] = &["nenhuma", "sutil", "suave", "fluida", "elastica", "rapida", "hyprland"];
 
 impl Motion {
     /// Parâmetros de um preset. Desconhecido = "suave".
@@ -303,20 +359,82 @@ impl Motion {
             close_scale: 92,
             geometry: true,
             geometry_ms: 280,
+            fullscreen: true,
+            fullscreen_ms: 800,
+            fullscreen_curve: "hypr-overshot".into(),
+            fullscreen_bezier: "0.13,0.99,0.29,1.05".into(),
+            fullscreen_fade: false,
+            fullscreen_fade_from: 85,
             focus: true,
             focus_ms: 180,
             workspace: true,
             workspace_ms: 300,
+            workspace_style: "slide".into(),
+            workspace_curve: "follow".into(),
+            workspace_gap_ms: 0,
+            workspace_settle_ms: 60,
             popups: true,
             popup_style: "zoom".into(),
             popup_ms: 180,
             popup_scale: 92,
+            // experimental: ver motion::menu_roll_rule
+            menu_roll: false,
+            menu_roll_ms: 140,
+            lock: true,
+            lock_ms: 200,
+            spring_stiffness: 140,
+            spring_mass: 50,
+            spring_damping: 14,
+            spring_clamp: true,
         };
         match name {
-            "nenhuma" => Self { open: false, close: false, geometry: false, focus: false, workspace: false, popups: false, ..base },
-            "sutil" => Self { open_style: "fade".into(), open_ms: 160, close_style: "fade".into(), close_ms: 120, geometry_ms: 200, focus_ms: 150, workspace: false, popup_style: "fade".into(), popup_ms: 140, ..base },
-            "elastica" => Self { curve: "overshoot".into(), open_ms: 340, open_scale: 70, close_ms: 220, close_scale: 85, geometry_ms: 420, focus_ms: 220, workspace_ms: 420, popup_ms: 300, popup_scale: 75, ..base },
-            "rapida" => Self { curve: "snappy".into(), open_ms: 120, open_scale: 94, close_ms: 90, close_scale: 94, geometry_ms: 150, focus_ms: 100, workspace_ms: 180, popup_ms: 100, popup_scale: 95, ..base },
+            "nenhuma" => Self { open: false, close: false, geometry: false, focus: false, workspace: false, popups: false, menu_roll: false, lock: false, ..base },
+            // Os parâmetros do repositório picom-conf (james): "pop" com overshoot 1.5 a partir de 80 %, fechar crescendo
+            // até 140 % enquanto some, mover/redimensionar sem overshoot, deslize de workspace com a curva do iOS
+            // (0.32, 0.72, 0, 1), popups subindo em 100 ms e menus de contexto que se desenrolam.
+            // Na mola (picom-ftlabs): os valores do compfy.conf do aesthetic-rain (stiffness 120, mass 0.5, dampening 12, sem clamping)
+            "fluida" => Self {
+                spring_stiffness: 120,
+                spring_damping: 12,
+                spring_clamp: false,
+                curve: "pop".into(),
+                slide_px: 40,
+                open_ms: 200,
+                open_scale: 80,
+                close_ms: 200,
+                close_scale: 140,
+                geometry_ms: 200,
+                focus_ms: 180,
+                workspace_ms: 220,
+                workspace_curve: "ios".into(),
+                popup_style: "slide-up".into(),
+                popup_ms: 100,
+                ..base
+            },
+            "sutil" => Self { spring_stiffness: 180, spring_damping: 18, open_style: "fade".into(), open_ms: 160, close_style: "fade".into(), close_ms: 120, geometry_ms: 200, focus_ms: 150, workspace: false, popup_style: "fade".into(), popup_ms: 140, ..base },
+            "elastica" => Self { spring_stiffness: 100, spring_damping: 8, spring_clamp: false, curve: "overshoot".into(), open_ms: 340, open_scale: 70, close_ms: 220, close_scale: 85, geometry_ms: 420, focus_ms: 220, workspace_ms: 420, popup_ms: 300, popup_scale: 75, ..base },
+            "rapida" => Self { spring_stiffness: 260, spring_mass: 40, spring_damping: 20, curve: "snappy".into(), open_ms: 120, open_scale: 94, close_ms: 90, close_scale: 94, geometry_ms: 150, focus_ms: 100, workspace_ms: 180, popup_ms: 100, popup_scale: 95, ..base },
+            // Hyprland: bezier 0.05,0.9,0.1,1.05 · windows popin 80% · workspaces slide
+            "hyprland" => Self {
+                spring_stiffness: 120,
+                spring_damping: 12,
+                spring_clamp: false,
+                curve: "hypr".into(),
+                open_style: "zoom".into(),
+                open_ms: 420,
+                open_scale: 80,
+                close_style: "zoom".into(),
+                close_ms: 260,
+                close_scale: 85,
+                geometry_ms: 380,
+                focus_ms: 260,
+                workspace_ms: 460,
+                workspace_style: "slide".into(),
+                popup_style: "zoom".into(),
+                popup_ms: 260,
+                popup_scale: 88,
+                ..base
+            },
             _ => base,
         }
     }
@@ -447,6 +565,57 @@ impl Default for Screenshot {
     }
 }
 
+/// Tela de bloqueio temática (i3lock-color).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Lock {
+    /// wallpaper (desfocado) ou color (cor sólida do tema)
+    pub source: String,
+    /// intensidade do desfoque (0 = nítido)
+    pub blur: u32,
+    /// escurecimento do fundo em %
+    pub dim: u32,
+    pub clock: bool,
+    pub date: bool,
+    /// anel de digitação (mostra tecla a tecla e erro)
+    pub ring: bool,
+    pub ring_radius: u32,
+    pub time_size: u32,
+    /// "serp" = tela própria (relógio grande, dragão, campo de senha) · "i3lock" = i3lock-color com anel
+    pub engine: String,
+    /// mascote (iguana albina) que passeia pela tela de bloqueio e espia o campo de senha (só no engine serp)
+    pub mascot: bool,
+    /// tamanho em % (125 = o do desenho original)
+    pub mascot_scale: u32,
+    /// albina = a paleta pastel original · tema = as cores do matugen
+    pub mascot_colors: String,
+    /// apaga o monitor após N s sem tocar em nada (0 = nunca)
+    pub screen_off: u32,
+    /// fade ao aparecer e ao desbloquear
+    pub fade: bool,
+    pub fade_ms: u32,
+}
+impl Default for Lock {
+    fn default() -> Self {
+        Self { source: "wallpaper".into(), blur: 0, dim: 20, clock: true, date: true, ring: true, ring_radius: 110, time_size: 42, engine: "serp".into(), mascot: true, mascot_scale: 125, mascot_colors: "albina".into(), screen_off: 60, fade: true, fade_ms: 900 }
+    }
+}
+
+/// Aviso de bateria baixa.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Battery {
+    pub warn: bool,
+    pub low: u32,
+    pub very_low: u32,
+    pub critical: u32,
+}
+impl Default for Battery {
+    fn default() -> Self {
+        Self { warn: true, low: 20, very_low: 10, critical: 5 }
+    }
+}
+
 /// Histórico do clipboard (Super+V).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -545,7 +714,10 @@ impl Default for Canvas {
 #[serde(default)]
 pub struct Icons {
     pub pack: String,
+    /// ícones que mudam com o estado (sinal do wifi, volume, bateria, bluetooth conectado); só no pacote material
+    pub levels: bool,
     pub power: String,
+    pub settings: String,
     pub prev: String,
     pub play: String,
     pub pause: String,
@@ -563,7 +735,9 @@ impl Default for Icons {
     fn default() -> Self {
         Self {
             pack: "material".into(),
+            levels: true,
             power: String::new(),
+            settings: String::new(),
             prev: String::new(),
             play: String::new(),
             pause: String::new(),
@@ -590,10 +764,12 @@ pub struct Notifications {
     pub icon_size: u32,
     pub max_visible: u32,
     pub progress_bar: bool,
+    /// o que o botão direito faz numa notificação: close_current | close_all | context | do_action
+    pub right_click: String,
 }
 impl Default for Notifications {
     fn default() -> Self {
-        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true }
+        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true, right_click: "close_current".into() }
     }
 }
 
@@ -643,6 +819,8 @@ pub struct Settings {
     pub night: Night,
     pub clipboard: Clipboard,
     pub screenshot: Screenshot,
+    pub lock: Lock,
+    pub battery: Battery,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

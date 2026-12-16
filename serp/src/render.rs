@@ -176,6 +176,7 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     );
     put("anim_rule", crate::motion::rules(s));
     put("inactive_rule", crate::motion::inactive_rule(s));
+    put("lock_anim", crate::motion::lock_anim(s));
 
     // fontes / terminal
     put("font_ui", s.fonts.ui.clone());
@@ -227,6 +228,18 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("bar_side", side.into());
     put("bar_reserve", (m + w).to_string());
     put("bar_opacity", dec(s.bar.opacity));
+    let islands = s.bar.style != "solid";
+    put("pill_opacity", dec(s.bar.island_opacity));
+    put("ws_ms", crate::motion::ws_ms(s).to_string());
+    put("ws_curve", crate::motion::ws_css_curve(&s.motion));
+    put("bar_widget", if islands { "bar-islands" } else { "bar" }.into());
+    // dados extras só rodam quando algum módulo da barra os usa
+    let mo_ = &s.bar.modules;
+    let hz = !vertical && islands;
+    let cv = &s.canvas;
+    let cv_stats = cv.enabled && (cv.cpu || cv.ram || cv.disk || cv.temp);
+    put("cv_run_stats", b(cv_stats || (hz && mo_.sysmon)));
+    put("cv_run_media", b((cv.enabled && cv.media) || (hz && mo_.media)));
     put("bar_radius", s.bar.radius.to_string());
     put("bar_width", w.to_string());
     let (ca, fa, sa, ea) = if vertical {
@@ -250,6 +263,9 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
         ("bluetooth", mo.bluetooth),
         ("volume", mo.volume),
         ("battery", mo.battery),
+        ("settings", mo.settings),
+        ("title", mo.title),
+        ("sysmon", mo.sysmon),
         ("git", mo.git),
         ("containers", mo.containers),
         ("ports", mo.ports),
@@ -275,6 +291,12 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("run_weather", b((mo.weather || (s.canvas.enabled && s.canvas.weather)) && s.weather.enabled));
     put("weather_interval", s.weather.interval_min.max(1).to_string());
 
+    // ícones por nível: o eww escolhe o glifo pelo estado (sinal do wifi, volume, bateria, bluetooth conectado)
+    for k in ["wifi", "volume", "battery", "battery_charging"] {
+        put(&format!("ramp_{k}"), crate::icons::yuck_array(&crate::icons::ramp(s, k)));
+    }
+    put("ic_bluetooth_connected", crate::icons::yuck_safe(&crate::icons::bluetooth_connected(s)));
+    put("ic_ethernet", crate::icons::yuck_safe(&crate::icons::ethernet(s)));
     for (k, _) in crate::icons::ROLES {
         put(&format!("ic_{k}"), crate::icons::yuck_safe(&crate::icons::effective(s, k)));
     }
@@ -292,6 +314,12 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("dunst_icon", n.icon_size.to_string());
     put("dunst_max", n.max_visible.to_string());
     put("dunst_progress", b(n.progress_bar));
+    let right = if ["close_current", "close_all", "context", "do_action"].contains(&n.right_click.as_str()) { n.right_click.as_str() } else { "close_current" };
+    put("dunst_right", right.into());
+    put("battery_circle", b(s.bar.battery_style == "circle"));
+    put("battery_icon", b(s.bar.battery_style != "circle"));
+    put("bat_low", s.battery.low.to_string());
+    put("launcher_calc", b(s.launcher.calculator));
     put("app_rules", crate::lists::render_picom_rules(s));
     put("bspc_rules", crate::lists::render_bspc_rules(s));
     canvas_vars(s, &mut v);
@@ -305,10 +333,14 @@ macro_rules! tpl {
 }
 
 /// (arquivo de saída, nome do template, conteúdo do template)
-fn outputs() -> Vec<(PathBuf, &'static str, &'static str)> {
+fn outputs(flavor: crate::picomx::Flavor) -> Vec<(PathBuf, &'static str, &'static str)> {
     let r = paths::root();
+    let picom = match flavor {
+        crate::picomx::Flavor::Stock => ("picom.conf.tpl", tpl!("picom.conf.tpl")),
+        crate::picomx::Flavor::FtLabs => ("picom-ftlabs.conf.tpl", tpl!("picom-ftlabs.conf.tpl")),
+    };
     vec![
-        (r.join("picom/picom.conf"), "picom.conf.tpl", tpl!("picom.conf.tpl")),
+        (r.join("picom/picom.conf"), picom.0, picom.1),
         (r.join("eww/eww.yuck"), "eww.yuck.tpl", tpl!("eww.yuck.tpl")),
         (r.join("eww/vars.scss"), "vars.scss.tpl", tpl!("vars.scss.tpl")),
         (r.join("rofi/launcher.rasi"), "launcher.rasi.tpl", tpl!("launcher.rasi.tpl")),
@@ -326,9 +358,13 @@ fn outputs() -> Vec<(PathBuf, &'static str, &'static str)> {
 
 /// Renderiza tudo em memória. Falha antes de escrever qualquer coisa.
 pub fn render_all(s: &Settings, pal: &Palette) -> Result<Vec<(PathBuf, String)>> {
-    let v = vars(s, pal);
+    let mut v = vars(s, pal);
+    let flavor = crate::picomx::detect();
+    v.insert("ft_fading".into(), (s.appearance.animations && (s.motion.open || s.motion.close)).to_string());
+    v.insert("ft_opacity_rules".into(), crate::lists::render_picom_opacity_legacy(s));
+    v.insert("ft_anim".into(), crate::motion::ftlabs_block(s));
     let mut out = Vec::new();
-    for (path, name, tpl) in outputs() {
+    for (path, name, tpl) in outputs(flavor) {
         out.push((path, fill(name, tpl, &v)?));
     }
     out.push((paths::root().join("sxhkd/sxhkdrc"), keybinds::render_sxhkdrc(s)));

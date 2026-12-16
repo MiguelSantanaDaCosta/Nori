@@ -31,3 +31,12 @@ pub fn expand(s: &str) -> PathBuf {
     }
     PathBuf::from(s)
 }
+
+/// Comando do ImageMagick: `magick` (v7) ou `convert` (v6, comum no Debian/Ubuntu antigos).
+pub fn magick() -> &'static str {
+    static M: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+    M.get_or_init(|| {
+        let ok = |c: &str| std::process::Command::new(c).arg("-version").stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
+        if ok("magick") || !ok("convert") { "magick" } else { "convert" }
+    })
+}

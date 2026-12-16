@@ -20,13 +20,15 @@ pub struct Entry {
     /// nome do arquivo em img/ (imagens)
     pub file: String,
     pub bytes: u64,
+    /// fixado: não expira, não conta no limite e sobrevive ao "limpar"
+    pub pinned: bool,
 }
 
 pub fn dir() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".local/share/bspwm-serp/clipboard")
 }
 
-fn img_dir() -> PathBuf {
+pub fn img_dir() -> PathBuf {
     dir().join("img")
 }
 
@@ -34,7 +36,7 @@ fn history_file() -> PathBuf {
     dir().join("history.jsonl")
 }
 
-fn now() -> u64 {
+pub fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
@@ -71,7 +73,7 @@ pub fn load() -> Vec<Entry> {
     v
 }
 
-fn save(entries: &[Entry]) -> Result<()> {
+pub fn save(entries: &[Entry]) -> Result<()> {
     secure_dir(&dir())?;
     let mut body = String::new();
     for e in entries {
@@ -88,12 +90,17 @@ fn save(entries: &[Entry]) -> Result<()> {
 /// Remove o que passou da retenção, limita a quantidade e apaga imagens órfãs.
 pub fn prune(entries: &mut Vec<Entry>, s: &Settings, at: u64) {
     let max_age = s.clipboard.retention_days.max(1) as u64 * 86_400;
-    entries.retain(|e| at.saturating_sub(e.ts) <= max_age);
+    entries.retain(|e| e.pinned || at.saturating_sub(e.ts) <= max_age);
     let cap = s.clipboard.max_entries.max(10) as usize;
-    if entries.len() > cap {
-        let drop = entries.len() - cap;
-        entries.drain(0..drop);
-    }
+    let mut over = entries.iter().filter(|e| !e.pinned).count().saturating_sub(cap);
+    // o mais antigo (não fixado) sai primeiro
+    entries.retain(|e| {
+        if e.pinned || over == 0 {
+            return true;
+        }
+        over -= 1;
+        false
+    });
     if let Ok(rd) = std::fs::read_dir(img_dir()) {
         for f in rd.flatten() {
             let name = f.file_name().to_string_lossy().to_string();
@@ -107,6 +114,9 @@ pub fn prune(entries: &mut Vec<Entry>, s: &Settings, at: u64) {
 /// Insere (ou move para o topo) uma entrada, já aplicando a retenção.
 pub fn add(mut e: Entry, s: &Settings) -> Result<()> {
     let mut all = load();
+    if all.iter().any(|x| x.id == e.id && x.pinned) {
+        e.pinned = true;
+    }
     all.retain(|x| x.id != e.id);
     e.ts = now();
     all.push(e);
@@ -249,6 +259,39 @@ pub fn stop() {
     let _ = Command::new("sh").args(["-c", "pkill -f 'serp clip daemon'"]).status();
 }
 
+/// Fixa/desafixa. Devolve o novo estado.
+pub fn toggle_pin(id: &str) -> Result<bool> {
+    let mut all = load();
+    let mut now_pinned = false;
+    for e in all.iter_mut().filter(|e| e.id == id) {
+        e.pinned = !e.pinned;
+        now_pinned = e.pinned;
+    }
+    save(&all)?;
+    Ok(now_pinned)
+}
+
+pub fn delete(id: &str) -> Result<()> {
+    let mut all = load();
+    all.retain(|e| e.id != id);
+    if let Ok(s) = Settings::load() {
+        prune(&mut all, &s, now());
+    }
+    save(&all)
+}
+
+/// Limpa o histórico, mantendo os fixados. Devolve quantos itens foram apagados.
+pub fn clear_unpinned() -> Result<usize> {
+    let mut all = load();
+    let n = all.iter().filter(|e| !e.pinned).count();
+    all.retain(|e| e.pinned);
+    save(&all)?;
+    if let Ok(s) = Settings::load() {
+        prune(&mut all, &s, now());
+    }
+    Ok(n)
+}
+
 pub fn clear() -> Result<usize> {
     let n = load().len();
     let _ = std::fs::remove_file(history_file());
@@ -318,6 +361,17 @@ pub fn copy(e: &Entry) -> Result<()> {
 /// Seletor em lista. Enter copia; Alt+Delete apaga o item; Alt+Shift+Delete limpa tudo.
 /// (Shift+Delete já é do rofi: usar como atalho customizado faz o rofi abrir um diálogo de erro.)
 pub fn pick() -> Result<()> {
+    match crate::clippick::run() {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            eprintln!("clipboard: janela própria falhou ({e:#}); usando o rofi");
+            pick_rofi()
+        }
+    }
+}
+
+/// Plano B (rofi), se a janela própria não abrir.
+pub fn pick_rofi() -> Result<()> {
     let s = Settings::load()?;
     let theme = paths::root().join("rofi/clipboard.rasi");
     loop {
@@ -414,5 +468,27 @@ mod tests {
         assert_eq!(age(2 * 86_400), "2d");
         let longa = "x".repeat(200);
         assert!(preview(&e(0, "a", &longa)).ends_with('…'));
+    }
+
+    #[test]
+    fn fixados_nao_expiram_nem_contam_no_limite() {
+        let s = Settings::default();
+        let at = 10_000_000u64;
+        let old = at - (s.clipboard.retention_days.max(1) as u64 + 5) * 86_400;
+        let mut v = vec![
+            Entry { pinned: true, ..e(old, "fixo-velho", "guardar para sempre") },
+            e(old, "velho", "vence"),
+            e(at - 10, "novo", "fica"),
+        ];
+        prune(&mut v, &s, at);
+        let ids: Vec<&str> = v.iter().map(|x| x.id.as_str()).collect();
+        assert_eq!(ids, ["fixo-velho", "novo"]);
+        // limite: os fixados ficam mesmo acima do teto
+        let cap = s.clipboard.max_entries.max(10) as usize;
+        let mut many: Vec<Entry> = (0..cap + 5).map(|i| e(at - 100 + i as u64, &format!("t{i}"), "x")).collect();
+        many.push(Entry { pinned: true, ..e(at - 500, "p", "fixo") });
+        prune(&mut many, &s, at);
+        assert_eq!(many.iter().filter(|x| !x.pinned).count(), cap);
+        assert!(many.iter().any(|x| x.id == "p"));
     }
 }

@@ -15,6 +15,10 @@ $error:         {{error}};
 $on-error:      {{on_error}};
 
 $bar-opacity:   {{bar_opacity}};
+$pill-opacity:  {{pill_opacity}};
+// a barra anda junto com o deslize de workspace: mesma duração e mesma curva (0 = animações desligadas)
+$ws-ms:         {{ws_ms}}ms;
+$ws-curve:      {{ws_curve}};
 $bar-radius:    {{bar_radius}}px;
 $bar-width:     {{bar_width}}px;
 $font:          "{{font_ui}}";

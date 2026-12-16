@@ -1,5 +1,12 @@
 // GERADO a partir do glyphnames.json oficial do Nerd Fonts — nomes reais.
 pub const CATALOG: &[(&str, &[(&str, &str)])] = &[
+    ("settings", &[
+        ("\u{f0493}", "md-cog"),
+        ("\u{f08bb}", "md-cog outline"),
+        ("\u{f062e}", "md-tune"),
+        ("\u{f05b7}", "md-wrench"),
+        ("\u{f013}", "fa-cog"),
+    ]),
     ("power", &[
         ("\u{f0425}", "md-power"),
         ("\u{f0906}", "md-power standby"),
