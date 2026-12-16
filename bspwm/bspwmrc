@@ -2,6 +2,8 @@
 # bspwm-serp — bspwmrc (inspirado no Serpantinum do ilyamiro)
 SERP="$HOME/.config/bspwm-serp"
 export SERP
+# programas instalados pelo install.sh (serp, eww e matugen compilados via cargo no Debian/Fedora)
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 # sessão X pura (startx): o eww escolhe X11/Wayland por esta variável, que vem como "tty"
 export XDG_SESSION_TYPE=x11
 
@@ -105,6 +107,8 @@ pgrep -x xss-lock     >/dev/null || xss-lock -l -- "$SERP/scripts/lock.sh" &
 
 # barra
 "$SERP/scripts/bar.sh" &
+# a barra some quando há tela cheia no monitor dela
+"$SERP/bin/serp" barfs &
 
 # se algo essencial falhou, avisa com o caminho do diagnóstico
 [ -n "$FAILED" ] && notify-send -u critical "serp: falha no login ($FAILED)" "Rode 'serp doctor' num terminal (Super+Enter)" &

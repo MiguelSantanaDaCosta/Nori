@@ -35,7 +35,7 @@ for _ in $(seq 1 360); do
 done
 [ -n "$ok" ] || exit 1
 if [ "$want_bar" = true ]; then
-  for i in $(targets "$bar_mon"); do "${E[@]}" open bar --screen "$i" --id "bar$i"; done
+  for i in $(targets "$bar_mon"); do "${E[@]}" open topbar --screen "$i" --id "bar$i"; done
 fi
 if [ "$want_canvas" = true ]; then
   for i in $(targets "${cv_mon/all/primary}"); do "${E[@]}" open canvas --screen "$i" --id "canvas$i"; done

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# ImageMagick 6 (Debian/Ubuntu antigos) só tem `convert`
+command -v magick >/dev/null 2>&1 || magick() { convert "$@"; }
 # Capturas (estilo Serpantinum): shot.sh [area|full|window] [--edit] [--video]
 #   area   congela a tela e abre o overlay (selecionar/mover/redimensionar + barra: foto, vídeo, editar, QR)
 #   full   tela inteira      window   janela em foco      stop   para a gravação

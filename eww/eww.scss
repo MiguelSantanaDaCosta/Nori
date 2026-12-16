@@ -7,6 +7,8 @@
   font-size: $font-size;
 }
 
+window { background-color: transparent; }
+
 .bar {
   background-color: rgba($bg, $bar-opacity);
   border-radius: $bar-radius;
@@ -18,6 +20,11 @@
 // O tamanho dos botões deriva da espessura da barra: se o conteúdo fosse maior que o espaço
 // reservado (struts), a janela da barra cresceria e cobriria as janelas.
 $btn: max($bar-width - 12px, 16px);
+
+// ícones sempre numa fonte de símbolos própria: a fonte de texto escolhida pode ser de uma geração antiga do Nerd Fonts
+// (os glifos Material mudaram de código) e mostrar outro desenho no lugar do ícone
+$icon-font: "Symbols Nerd Font Mono", "JetBrainsMono Nerd Font", $font, monospace;
+.mod-icon, .btn label, .bat-glyph { font-family: $icon-font; }
 
 .btn {
   min-width: $btn;
@@ -44,6 +51,69 @@ $btn: max($bar-width - 12px, 16px);
 
 .media.idle .btn { color: $outline; }
 
+// ── estilo "islands": uma pílula por módulo, sobre uma barra transparente ──────────────
+$pill-h: max($bar-width - 8px, 18px);
+$pill-r: max($bar-radius, 9px);
+// `ibar` (e não `.bar.islands`): o eww só aplica bem UMA classe de estilo ao nó raiz, e `.bar` pintaria a faixa
+.ibar {
+  background-color: rgba(0, 0, 0, 0);
+  border-radius: 0;
+  &.h { padding: 4px 8px; min-height: 0; }
+  &.v { padding: 8px 4px; min-width: 0; }
+}
+.pill {
+  background-color: rgba($bg, $pill-opacity);
+  border-radius: $pill-r;
+  &.h { min-height: $pill-h; padding: 0 12px; }
+  // contorno sutil e sombra leve: separa a ilha da parede (como as pílulas do rice2)
+  border: 1px solid rgba($outline, 0.18);
+  &.v { min-width: $pill-h; padding: 8px 0; }
+  .mod-icon { font-size: 15px; color: $subtext; transition: color 150ms ease; }
+  .mod-text { font-size: 12px; font-weight: bold; color: $text; min-width: 0; }
+  label { min-width: 0; }
+  .title    { font-size: 12px; color: $subtext; }
+  .time     { font-size: 15px; font-weight: 900; color: $primary; &.sec { color: $subtext; } }
+  .date     { font-size: 10px; font-weight: bold; color: $subtext; }
+  .media-title { font-size: 12px; font-weight: bold; color: $text; }
+  // botões dentro de pílula: sem fundo próprio, só o ícone
+  .btn { background-color: transparent; min-width: 0; min-height: 0; padding: 0 5px; border-radius: 6px;
+         label { font-size: 15px; }
+         &:hover { background-color: $surface; }
+         &.on, &.on.dev, &.on.dirty, &.off, &.accent, &.low { background-color: transparent; }
+         &.on.dev { color: $primary; } &.on.dirty { color: $tertiary; } &.accent { color: $primary; }
+         &.off { color: $outline; } }
+  &.power .btn label { color: $primary; }
+  &.power .btn { padding: 0 6px; }
+  &.net.on  .mod-icon { color: $secondary; }
+  &.bt.on   .mod-icon { color: $primary; }
+  &.net.off .mod-icon, &.bt.off .mod-icon { color: $outline; }
+  &.vol.active .mod-icon { color: $primary; }
+  &.vol.muted .mod-icon, &.vol.muted .mod-text { color: $outline; }
+  &.bat .mod-icon { color: $tertiary; }
+  &.bat.charging .mod-icon { color: $tertiary; }
+  &.bat.low .mod-icon, &.bat.low .mod-text { color: $error; }
+  &.mediap.idle { .btn label, .media-title { color: $outline; } }
+  &.sysmon .mod-icon { color: $secondary; }
+  &:hover .mod-text { color: $primary; }
+}
+.pill.weatherp .wi { font-size: 16px; }
+.pill.wsp .ws { padding: 0; }
+.pill.wsp .ws-dot { background-color: transparent; }
+.pill.wsp .ws-dot.num { background-color: transparent; label { color: $outline; } &.occupied label { color: $text; } }
+.pill.wsp .ws-dot.num.focused { background-color: $primary; box-shadow: 0 0 10px rgba($primary, 0.5); label { color: $on-primary; } }
+.pill.wsp .ws-dot.num:hover { background-color: $surface; }
+.pill.wsp .ws-dot:not(.num).focused { background-color: $primary; }
+
+// ── bateria em círculo ──────────────────────────────────────
+// o circular-progress do eww ignora min-width: o tamanho vem do contêiner, que ele preenche
+.ring-box.bat-ring { min-width: 22px; min-height: 22px; }
+.bat-prog { color: $tertiary; background-color: rgba($outline, 0.35); }
+.bat-ring.charging .bat-prog { color: $secondary; }
+.bat-ring.low .bat-prog { color: $error; }
+.bat-glyph { font-size: 10px; color: $secondary; }
+.bat-ring.low .bat-glyph { color: $error; }
+.pill.flagsp .btn.dev { color: $primary; }
+
 // ── workspaces ──────────────────────────────────────────────
 // Tamanho por padding (não min-width): com alinhamento center o GTK usa o tamanho natural,
 // que não inclui min-width/min-height do CSS.
@@ -51,16 +121,20 @@ $btn: max($bar-width - 12px, 16px);
   padding: 6px;
   border-radius: 99px;
   background-color: $surface-hi;
-  transition: all 220ms ease;
+  transition: all $ws-ms $ws-curve;
 
   &.occupied { background-color: $outline; }
-  &.focused  { background-color: $primary; }
+  &.focused  { background-color: $primary; box-shadow: 0 0 8px rgba($primary, 0.45); }
   &:hover    { background-color: $subtext; }
 }
 
-// focado = pílula alongada na direção da barra
-.bar.v .ws-dot.focused { padding: 15px 6px; }
-.bar.h .ws-dot.focused { padding: 6px 15px; }
+// focado = pílula alongada na direção da barra; ocupado = um pouco maior que o vazio
+.v .ws-dot.occupied { padding: 8px 6px; }
+.h .ws-dot.occupied { padding: 6px 8px; }
+.v .ws-dot.focused  { padding: 18px 6px; }
+.h .ws-dot.focused  { padding: 6px 18px; }
+.v .ws-dot:hover:not(.focused) { padding: 10px 6px; }
+.h .ws-dot:hover:not(.focused) { padding: 6px 10px; }
 
 // ── relógio ─────────────────────────────────────────────────
 .clock {
@@ -73,7 +147,7 @@ $btn: max($bar-width - 12px, 16px);
 }
 
 // focado = pílula alongada na direção da barra
-.bar.h .clock .sep { min-width: 1px; min-height: 18px; margin: 0 4px; }
+.h .clock .sep { min-width: 1px; min-height: 18px; margin: 0 4px; }
 
 // ── clima ───────────────────────────────────────────────────
 .weather {
@@ -90,9 +164,9 @@ $num-pad: min(($bar-width - 15px) / 2, 5px);
   background-color: $surface;
   label { font-size: 11px; font-weight: bold; color: $subtext; }
   &.occupied label { color: $text; }
-  &.focused { background-color: $primary; label { color: $on-primary; } }
+  &.focused { background-color: $primary; box-shadow: 0 0 8px rgba($primary, 0.45); label { color: $on-primary; } }
 }
-.bar.v .ws-dot.num.focused, .bar.h .ws-dot.num.focused { padding: $num-pad 8px; }
+.v .ws-dot.num.focused, .bar.h .ws-dot.num.focused { padding: $num-pad 8px; }
 
 // ── canvas (widgets atrás das janelas) ──────────────────────
 $s: $cv-scale;
@@ -115,3 +189,8 @@ $s: $cv-scale;
 .cv-wi { font-size: 26px * $s; color: $secondary; }
 .cv-wt { font-size: 15px * $s; color: $text; }
 .cv-media { font-size: 13px * $s; color: $subtext; }
+
+// ── janela do eww ──
+// A janela da barra se chama `topbar` (e não `bar`): o eww dá ao `window` uma classe com o nome da janela, e o `.bar` do
+// widget pintava a janela inteira por baixo das ilhas. O tema GTK também pinta `window.background`; zera os dois.
+window, window.background { background-color: rgba(0, 0, 0, 0); border-radius: 0; box-shadow: none; }
