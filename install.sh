@@ -16,8 +16,12 @@
 #   --dry-run    mostra o que seria feito, sem fazer
 #   --no-build   não compila (usa o bin/serp que já existe)
 #   --uninstall  remove os links criados por este instalador (as configs e os backups ficam)
+#   --components        lista os componentes (cada parte do Nori) e o que cada um precisa, com o estado de cada dependência
+#   --component NOME    restringe --check/--deps a UM componente (repita para vários): instala só o que ele precisa
 #   -y, --yes    não pergunta nada
 #   -h, --help   esta ajuda
+#
+# Componentes (--component):  nucleo barra bloqueio launcher central audio rede energia notificacoes capturas wallpaper noturno fetch
 #
 # Tudo é chamado por caminho absoluto pelo bspwmrc, então nada aqui mexe nas configs de outro WM (Hyprland, i3…).
 set -euo pipefail
@@ -26,7 +30,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NORI="$HOME/.config/bspwm-serp"          # a raiz que o serp procura por padrão (SERP_DIR muda isso)
 TS="$(date +%Y%m%d-%H%M%S)"
 BK="$HOME/.config/bspwm-serp-backup-$TS"
-DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0
+DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0 LIST=0
 MODULES=()
 
 if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' Z=$'\e[0m'; else B= G= Y= R= D= Z=; fi
@@ -39,7 +43,7 @@ step() { printf '\n%s%s%s\n' "$B" "$*" "$Z"; }
 run()  { if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s %s\n' "$D" "$Z" "$*"; else "$@"; fi; }
 ask()  { [ "$YES" = 1 ] && return 0; read -r -p "$1 [s/N] " a; [[ "$a" =~ ^[sSyY] ]]; }
 
-usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ───────────────────────── distribuição ─────────────────────────
 # FAMILY = arch | debian | fedora | unknown  (lê o /etc/os-release; NORI_OS_RELEASE aponta outro arquivo, para testes)
@@ -87,7 +91,18 @@ DEPS_TABLE=(
   "satty|0|satty|-|-"
   "zbarimg|0|zbar|zbar-tools|zbar"
   "playerctl|0|playerctl|playerctl|playerctl"
-  "pamixer|0|pamixer|pamixer|pamixer"
+  "wpctl|0|wireplumber|wireplumber|wireplumber"
+  "pactl|0|libpulse|pulseaudio-utils|pulseaudio-utils"
+  "pw-cli|0|pipewire|pipewire-bin|pipewire-utils"
+  "pw-dump|0|pipewire|pipewire-bin|pipewire-utils"
+  "pw-cat|0|pipewire|pipewire-bin|pipewire-utils"
+  "nmcli|0|networkmanager|network-manager|NetworkManager"
+  "bluetoothctl|0|bluez-utils|bluez|bluez"
+  "powerprofilesctl|0|power-profiles-daemon|power-profiles-daemon|power-profiles-daemon"
+  "dunstctl|0|dunst|dunst|dunst"
+  "fd|0|fd|fd-find|fd-find"
+  "tesseract|0|tesseract|tesseract-ocr|tesseract"
+  "fastfetch|0|fastfetch|fastfetch|fastfetch"
   "brightnessctl|0|brightnessctl|brightnessctl|brightnessctl"
   "qalc|0|libqalculate|qalc|libqalculate"
   "mpv|0|mpv|mpv|mpv"
@@ -101,6 +116,24 @@ LIBS_fedora=(gcc pkgconf-pkg-config cairo-devel pango-devel libxkbcommon-devel p
 # extras só para compilar o eww (GTK3)
 EWW_LIBS_debian=(libgtk-3-dev libgdk-pixbuf-2.0-dev libglib2.0-dev)
 EWW_LIBS_fedora=(gtk3-devel gdk-pixbuf2-devel glib2-devel)
+# nome|descrição|comandos que ele usa (da DEPS_TABLE)
+COMPONENTS=(
+  "nucleo|serp, bspwm, sxhkd, picom, rofi, dunst e wallpaper (o mínimo para o Nori funcionar)|bspwm sxhkd picom rofi dunst feh xrandr xprop xset setxkbmap xclip xdotool jq magick ffmpeg notify-send matugen"
+  "barra|barra de ilhas (eww)|eww jq"
+  "bloqueio|tela de bloqueio (Nori) e i3lock de reserva|xss-lock i3lock"
+  "launcher|launcher e modos extras (janelas, SSH, emoji, arquivos, web, calculadora)|rofi fd qalc xdotool"
+  "central|central de controle (Super+C)|nmcli bluetoothctl brightnessctl powerprofilesctl playerctl wpctl pactl dunstctl"
+  "audio|módulo de áudio, painel de mídia e equalizador de 10 bandas|wpctl pactl pw-cli pw-dump pw-cat playerctl"
+  "rede|seletores de Wi-Fi e Bluetooth|nmcli bluetoothctl"
+  "energia|menu de energia, perfis de desempenho|powerprofilesctl"
+  "notificacoes|notificações com a Nori|dunst dunstctl notify-send"
+  "capturas|capturas de tela, gravação, QR e OCR|maim satty zbarimg ffmpeg gpu-screen-recorder tesseract"
+  "wallpaper|wallpapers, vídeo animado e cores do tema|feh matugen mpv xwinwrap ffmpeg"
+  "noturno|modo noturno (luz azul)|redshift"
+  "fetch|nori fetch e fastfetch|fastfetch"
+)
+ONLY=()              # comandos do(s) componente(s) escolhido(s) com --component (vazio = tudo)
+ONLY_NAMES=()
 MIN_RUST="1.85"      # edição 2024
 EWW_TAG="v0.5.0"     # a versão para a qual a barra foi escrita
 
@@ -109,7 +142,30 @@ pkg_of() {           # pkg_of "<linha da tabela>"  → pacote da família atual 
   case "$FAMILY" in arch) echo "$a" ;; debian) echo "$d" ;; fedora) echo "$f" ;; *) echo "-" ;; esac
 }
 # NORI_FORCE_MISSING="eww matugen" finge que esses comandos não existem (para testar as mensagens)
-cmd_ok() { case " ${NORI_FORCE_MISSING:-} " in *" $1 "*) return 1 ;; esac; if [ "$1" = magick ]; then have magick || have convert; else have "$1"; fi; }
+cmd_ok() {
+  case " ${NORI_FORCE_MISSING:-} " in *" $1 "*) return 1 ;; esac
+  case "$1" in
+    magick) have magick || have convert ;;
+    fd)     have fd || have fdfind ;;      # no Debian/Ubuntu o binário se chama fdfind
+    *)      have "$1" ;;
+  esac
+}
+# o comando está no(s) componente(s) escolhido(s)? (sem --component, tudo vale)
+in_scope() { [ "${#ONLY[@]}" -eq 0 ] && return 0; local c; for c in "${ONLY[@]}"; do [ "$c" = "$1" ] && return 0; done; return 1; }
+# lista de comandos de um componente
+component_cmds() { local e n d c; for e in "${COMPONENTS[@]}"; do IFS='|' read -r n d c <<<"$e"; [ "$n" = "$1" ] && { echo "$c"; return 0; }; done; return 1; }
+
+list_components() {
+  step "Componentes do Nori  ($DISTRO_NAME → $FAMILY)"
+  local e n d c cmd miss
+  for e in "${COMPONENTS[@]}"; do
+    IFS='|' read -r n d c <<<"$e"; miss=()
+    for cmd in $c; do cmd_ok "$cmd" || miss+=("$cmd"); done
+    if [ "${#miss[@]}" -eq 0 ]; then printf '  %s✔%s %-13s %s\n' "$G" "$Z" "$n" "$d"; else printf '  %s✘%s %-13s %s\n      %sfalta:%s %s\n' "$R" "$Z" "$n" "$d" "$Y" "$Z" "${miss[*]}"; fi
+  done
+  say ""
+  say "  Instalar só um:   ./install.sh --component audio --deps      Conferir só um:   ./install.sh --component rede --check"
+}
 
 rust_ok() {
   case " ${NORI_FORCE_MISSING:-} " in *" rust "*) return 1 ;; esac
@@ -120,19 +176,26 @@ rust_ok() {
 
 check_deps() {
   step "Dependências  ($DISTRO_NAME → $FAMILY)"
-  MISS_REQ=() MISS_SRC=()
+  MISS_REQ=() MISS_SRC=() MISS_OPT=()
   local e c r p
   for e in "${DEPS_TABLE[@]}"; do
     IFS='|' read -r c r _ <<<"$e"; p="$(pkg_of "$e")"
+    in_scope "$c" || continue
     if cmd_ok "$c"; then
       ok "$c"
     else
       local how="pacote: $p"; [ "$p" = "-" ] && how="não está nos repositórios — o instalador compila (./install.sh --deps)"
       [ "$FAMILY" = unknown ] && how="instale pelo gerenciador da sua distribuição"
-      if [ "$r" = 1 ]; then err "$c  (obrigatório · $how)"; MISS_REQ+=("$c"); else warn "$c  (opcional · $how)"; fi
+      if [ "$r" = 1 ]; then err "$c  (obrigatório · $how)"; MISS_REQ+=("$c"); else warn "$c  (opcional · $how)"; MISS_OPT+=("$c"); fi
       [ "$p" = "-" ] && MISS_SRC+=("$c")
     fi
   done
+  if [ "${#ONLY[@]}" -gt 0 ]; then
+    say ""
+    if [ "${#MISS_REQ[@]}" -eq 0 ] && [ "${#MISS_OPT[@]}" -eq 0 ]; then ok "componente(s) ${ONLY_NAMES[*]}: tudo instalado"; else warn "componente(s) ${ONLY_NAMES[*]}: faltam ${#MISS_OPT[@]} opcional(is) e ${#MISS_REQ[@]} obrigatório(s)"; fi
+    [ "${#MISS_REQ[@]}" -eq 0 ]
+    return
+  fi
   if rust_ok; then ok "rust $(rustc --version | awk '{print $2}')"; else
     err "rust ≥ $MIN_RUST  (obrigatório · $(have rustc && echo "encontrei $(rustc --version | awk '{print $2}'), antigo demais" || echo "não encontrado") — ./install.sh --deps instala pelo rustup)"; MISS_REQ+=(rust)
   fi
@@ -155,7 +218,7 @@ check_deps() {
 # ───────────────────────── instalação das dependências ─────────────────────────
 distro_packages() {  # imprime os pacotes (repositório oficial) da família atual, sem o que não existe lá
   local e p out=()
-  for e in "${DEPS_TABLE[@]}"; do p="$(pkg_of "$e")"; [ "$p" = "-" ] || out+=("$p"); done
+  for e in "${DEPS_TABLE[@]}"; do in_scope "${e%%|*}" || continue; p="$(pkg_of "$e")"; [ "$p" = "-" ] || out+=("$p"); done
   printf '%s\n' "${out[@]}" | sort -u
 }
 
@@ -194,6 +257,32 @@ symbols_font() {     # Arch tem pacote; nas outras, baixa só a Symbols Nerd Fon
     fc-cache -f "$d" >/dev/null 2>&1 || true; ok "fonte instalada em $d"
   else warn "não consegui baixar a fonte; instale uma Nerd Font à mão (nerdfonts.com)"; fi
   rm -rf "$tmp"
+}
+
+# só os pacotes do(s) componente(s) escolhido(s): nada de bibliotecas de compilação, Rust ou fontes
+install_component_deps() {
+  step "Instalando as dependências de: ${ONLY_NAMES[*]}  ($DISTRO_NAME → $FAMILY)"
+  local pk=() e c p src=()
+  for e in "${DEPS_TABLE[@]}"; do
+    c="${e%%|*}"; in_scope "$c" || continue; cmd_ok "$c" && continue
+    p="$(pkg_of "$e")"; if [ "$p" = "-" ]; then src+=("$c"); else pk+=("$p"); fi
+  done
+  mapfile -t pk < <(printf '%s\n' "${pk[@]}" | sort -u | sed '/^$/d')
+  if [ "${#pk[@]}" -eq 0 ] && [ "${#src[@]}" -eq 0 ]; then ok "nada a instalar"; return 0; fi
+  case "$FAMILY" in
+    arch)
+      local aur=() off=() x
+      for x in "${pk[@]}"; do case "$x" in eww|matugen|i3lock-color|satty|xwinwrap|gpu-screen-recorder) aur+=("$x") ;; *) off+=("$x") ;; esac; done
+      [ "${#off[@]}" -gt 0 ] && run sudo pacman -S --needed --noconfirm "${off[@]}"
+      if [ "${#aur[@]}" -gt 0 ]; then
+        if have yay; then run yay -S --needed --noconfirm "${aur[@]}"; elif have paru; then run paru -S --needed --noconfirm "${aur[@]}"; else warn "do AUR: ${aur[*]} (instale com yay/paru)"; fi
+      fi ;;
+    debian) [ "${#pk[@]}" -gt 0 ] && { run sudo apt-get update; run sudo apt-get install -y "${pk[@]}"; } ;;
+    fedora) [ "${#pk[@]}" -gt 0 ] && run sudo dnf install -y "${pk[@]}" ;;
+    *) warn "distribuição não reconhecida: instale à mão: ${pk[*]}" ;;
+  esac
+  [ "${#src[@]}" -gt 0 ] && warn "sem pacote nesta distribuição (compile à mão): ${src[*]}  — o instalador completo (--deps sem --component) compila eww e matugen"
+  return 0
 }
 
 install_deps() {
@@ -327,6 +416,10 @@ do_uninstall() {
 while [ $# -gt 0 ]; do
   case "$1" in
     --deps) DEPS=1 ;; --check) CHECK=1 ;; --dry-run|-n) DRY=1 ;; --no-build) BUILD=0 ;; --uninstall) UNINSTALL=1 ;;
+    --components) LIST=1 ;;
+    --component) shift; [ $# -gt 0 ] || { err "--component precisa de um nome"; exit 1; }
+      cs="$(component_cmds "$1")" || { err "componente desconhecido: $1 (veja ./install.sh --components)"; exit 1; }
+      ONLY_NAMES+=("$1"); for c in $cs; do ONLY+=("$c"); done ;;
     -y|--yes) YES=1 ;; -h|--help) usage; exit 0 ;;
     bspwm|terminals|gtk|fastfetch) MODULES+=("$1") ;;
     *) err "opção desconhecida: $1"; usage; exit 1 ;;
@@ -341,6 +434,12 @@ say "${B}Nori${Z} — instalador"
 [ "$DRY" = 1 ] && warn "modo --dry-run: nada será alterado"
 
 if [ "$UNINSTALL" = 1 ]; then do_uninstall; exit 0; fi
+if [ "$LIST" = 1 ]; then list_components; exit 0; fi
+# --component: só confere/instala as dependências daquele componente e termina
+if [ "${#ONLY[@]}" -gt 0 ]; then
+  [ "$DEPS" = 1 ] && install_component_deps
+  check_deps && exit 0 || exit 1
+fi
 if [ "$CHECK" = 1 ]; then check_deps && exit 0 || exit 1; fi
 if [ "$DEPS" = 1 ]; then install_deps; fi
 if ! check_deps; then
