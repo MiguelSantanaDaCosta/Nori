@@ -209,6 +209,25 @@ impl Default for Launcher {
     }
 }
 
+/// Perfis de desempenho (ver perf.rs)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Perf {
+    /// auto | estiloso | rapido | bateria | apresentacao
+    pub mode: String,
+    /// perfil usado no "auto" quando está na bateria
+    pub on_battery: String,
+    /// taxa de atualização do painel no perfil bateria (0 = não mexe)
+    pub battery_hz: u32,
+    /// o perfil bateria também troca o perfil de energia do sistema para economia
+    pub power_profile: bool,
+}
+impl Default for Perf {
+    fn default() -> Self {
+        Self { mode: "auto".into(), on_battery: "bateria".into(), battery_hz: 48, power_profile: true }
+    }
+}
+
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
 pub struct Theme {
@@ -867,6 +886,7 @@ pub struct Settings {
     pub screenshot: Screenshot,
     pub lock: Lock,
     pub battery: Battery,
+    pub perf: Perf,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

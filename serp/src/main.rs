@@ -13,6 +13,7 @@ mod vidwall;
 mod lock;
 mod launch;
 mod lockui;
+mod perf;
 mod picker;
 mod switcher;
 mod wallfx;
@@ -142,6 +143,11 @@ enum Cmd {
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
+    /// Perfil de desempenho/estilo: auto | estiloso | rapido | bateria | apresentacao | menu | cycle | status
+    Mode {
+        #[arg(default_value = "menu")]
+        name: String,
+    },
     /// Central de controle: mídia, Wi-Fi, Bluetooth, volume, brilho, energia (Super+C)
     Center,
     /// (interno) daemon: esconde a barra quando há tela cheia no monitor dela
@@ -561,6 +567,15 @@ fn main() -> Result<()> {
         Some(Cmd::MenuTag) => menutag::daemon()?,
         Some(Cmd::Lock { print }) => lock::run(&s, print)?,
         Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Mode { name }) => match name.as_str() {
+            "menu" => perf::menu()?,
+            "cycle" => perf::cycle()?,
+            "status" => perf::status()?,
+            "sync" => {
+                perf::sync(&s, std::env::var_os("SERP_NO_RELOAD").is_none())?;
+            }
+            m => perf::set_mode(m)?,
+        },
         Some(Cmd::Center) => controlcenter::run()?,
         Some(Cmd::Switcher { reverse }) => switcher::run(reverse)?,
         Some(Cmd::Launch { modo, arg }) => launch::run(&modo, arg.as_deref())?,

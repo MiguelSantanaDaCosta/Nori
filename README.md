@@ -294,6 +294,13 @@ Painel no canto superior direito. Clique nos cartões (Wi-Fi, Bluetooth, não pe
 perfis), arraste ou role sobre as barras de volume, brilho e de cada aplicativo, e controle a mídia (com a capa). `Esc` ou clicar fora
 fecha. Usa `nmcli`, `bluetoothctl`, `wpctl`, `pactl`, `brightnessctl`, `powerprofilesctl`, `playerctl` e `dunstctl`.
 
+### Perfis de desempenho — `Super+Ctrl+P`
+
+**Estiloso** (tudo como você configurou), **Rápido** (sem blur e animações curtas), **Bateria** (sem blur/sombras/animações, wallpaper em
+vídeo parado, taxa de atualização menor e perfil de energia econômico) e **Apresentação** (sem animações, notificações pausadas, tela
+sempre ligada, vídeo parado). O **Automático** (padrão) usa Bateria quando o carregador é desconectado e volta ao Estiloso ao plugar.
+O perfil é uma camada por cima do `settings.toml`, que nunca é alterado. `nori mode menu|cycle|status|<perfil>`.
+
 ### Alt+Tab, terminal suspenso e launcher
 
 - **Alt+Tab**: faixa com a miniatura de cada janela (ordem de uso); `Tab`/setas percorrem, soltar o Alt troca, `Esc` cancela. Um toque

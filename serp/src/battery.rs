@@ -86,7 +86,22 @@ pub fn watch() -> anyhow::Result<()> {
     }
     let _ = std::fs::write(pid_file(), std::process::id().to_string());
     let mut last: Option<u32> = None;
+    let mut tick = 0u32;
+    let mut was_dis = read().map(|(_, d)| d);
     loop {
+        // a cada 5 s: tirou/pôs o carregador? o perfil "auto" acompanha (bateria <-> estiloso)
+        let dis = read().map(|(_, d)| d);
+        if dis != was_dis {
+            was_dis = dis;
+            if let Ok(exe) = std::env::current_exe() {
+                let _ = Command::new(exe).args(["mode", "sync"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            }
+        }
+        tick += 1;
+        if tick % 6 != 1 {
+            std::thread::sleep(Duration::from_secs(5));
+            continue;
+        }
         // relê as configurações a cada ciclo: ligar/desligar o aviso vale sem reiniciar
         let s = Settings::load().unwrap_or_default();
         if !s.battery.warn {
@@ -101,7 +116,7 @@ pub fn watch() -> anyhow::Result<()> {
             }
         }
         let _ = paths::root();
-        std::thread::sleep(Duration::from_secs(30));
+        std::thread::sleep(Duration::from_secs(5));
     }
 }
 

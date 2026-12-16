@@ -29,6 +29,9 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
 /// `soft` = troca de wallpaper com dissolução: as bordas do bspwm são animadas por fora e o dunst recarrega sem reiniciar
 /// (nada some nem pisca enquanto a imagem se dissolve).
 pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
+    // o perfil de desempenho entra só aqui, por cima das configurações (o settings.toml fica intacto)
+    let eff = crate::perf::effective_settings(s);
+    let s = &eff;
     let (pal, name) = palette::resolve(s)?;
     let files = render::render_all(s, &pal)?;
     let mut changed = render::write_all(files)?;
@@ -247,7 +250,14 @@ pub fn restore_wallpaper() {
 
 /// Imagem: feh. Vídeo/GIF: quadro estático por baixo (feh) + o vídeo por cima (xwinwrap + mpv).
 fn show_wallpaper(f: &std::path::Path) {
-    if crate::vidwall::is_video(f) {
+    let still = Settings::load().map(|s| crate::perf::still_video(&crate::perf::effective(&s))).unwrap_or(false);
+    if crate::vidwall::is_video(f) && still {
+        // perfis bateria/apresentação: só o quadro estático, sem decodificar vídeo
+        crate::vidwall::stop();
+        if let Some(t) = crate::vidwall::thumb(f) {
+            let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill"]).arg(&t).status();
+        }
+    } else if crate::vidwall::is_video(f) {
         if let Some(t) = crate::vidwall::thumb(f) {
             let _ = Command::new("feh").args(["--no-fehbg", "--bg-fill"]).arg(&t).status();
         }

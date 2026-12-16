@@ -310,6 +310,12 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
+    Section { name: "Perfis", fields: &[
+        f!("perf.mode", "Perfil", Choice(&["auto", "estiloso", "rapido", "bateria", "apresentacao"]), "", "auto: bateria quando desconectado · estiloso: tudo como configurado · rapido: sem blur e animações curtas · bateria: economia total · apresentacao: sem animações, sem notificações, tela sempre ligada. Atalho: Super+Ctrl+P"),
+        f!("perf.on_battery", "  no auto, na bateria usar", Choice(&["bateria", "rapido", "estiloso"]), "", "Perfil que o modo automático escolhe quando o carregador é desconectado", ("perf.mode", "auto")),
+        f!("perf.battery_hz", "  taxa de atualização na bateria", Int { min: 0, max: 144, step: 6 }, "Hz", "0 não mexe. O painel só aceita as taxas que oferece (veja `xrandr`); ao sair do perfil volta à maior"),
+        f!("perf.power_profile", "  perfil de energia do sistema", Bool, "", "No perfil bateria troca para economia (power-profiles-daemon) e restaura depois"),
+    ]},
     Section { name: "Bateria", fields: &[
         f!("battery.warn", "Avisar bateria baixa", Bool, "", "Notificação a cada nível, uma vez por descarga; some ao ligar o carregador"),
         f!("battery.low", "1º aviso", Int { min: 5, max: 60, step: 1 }, "%", "", ("battery.warn", "true")),
