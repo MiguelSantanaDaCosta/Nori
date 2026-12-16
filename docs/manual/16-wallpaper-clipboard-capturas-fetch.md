@@ -14,6 +14,9 @@
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Seletor de wallpapers](../screenshots/picker.jpg)
+![Histórico do clipboard](../screenshots/clip.jpg)
+
 ---
 
 ## 1. Visão geral

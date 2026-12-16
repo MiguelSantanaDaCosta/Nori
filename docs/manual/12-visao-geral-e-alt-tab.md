@@ -16,6 +16,9 @@ Código-fonte: `serp/src/overview.rs`, `serp/src/switcher.rs`, `serp/src/ws.rs` 
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Visão geral dos workspaces](../screenshots/overview.jpg)
+![Alt+Tab com prévias](../screenshots/switcher.jpg)
+
 ---
 
 ## 1. Visão geral

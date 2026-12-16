@@ -14,6 +14,8 @@ A central de controle é um painel gráfico próprio do Nori, escrito em Rust (x
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Central de controle](../screenshots/control-center.jpg)
+
 ---
 
 ## 1. Visão geral

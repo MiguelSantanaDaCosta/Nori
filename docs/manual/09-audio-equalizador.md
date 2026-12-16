@@ -16,6 +16,9 @@ Arquivos: `serp/src/audio.rs`, `serp/src/mediapanel.rs`, `serp/src/eq.rs`, `serp
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Painel do player com o equalizador](../screenshots/media-eq.jpg)
+![Painel de áudio](../screenshots/audio-panel.jpg)
+
 ---
 
 ## 1. Visão geral

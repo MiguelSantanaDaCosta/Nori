@@ -14,6 +14,9 @@ Dois painéis gráficos pequenos, gerados pelo mesmo código (`serp/src/netpick.
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Seletor de Wi-Fi](../screenshots/wifi.jpg)
+![Seletor de Bluetooth](../screenshots/bluetooth.jpg)
+
 ---
 
 ## 1. Visão geral

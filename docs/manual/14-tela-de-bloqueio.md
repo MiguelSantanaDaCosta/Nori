@@ -14,6 +14,10 @@
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Tela de bloqueio](../screenshots/lock-typing.jpg)
+![A Nori dorme quando você some](../screenshots/lock-sleep.jpg)
+![A Nori fica brava com senha errada](../screenshots/lock-angry.jpg)
+
 ---
 
 ## 1. Visão geral

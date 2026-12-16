@@ -14,6 +14,12 @@
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Notificações](../screenshots/notifications.jpg)
+![Launcher (estilo nori)](../screenshots/launcher-nori.jpg)
+![Launcher minimalista](../screenshots/launcher-minimalista.jpg)
+![Launcher em grade](../screenshots/launcher-grade.jpg)
+![Launcher vidro](../screenshots/launcher-vidro.jpg)
+
 ---
 
 ## 1. Visão geral

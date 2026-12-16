@@ -16,6 +16,8 @@ Código-fonte: `serp/src/powerpanel.rs`. Plano B: `scripts/power.sh`.
 8. [Testes e desenvolvimento](#8-testes-e-desenvolvimento)
 9. [Veja também](#veja-também)
 
+![Menu de energia](../screenshots/power.jpg)
+
 ---
 
 ## 1. Visão geral
