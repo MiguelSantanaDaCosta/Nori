@@ -122,7 +122,7 @@ pub fn parse_sink_inputs(json: &str) -> Vec<AppVol> {
     r
 }
 
-fn cover_path(url: &str) -> Option<std::path::PathBuf> {
+pub(crate) fn cover_path(url: &str) -> Option<std::path::PathBuf> {
     if let Some(p) = url.strip_prefix("file://") {
         return Some(std::path::PathBuf::from(p));
     }
@@ -208,6 +208,7 @@ enum Hit {
     Next,
     NotifRm(usize),
     NotifClear,
+    MediaOpen,
 }
 
 struct Lay {
@@ -331,7 +332,7 @@ impl App {
                     _ => None,
                 };
             }
-            return None;
+            return Some(Hit::MediaOpen);
         }
         if y >= l.notif_head - 4.0 && y <= l.notif_head + 22.0 && x > W - PAD - 90.0 && !self.st.notifs.is_empty() {
             return Some(Hit::NotifClear);
@@ -464,6 +465,10 @@ impl App {
                     self.st.notifs.remove(i);
                     self.dirty = true;
                 }
+            }
+            Hit::MediaOpen => {
+                let _ = Command::new("/proc/self/exe").arg("media").stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+                self.quit = true;
             }
             Hit::NotifClear => {
                 self.st.notifs.clear();

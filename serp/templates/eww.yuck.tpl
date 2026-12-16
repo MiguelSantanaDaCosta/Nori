@@ -161,8 +161,9 @@
       (box :visible {{show_media}}
         (pill :cls "mediap ${player == 'Stopped' ? 'idle' : ''}"
           (media)
-          (label :class "media-title" :limit-width 22 :truncate true
-                 :visible {"{{o}}" == "h" && nowplaying != ""} :text nowplaying))))
+          (eventbox :onclick "setsid -f $HOME/.config/bspwm-serp/bin/serp media" :cursor "pointer"
+                    :visible {"{{o}}" == "h" && nowplaying != ""}
+            (label :class "media-title" :limit-width 22 :truncate true :text nowplaying)))))
     (box :orientation "{{o}}" :space-evenly false :spacing 6 {{end_attr}}
       (box :visible {sys.dnd || sys.caf} (pill :cls "flagsp" (focus-flags)))
       (box :visible {{show_git}} (pill :cls "dev" (devtools)))

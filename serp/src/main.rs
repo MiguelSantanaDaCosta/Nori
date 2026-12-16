@@ -14,6 +14,7 @@ mod lock;
 mod launch;
 mod lockui;
 mod perf;
+mod mediapanel;
 mod netpick;
 mod picker;
 mod schedule;
@@ -158,6 +159,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Painel do player: capa, progresso, controles e volume (clique no título da faixa na barra)
+    Media,
     /// Seletor de rede: wifi | bt (clique no ícone da barra)
     Net {
         which: String,
@@ -596,6 +599,7 @@ fn main() -> Result<()> {
             _ => schedule::status()?,
         },
         Some(Cmd::Audio { action, step, json }) => audio::run_cmd(&action, step.as_deref(), json)?,
+        Some(Cmd::Media) => mediapanel::run()?,
         Some(Cmd::Net { which }) => match which.as_str() {
             "wifi" | "wi-fi" => netpick::run(netpick::Kind::Wifi)?,
             "bt" | "bluetooth" => netpick::run(netpick::Kind::Bt)?,

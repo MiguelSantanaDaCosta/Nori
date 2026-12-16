@@ -1,0 +1,732 @@
+//! Painel do player (clique no título da faixa na barra): capa grande, título/artista/álbum, barra de progresso com busca,
+//! aleatório, anterior, play/pausa, próxima, repetir, volume do player e, havendo vários players, um chip para cada.
+//!
+//! Mouse: clique/arraste na barra de progresso para ir a um ponto da faixa; arraste o volume ou role sobre ele.
+//! Teclado: Espaço play/pausa · ←/→ voltam/avançam 5 s · ↑/↓ volume · N/P próxima/anterior · Esc fecha.
+//! Usa `playerctl` (qualquer player MPRIS: navegador, Spotify, mpv...).
+use crate::lockui::{Anchor, Rgb, kb_names, layout, rrect, text_at};
+use crate::{config::Settings, palette};
+use anyhow::{Context as _, Result, bail};
+use cairo::{Context, Format, ImageSurface};
+use std::process::{Command, Stdio};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use x11rb::connection::{Connection, RequestConnection};
+use x11rb::protocol::Event;
+use x11rb::protocol::randr::ConnectionExt as _;
+use x11rb::protocol::xproto::*;
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+use xkbcommon::xkb;
+
+const W: f64 = 360.0;
+const H: f64 = 508.0;
+const PAD: f64 = 18.0;
+const COVER: f64 = 208.0;
+const ICONS: &str = "Symbols Nerd Font Mono";
+const PROG_X0: f64 = PAD + 44.0;
+const PROG_X1: f64 = W - PAD - 44.0;
+const PROG_Y: f64 = 330.0;
+const CTRL_Y: f64 = 376.0;
+const VOL_Y: f64 = 442.0;
+const CHIP_Y: f64 = 470.0;
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Info {
+    pub player: String,
+    pub status: String,
+    pub artist: String,
+    pub title: String,
+    pub album: String,
+    pub cover: Option<std::path::PathBuf>,
+    pub len: f64,
+    pub pos: f64,
+    pub vol: f64,
+    pub loop_: String,
+    pub shuffle: bool,
+}
+
+enum Ev {
+    Info(Option<Info>, Vec<String>),
+}
+
+fn out(args: &[&str]) -> String {
+    Command::new("playerctl").args(args).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default()
+}
+
+/// "125.4" ou microssegundos -> segundos
+pub fn mmss(secs: f64) -> String {
+    let s = secs.max(0.0) as u64;
+    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, (s / 60) % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+}
+
+/// Linha do `playerctl metadata --format` (campos separados por \x1f) -> Info. Posição e duração chegam em microssegundos.
+pub fn parse_info(line: &str) -> Option<Info> {
+    let f: Vec<&str> = line.trim_end_matches('\n').split('\u{1f}').collect();
+    if f.len() < 11 {
+        return None;
+    }
+    let (status, title) = (f[0], f[2]);
+    if status != "Playing" && status != "Paused" {
+        return None;
+    }
+    let num = |s: &str| s.trim().parse::<f64>().unwrap_or(0.0);
+    Some(Info {
+        status: status.into(),
+        artist: f[1].into(),
+        title: title.into(),
+        album: f[3].into(),
+        cover: crate::controlcenter::cover_path(f[4]),
+        len: num(f[5]) / 1e6,
+        pos: num(f[6]) / 1e6,
+        vol: num(f[7]).clamp(0.0, 1.0),
+        loop_: f[8].into(),
+        shuffle: f[9].eq_ignore_ascii_case("on") || f[9].eq_ignore_ascii_case("true"),
+        player: f[10].into(),
+    })
+}
+
+fn read(player: Option<&str>) -> (Option<Info>, Vec<String>) {
+    let players: Vec<String> = out(&["-l"]).lines().map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
+    let fmt = "{{status}}\u{1f}{{artist}}\u{1f}{{title}}\u{1f}{{album}}\u{1f}{{mpris:artUrl}}\u{1f}{{mpris:length}}\u{1f}{{position}}\u{1f}{{volume}}\u{1f}{{loop}}\u{1f}{{shuffle}}\u{1f}{{playerName}}";
+    let pick = player.filter(|p| players.iter().any(|q| q == p)).map(String::from).or_else(|| {
+        // sem escolha: o que está tocando; senão o primeiro
+        players.iter().find(|p| out(&["-p", p, "status"]).trim() == "Playing").cloned().or_else(|| players.first().cloned())
+    });
+    let info = pick.as_deref().and_then(|p| parse_info(&out(&["-p", p, "metadata", "--format", fmt])).map(|mut i| {
+        i.player = p.to_string();
+        i
+    }));
+    (info, players)
+}
+
+struct Pal {
+    bg: Rgb,
+    surface: Rgb,
+    surface_hi: Rgb,
+    text: Rgb,
+    subtext: Rgb,
+    primary: Rgb,
+    on_primary: Rgb,
+}
+
+fn rgb(m: &palette::Palette, k: &str, d: &str) -> Rgb {
+    let c = crate::lockui::mascot::hex(m.get(k).map(String::as_str).unwrap_or(d));
+    [c[0] as f64 / 255.0, c[1] as f64 / 255.0, c[2] as f64 / 255.0]
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hit {
+    Shuffle,
+    Prev,
+    Play,
+    Next,
+    Loop,
+    Seek,
+    Vol,
+    Chip(usize),
+}
+
+struct App {
+    conn: RustConnection,
+    win: Window,
+    gc: Gcontext,
+    frame: ImageSurface,
+    pal: Pal,
+    font: String,
+    info: Option<Info>,
+    players: Vec<String>,
+    chosen: Arc<Mutex<Option<String>>>,
+    /// instante em que `info.pos` foi lido: a barra anda sozinha entre as leituras
+    read_at: Instant,
+    cover: Option<(std::path::PathBuf, Option<ImageSurface>)>,
+    drag: Option<Hit>,
+    seek_to: Option<f64>,
+    rx: Receiver<Ev>,
+    tx: Sender<Ev>,
+    xstate: xkb::State,
+    hover: Option<Hit>,
+    quit: bool,
+    dirty: bool,
+}
+
+fn ctrl_x(i: usize) -> f64 {
+    W / 2.0 + (i as f64 - 2.0) * 58.0
+}
+
+impl App {
+    fn cur_pos(&self) -> f64 {
+        match (&self.info, self.seek_to) {
+            (_, Some(p)) => p,
+            (Some(i), None) => {
+                let adv = if i.status == "Playing" { self.read_at.elapsed().as_secs_f64() } else { 0.0 };
+                (i.pos + adv).min(if i.len > 0.0 { i.len } else { f64::MAX })
+            }
+            _ => 0.0,
+        }
+    }
+
+    fn hit(&self, x: f64, y: f64) -> Option<Hit> {
+        if (PROG_Y - 14.0..=PROG_Y + 14.0).contains(&y) && (PROG_X0 - 8.0..=PROG_X1 + 8.0).contains(&x) {
+            return Some(Hit::Seek);
+        }
+        if (CTRL_Y - 24.0..=CTRL_Y + 24.0).contains(&y) {
+            for (i, h) in [Hit::Shuffle, Hit::Prev, Hit::Play, Hit::Next, Hit::Loop].into_iter().enumerate() {
+                if (x - ctrl_x(i)).abs() < 28.0 {
+                    return Some(h);
+                }
+            }
+        }
+        if (VOL_Y - 16.0..=VOL_Y + 16.0).contains(&y) && (PROG_X0 - 8.0..=PROG_X1 + 8.0).contains(&x) {
+            return Some(Hit::Vol);
+        }
+        if self.players.len() > 1 && (CHIP_Y..=CHIP_Y + 28.0).contains(&y) {
+            let n = self.players.len().min(4);
+            let cw = (W - 2.0 * PAD) / n as f64;
+            let i = ((x - PAD) / cw) as usize;
+            if x >= PAD && i < n {
+                return Some(Hit::Chip(i));
+            }
+        }
+        None
+    }
+
+    fn pc(&self, args: &[&str]) {
+        let mut a: Vec<String> = vec![];
+        if let Some(i) = &self.info {
+            a.push("-p".into());
+            a.push(i.player.clone());
+        }
+        a.extend(args.iter().map(|s| s.to_string()));
+        let tx = self.tx.clone();
+        let chosen = self.chosen.lock().ok().and_then(|g| g.clone());
+        std::thread::spawn(move || {
+            let _ = Command::new("playerctl").args(&a).stdout(Stdio::null()).stderr(Stdio::null()).status();
+            std::thread::sleep(Duration::from_millis(180));
+            let (i, p) = read(chosen.as_deref());
+            let _ = tx.send(Ev::Info(i, p));
+        });
+    }
+
+    fn set_vol(&mut self, v: f64) {
+        let v = v.clamp(0.0, 1.0);
+        if let Some(i) = &mut self.info {
+            i.vol = v;
+        }
+        self.pc(&["volume", &format!("{v:.2}")]);
+        self.dirty = true;
+    }
+
+    fn seek_x(&mut self, x: f64, commit: bool) {
+        let Some(i) = &self.info else { return };
+        if i.len <= 0.0 {
+            return;
+        }
+        let f = ((x - PROG_X0) / (PROG_X1 - PROG_X0)).clamp(0.0, 1.0);
+        let t = f * i.len;
+        if commit {
+            self.pc(&["position", &format!("{t:.1}")]);
+            if let Some(i) = &mut self.info {
+                i.pos = t;
+            }
+            self.read_at = Instant::now();
+            self.seek_to = None;
+        } else {
+            self.seek_to = Some(t);
+        }
+        self.dirty = true;
+    }
+
+    fn click(&mut self, h: Hit, x: f64) {
+        match h {
+            Hit::Play => self.pc(&["play-pause"]),
+            Hit::Prev => self.pc(&["previous"]),
+            Hit::Next => self.pc(&["next"]),
+            Hit::Shuffle => self.pc(&["shuffle", "toggle"]),
+            Hit::Loop => {
+                let next = match self.info.as_ref().map(|i| i.loop_.as_str()) {
+                    Some("None") => "Playlist",
+                    Some("Playlist") => "Track",
+                    _ => "None",
+                };
+                self.pc(&["loop", next]);
+            }
+            Hit::Seek => {
+                self.drag = Some(Hit::Seek);
+                self.seek_x(x, false);
+            }
+            Hit::Vol => {
+                self.drag = Some(Hit::Vol);
+                self.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0));
+            }
+            Hit::Chip(i) => {
+                if let Some(p) = self.players.get(i).cloned() {
+                    if let Ok(mut g) = self.chosen.lock() {
+                        *g = Some(p.clone());
+                    }
+                    let tx = self.tx.clone();
+                    std::thread::spawn(move || {
+                        let (i, pl) = read(Some(&p));
+                        let _ = tx.send(Ev::Info(i, pl));
+                    });
+                }
+            }
+        }
+        self.dirty = true;
+    }
+
+    fn key(&mut self, kc: u32) {
+        use xkbcommon::xkb::keysyms as k;
+        let code = xkb::Keycode::new(kc);
+        let sym = self.xstate.key_get_one_sym(code).raw();
+        let utf8 = self.xstate.key_get_utf8(code);
+        self.xstate.update_key(code, xkb::KeyDirection::Down);
+        match sym {
+            k::KEY_Escape => self.quit = true,
+            k::KEY_space => self.pc(&["play-pause"]),
+            k::KEY_Left => self.pc(&["position", "5-"]),
+            k::KEY_Right => self.pc(&["position", "5+"]),
+            k::KEY_Up => {
+                let v = self.info.as_ref().map(|i| i.vol).unwrap_or(0.5) + 0.05;
+                self.set_vol(v)
+            }
+            k::KEY_Down => {
+                let v = self.info.as_ref().map(|i| i.vol).unwrap_or(0.5) - 0.05;
+                self.set_vol(v)
+            }
+            _ => match utf8.as_str() {
+                "n" | "N" => self.pc(&["next"]),
+                "p" | "P" => self.pc(&["previous"]),
+                _ => {}
+            },
+        }
+        self.dirty = true;
+    }
+
+    fn load_cover(&mut self) {
+        let want = self.info.as_ref().and_then(|m| m.cover.clone());
+        match (&self.cover, want) {
+            (Some((p, _)), Some(w)) if *p == w => {}
+            (_, Some(w)) => {
+                let surf = image::open(&w).ok().and_then(|i| crate::clippick::bgra(&i.thumbnail(420, 420).to_rgba8()));
+                self.cover = Some((w, surf));
+            }
+            (_, None) => self.cover = None,
+        }
+    }
+
+    fn draw(&mut self) {
+        self.load_cover();
+        let pos = self.cur_pos();
+        let cr = Context::new(&self.frame).unwrap();
+        let p = &self.pal;
+        let font = self.font.clone();
+        let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
+        col(p.bg);
+        let _ = cr.paint();
+        let (cx, cy) = ((W - COVER) / 2.0, PAD);
+        rrect(&cr, cx, cy, COVER, COVER, 22.0);
+        match &self.cover {
+            Some((_, Some(img))) => {
+                cr.save().ok();
+                cr.clip();
+                cr.translate(cx, cy);
+                let k = COVER / img.width().max(1) as f64;
+                cr.scale(k, k);
+                let _ = cr.set_source_surface(img, 0.0, 0.0);
+                let _ = cr.paint();
+                cr.restore().ok();
+            }
+            _ => {
+                col(p.surface);
+                let _ = cr.fill();
+                text_at(&cr, "󰎇", ICONS, W / 2.0, cy + COVER / 2.0 - 36.0, 72.0, p.subtext, 0.8, false, Anchor::Center, false);
+            }
+        }
+        let Some(i) = self.info.clone() else {
+            text_at(&cr, "Nada tocando", &font, W / 2.0, cy + COVER + 24.0, 18.0, p.text, 1.0, true, Anchor::Center, false);
+            text_at(&cr, "Abra um player para controlar aqui", &font, W / 2.0, cy + COVER + 52.0, 12.0, p.subtext, 1.0, false, Anchor::Center, false);
+            return;
+        };
+        let clip_c = |cr: &Context, t: &str, y: f64, px: f64, c: Rgb, bold: bool| {
+            // corta com reticências para caber na largura
+            let max = W - 2.0 * PAD;
+            let width = |x: &str| layout(cr, x, &font, px, bold).pixel_size().0 as f64;
+            let mut txt: String = t.to_string();
+            if width(&txt) > max {
+                let chars: Vec<char> = t.chars().collect();
+                let mut n = chars.len();
+                while n > 1 {
+                    n -= 1;
+                    let cand: String = chars[..n].iter().collect::<String>().trim_end().to_string() + "…";
+                    if width(&cand) <= max {
+                        txt = cand;
+                        break;
+                    }
+                }
+            }
+            text_at(cr, &txt, &font, W / 2.0, y, px, c, 1.0, bold, Anchor::Center, false);
+        };
+        clip_c(&cr, &i.title, cy + COVER + 16.0, 17.0, p.text, true);
+        clip_c(&cr, if i.artist.is_empty() { "—" } else { &i.artist }, cy + COVER + 42.0, 13.0, p.subtext, false);
+        if !i.album.is_empty() {
+            clip_c(&cr, &i.album, cy + COVER + 62.0, 11.0, p.subtext, false);
+        }
+        // progresso
+        let f = if i.len > 0.0 { (pos / i.len).clamp(0.0, 1.0) } else { 0.0 };
+        text_at(&cr, &mmss(pos), &font, PAD, PROG_Y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Left, false);
+        text_at(&cr, &if i.len > 0.0 { mmss(i.len) } else { "ao vivo".into() }, &font, W - PAD, PROG_Y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Right, false);
+        rrect(&cr, PROG_X0, PROG_Y - 3.0, PROG_X1 - PROG_X0, 6.0, 3.0);
+        col(p.surface_hi);
+        let _ = cr.fill();
+        let fx = PROG_X0 + (PROG_X1 - PROG_X0) * f;
+        if fx > PROG_X0 + 1.0 {
+            rrect(&cr, PROG_X0, PROG_Y - 3.0, fx - PROG_X0, 6.0, 3.0);
+            col(p.primary);
+            let _ = cr.fill();
+        }
+        if i.len > 0.0 {
+            cr.arc(fx, PROG_Y, if self.drag == Some(Hit::Seek) || self.hover == Some(Hit::Seek) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
+            col(p.primary);
+            let _ = cr.fill();
+        }
+        // controles
+        let loop_icon = match i.loop_.as_str() {
+            "Track" => "󰑘",
+            _ => "󰑖",
+        };
+        let btns: [(&str, Hit, bool); 5] = [
+            ("󰒟", Hit::Shuffle, i.shuffle),
+            ("󰒮", Hit::Prev, false),
+            (if i.status == "Playing" { "󰏤" } else { "󰐊" }, Hit::Play, true),
+            ("󰒭", Hit::Next, false),
+            (loop_icon, Hit::Loop, i.loop_ == "Track" || i.loop_ == "Playlist"),
+        ];
+        for (n, (ic, h, on)) in btns.iter().enumerate() {
+            let x = ctrl_x(n);
+            let hot = self.hover == Some(*h);
+            if *h == Hit::Play {
+                cr.arc(x, CTRL_Y, 26.0, 0.0, std::f64::consts::TAU);
+                col(if hot { p.text } else { p.primary });
+                let _ = cr.fill();
+                text_at(&cr, ic, ICONS, x, CTRL_Y - 15.0, 30.0, p.on_primary, 1.0, false, Anchor::Center, false);
+            } else {
+                if hot {
+                    cr.arc(x, CTRL_Y, 22.0, 0.0, std::f64::consts::TAU);
+                    col(p.surface_hi);
+                    let _ = cr.fill();
+                }
+                text_at(&cr, ic, ICONS, x, CTRL_Y - 12.0, 24.0, if *on { p.primary } else { p.text }, if *on || hot { 1.0 } else { 0.85 }, false, Anchor::Center, false);
+            }
+        }
+        // volume do player
+        text_at(&cr, if i.vol <= 0.01 { "󰝟" } else { "󰕾" }, ICONS, PAD + 6.0, VOL_Y - 11.0, 20.0, p.subtext, 1.0, false, Anchor::Left, false);
+        rrect(&cr, PROG_X0, VOL_Y - 3.0, PROG_X1 - PROG_X0, 6.0, 3.0);
+        col(p.surface_hi);
+        let _ = cr.fill();
+        let vx = PROG_X0 + (PROG_X1 - PROG_X0) * i.vol;
+        if vx > PROG_X0 + 1.0 {
+            rrect(&cr, PROG_X0, VOL_Y - 3.0, vx - PROG_X0, 6.0, 3.0);
+            col(p.primary);
+            let _ = cr.fill();
+        }
+        cr.arc(vx, VOL_Y, if self.drag == Some(Hit::Vol) || self.hover == Some(Hit::Vol) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
+        col(p.primary);
+        let _ = cr.fill();
+        text_at(&cr, &format!("{}%", (i.vol * 100.0).round() as i32), &font, W - PAD, VOL_Y - 9.0, 12.0, p.text, 1.0, false, Anchor::Right, false);
+        // players
+        if self.players.len() > 1 {
+            let n = self.players.len().min(4);
+            let cw = (W - 2.0 * PAD) / n as f64;
+            for (k, name) in self.players.iter().take(n).enumerate() {
+                let sel = name == &i.player;
+                rrect(&cr, PAD + k as f64 * cw + 2.0, CHIP_Y, cw - 4.0, 28.0, 14.0);
+                col(if sel { p.primary } else if self.hover == Some(Hit::Chip(k)) { p.surface_hi } else { p.surface });
+                let _ = cr.fill();
+                let short = name.split('.').next().unwrap_or(name);
+                text_at(&cr, short, &font, PAD + k as f64 * cw + cw / 2.0, CHIP_Y + 6.0, 12.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
+            }
+        }
+    }
+
+    fn present(&mut self) -> Result<()> {
+        self.frame.flush();
+        let stride = self.frame.stride() as usize;
+        let data = self.frame.data().map_err(|e| anyhow::anyhow!("cairo: {e}"))?;
+        let row = W as usize * 4;
+        let per = (self.conn.maximum_request_bytes().saturating_sub(64) / row).max(1);
+        let depth = self.conn.setup().roots[0].root_depth;
+        let mut y = 0usize;
+        while y < H as usize {
+            let n = per.min(H as usize - y);
+            let mut buf = Vec::with_capacity(n * row);
+            for k in 0..n {
+                buf.extend_from_slice(&data[(y + k) * stride..(y + k) * stride + row]);
+            }
+            self.conn.put_image(ImageFormat::Z_PIXMAP, self.win, self.gc, W as u16, n as u16, 0, y as i16, 0, depth, &buf)?;
+            y += n;
+        }
+        self.conn.flush()?;
+        self.dirty = false;
+        Ok(())
+    }
+}
+
+fn pid_file() -> std::path::PathBuf {
+    std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("serp-mediapanel.pid")
+}
+
+/// Abre o painel; se já estiver aberto, fecha (o mesmo clique abre e fecha).
+pub fn run() -> Result<()> {
+    let s = Settings::load()?;
+    unsafe {
+        libc::setlocale(libc::LC_ALL, c"".as_ptr());
+    }
+    if let Some(pid) = std::fs::read_to_string(pid_file()).ok().and_then(|t| t.trim().parse::<i32>().ok()) {
+        if pid != std::process::id() as i32
+            && std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false)
+            && std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("media")).unwrap_or(false)
+        {
+            unsafe {
+                libc::kill(pid, libc::SIGTERM);
+            }
+            return Ok(());
+        }
+    }
+    std::fs::write(pid_file(), std::process::id().to_string())?;
+    let r = run_inner(&s);
+    let _ = std::fs::remove_file(pid_file());
+    r
+}
+
+fn run_inner(s: &Settings) -> Result<()> {
+    let (conn, sn) = RustConnection::connect(None).context("não consegui conectar ao X (DISPLAY?)")?;
+    let screen = conn.setup().roots[sn].clone();
+    let root = screen.root;
+    let ptr = conn.query_pointer(root)?.reply()?;
+    let (px0, py0) = (ptr.root_x as i32, ptr.root_y as i32);
+    let (mut mx, mut my, mut mw, mut mh) = (0i32, 0i32, screen.width_in_pixels as i32, screen.height_in_pixels as i32);
+    if let Ok(c) = conn.randr_get_monitors(root, true) {
+        if let Ok(r) = c.reply() {
+            // o monitor onde está o mouse (onde você clicou)
+            if let Some(m) = r.monitors.iter().find(|m| px0 >= m.x as i32 && px0 < m.x as i32 + m.width as i32 && py0 >= m.y as i32 && py0 < m.y as i32 + m.height as i32).or(r.monitors.first()) {
+                (mx, my, mw, mh) = (m.x as i32, m.y as i32, m.width as i32, m.height as i32);
+            }
+        }
+    }
+    // abre colado à barra, centralizado no ponto do clique (ou ao lado dela, em barras laterais)
+    let off = (s.bar.width + s.bar.margin) as i32 + 10;
+    let clampx = |x: i32| x.clamp(mx + 8, mx + mw - W as i32 - 8);
+    let clampy = |y: i32| y.clamp(my + 8, my + mh - H as i32 - 8);
+    let (px, py) = match s.bar.position.as_str() {
+        "left" => (mx + off, clampy(py0 - H as i32 / 2)),
+        "right" => (mx + mw - W as i32 - off, clampy(py0 - H as i32 / 2)),
+        "bottom" => (clampx(px0 - W as i32 / 2), my + mh - H as i32 - off),
+        _ => (clampx(px0 - W as i32 / 2), my + off),
+    };
+
+    let (pal_map, _) = palette::resolve(s)?;
+    let pal = Pal {
+        bg: rgb(&pal_map, "bg", "#181825"),
+        surface: rgb(&pal_map, "surface", "#313244"),
+        surface_hi: rgb(&pal_map, "surface_hi", "#45475a"),
+        text: rgb(&pal_map, "text", "#cdd6f4"),
+        subtext: rgb(&pal_map, "subtext", "#a6adc8"),
+        primary: rgb(&pal_map, "primary", "#cba6f7"),
+        on_primary: rgb(&pal_map, "on_primary", "#181825"),
+    };
+    let win = conn.generate_id()?;
+    conn.create_window(
+        x11rb::COPY_DEPTH_FROM_PARENT,
+        win,
+        root,
+        px as i16,
+        py as i16,
+        W as u16,
+        H as u16,
+        0,
+        WindowClass::INPUT_OUTPUT,
+        0,
+        &CreateWindowAux::new().override_redirect(1).background_pixel(screen.black_pixel).event_mask(EventMask::KEY_PRESS | EventMask::KEY_RELEASE | EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION | EventMask::EXPOSURE),
+    )?;
+    conn.change_property8(PropMode::REPLACE, win, AtomEnum::WM_CLASS, AtomEnum::STRING, b"serp-media\0SerpMedia\0")?;
+    let gc = conn.generate_id()?;
+    conn.create_gc(gc, win, &CreateGCAux::new())?;
+    conn.map_window(win)?;
+    conn.flush()?;
+    let mut got = false;
+    let mut last = None;
+    for _ in 0..100 {
+        let st = conn.grab_keyboard(false, win, x11rb::CURRENT_TIME, GrabMode::ASYNC, GrabMode::ASYNC)?.reply()?.status;
+        if st == GrabStatus::SUCCESS {
+            got = true;
+            break;
+        }
+        last = Some(st);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    if !got {
+        bail!("não consegui capturar o teclado ({last:?})");
+    }
+    let _ = conn.grab_pointer(true, win, EventMask::BUTTON_PRESS | EventMask::BUTTON_RELEASE | EventMask::POINTER_MOTION, GrabMode::ASYNC, GrabMode::ASYNC, x11rb::NONE, x11rb::NONE, x11rb::CURRENT_TIME)?.reply();
+
+    let ctx = xkb::Context::new(xkb::CONTEXT_NO_FLAGS);
+    let kn = kb_names();
+    let keymap = xkb::Keymap::new_from_names(&ctx, &kn.rules, &kn.model, &kn.layout, &kn.variant, if kn.options.is_empty() { None } else { Some(kn.options.clone()) }, xkb::KEYMAP_COMPILE_NO_FLAGS)
+        .or_else(|| xkb::Keymap::new_from_names(&ctx, "", "", "us", "", None, xkb::KEYMAP_COMPILE_NO_FLAGS))
+        .context("não consegui montar o mapa de teclas")?;
+    let xstate = xkb::State::new(&keymap);
+
+    let (tx, rx) = channel::<Ev>();
+    let chosen: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+    let (t2, c2) = (tx.clone(), chosen.clone());
+    std::thread::spawn(move || {
+        loop {
+            let sel = c2.lock().ok().and_then(|g| g.clone());
+            let (i, p) = read(sel.as_deref());
+            if t2.send(Ev::Info(i, p)).is_err() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(900));
+        }
+    });
+    let mut app = App {
+        conn,
+        win,
+        gc,
+        frame: ImageSurface::create(Format::Rgb24, W as i32, H as i32)?,
+        pal,
+        font: s.fonts.ui.clone(),
+        info: None,
+        players: vec![],
+        chosen,
+        read_at: Instant::now(),
+        cover: None,
+        drag: None,
+        seek_to: None,
+        rx,
+        tx,
+        xstate,
+        hover: None,
+        quit: false,
+        dirty: true,
+    };
+    let mut moved = Instant::now();
+    let mut tick = Instant::now();
+    while !app.quit {
+        while let Some(ev) = app.conn.poll_for_event()? {
+            match ev {
+                Event::KeyPress(e) => app.key(e.detail as u32),
+                Event::KeyRelease(e) => {
+                    app.xstate.update_key(xkb::Keycode::new(e.detail as u32), xkb::KeyDirection::Up);
+                }
+                Event::ButtonPress(e) => {
+                    let (x, y) = (e.event_x as f64, e.event_y as f64);
+                    if x < 0.0 || y < 0.0 || x > W || y > H {
+                        app.quit = true;
+                        continue;
+                    }
+                    match e.detail {
+                        1 => {
+                            if let Some(h) = app.hit(x, y) {
+                                app.click(h, x);
+                            }
+                        }
+                        4 | 5 => {
+                            if app.hit(x, y) == Some(Hit::Vol) || y > H - 90.0 {
+                                let d = if e.detail == 4 { 0.05 } else { -0.05 };
+                                let v = app.info.as_ref().map(|i| i.vol).unwrap_or(0.5) + d;
+                                app.set_vol(v);
+                            } else if app.hit(x, y) == Some(Hit::Seek) {
+                                app.pc(&["position", if e.detail == 4 { "5+" } else { "5-" }]);
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                Event::ButtonRelease(e) => {
+                    if let Some(d) = app.drag.take() {
+                        if d == Hit::Seek {
+                            app.seek_x(e.event_x as f64, true);
+                        }
+                    }
+                }
+                Event::MotionNotify(e) => {
+                    let x = e.event_x as f64;
+                    match app.drag {
+                        Some(Hit::Seek) => app.seek_x(x, false),
+                        Some(Hit::Vol) => app.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0)),
+                        _ => {
+                            if moved.elapsed() > Duration::from_millis(16) {
+                                moved = Instant::now();
+                                let hv = app.hit(x, e.event_y as f64);
+                                if hv != app.hover {
+                                    app.hover = hv;
+                                    app.dirty = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                Event::Expose(_) => app.dirty = true,
+                _ => {}
+            }
+        }
+        while let Ok(Ev::Info(i, p)) = app.rx.try_recv() {
+            if app.drag.is_none() {
+                app.info = i;
+                app.players = p;
+                app.read_at = Instant::now();
+                app.dirty = true;
+            }
+        }
+        // a barra de progresso anda sozinha enquanto toca
+        if app.info.as_ref().is_some_and(|i| i.status == "Playing") && tick.elapsed() > Duration::from_millis(250) {
+            tick = Instant::now();
+            app.dirty = true;
+        }
+        if app.dirty {
+            app.draw();
+            app.present()?;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let _ = app.conn.ungrab_keyboard(x11rb::CURRENT_TIME);
+    let _ = app.conn.ungrab_pointer(x11rb::CURRENT_TIME);
+    let _ = app.conn.destroy_window(app.win);
+    let _ = app.conn.flush();
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tempos() {
+        assert_eq!(mmss(0.0), "0:00");
+        assert_eq!(mmss(125.4), "2:05");
+        assert_eq!(mmss(3725.0), "1:02:05");
+        assert_eq!(mmss(-3.0), "0:00");
+    }
+
+    #[test]
+    fn le_a_linha_do_playerctl() {
+        let l = "Playing\u{1f}Nirvana\u{1f}Something in the Way\u{1f}Nevermind\u{1f}\u{1f}228000000\u{1f}60500000\u{1f}0.8\u{1f}None\u{1f}Off\u{1f}spotify\n";
+        let i = parse_info(l).unwrap();
+        assert_eq!((i.title.as_str(), i.artist.as_str(), i.album.as_str()), ("Something in the Way", "Nirvana", "Nevermind"));
+        assert_eq!((i.len, i.pos, i.vol), (228.0, 60.5, 0.8));
+        assert!(!i.shuffle && i.status == "Playing" && i.player == "spotify" && i.cover.is_none());
+        let p = parse_info(&l.replace("Playing", "Paused").replace("Off", "On")).unwrap();
+        assert!(p.shuffle && p.status == "Paused");
+        assert!(parse_info(&l.replace("Playing", "Stopped")).is_none());
+        assert!(parse_info("curto").is_none());
+    }
+
+    #[test]
+    fn controles_alinhados() {
+        assert!((ctrl_x(2) - W / 2.0).abs() < 0.01);
+        assert!(ctrl_x(0) > 0.0 && ctrl_x(4) < W);
+    }
+}
