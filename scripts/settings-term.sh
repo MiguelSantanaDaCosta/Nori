@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Terminal flutuante com o `serp` aberto, como um "toggle": 1ª vez abre, depois esconde/mostra (continua rodando).
-SERP="$HOME/.config/bspwm-serp"; S="$SERP/bin/serp"; CLASS=serp-settings
+SERP="$HOME/.config/bspwm-serp"; S="$SERP/bin/serp"; CLASS=serp.settings   # com ponto: o ghostty ignora --class sem ponto (precisa ser um app-id válido)
 W=${SERP_TERM_W:-980}; H=${SERP_TERM_H:-620}
 
 # o nome fica na INSTÂNCIA do WM_CLASS em alguns terminais e na CLASSE em outros: procura nos dois
-id="$(xdotool search --classname "$CLASS" 2>/dev/null | head -n1)"
-[ -n "$id" ] || id="$(xdotool search --class "$CLASS" 2>/dev/null | head -n1)"
+# a janela do terminal que o bspwm conhece (alguns terminais criam uma janela X auxiliar com o mesmo nome)
+id=""
+for cand in $(xdotool search --classname "$CLASS" 2>/dev/null) $(xdotool search --class "$CLASS" 2>/dev/null); do
+  [ -n "$(bspc query -N -n "$(printf '0x%08x' "$cand")" 2>/dev/null)" ] && { id="$cand"; break; }
+done
 if [ -n "$id" ]; then
   n="$(printf '0x%08x' "$id")"
   # escondida → mostra aqui e foca; em foco → esconde; em outro lugar/workspace → traz para o atual
@@ -30,8 +33,8 @@ for pat in "$CLASS" "*:$CLASS"; do
   bspc rule -a "$pat" state=floating focus=on rectangle="${W}x${H}+${x}+${y}"
 done
 case "$(basename "$term")" in
-  ghostty)         setsid -f "$term" --class="$CLASS" -e "$S" ;;
-  kitty|alacritty) setsid -f "$term" --class "$CLASS" -e "$S" ;;
-  foot)            setsid -f "$term" --app-id "$CLASS" "$S" ;;
-  *)               setsid -f "$term" -name "$CLASS" -e "$S" ;;
+  ghostty)         setsid -f "$term" --class="$CLASS" --gtk-single-instance=false -e "$S" >/dev/null 2>&1 ;;
+  kitty|alacritty) setsid -f "$term" --class "$CLASS" -e "$S" >/dev/null 2>&1 ;;
+  foot)            setsid -f "$term" --app-id "$CLASS" "$S" >/dev/null 2>&1 ;;
+  *)               setsid -f "$term" -name "$CLASS" -e "$S" >/dev/null 2>&1 ;;
 esac

@@ -10,6 +10,7 @@ mod display;
 mod night;
 mod vidwall;
 mod lock;
+mod launch;
 mod lockui;
 mod picker;
 mod wallfx;
@@ -111,6 +112,9 @@ enum Cmd {
         #[command(subcommand)]
         cmd: DevCmd,
     },
+    /// (interno) modos extras do launcher: win | ssh | emoji | files | web (protocolo de script do rofi)
+    #[command(hide = true)]
+    Launch { modo: String, arg: Option<String> },
     /// Informações do sistema com o logo do Arch girando em 3D (letras e algarismos, nas cores do tema)
     Fetch {
         /// imprime um quadro só (para o .zshrc/.bashrc) em vez de girar
@@ -544,6 +548,7 @@ fn main() -> Result<()> {
         Some(Cmd::MenuTag) => menutag::daemon()?,
         Some(Cmd::Lock { print }) => lock::run(&s, print)?,
         Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Launch { modo, arg }) => launch::run(&modo, arg.as_deref())?,
         Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only }) => fetch::run(once, seconds, fps, !no_icons, logo_only)?,
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,

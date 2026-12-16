@@ -82,6 +82,17 @@ scan_qr() { # arquivo
   disown
 }
 
+# ── OCR: copia o texto da área (idioma: português + inglês se o tesseract tiver o "por") ──
+scan_ocr() { # arquivo
+  local langs="eng" hint=""
+  tesseract --list-langs 2>/dev/null | grep -qx por && langs="por+eng" || hint=$'\n(para português: instale o pacote tesseract-data-por)'
+  local txt; txt="$(magick "$1" -colorspace Gray -resize 200% -normalize png:- 2>/dev/null | tesseract - - -l "$langs" --psm 6 2>/dev/null | sed -e 's/[[:space:]]*$//' | cat -s)"
+  txt="${txt#"${txt%%[![:space:]]*}"}"
+  if [ -z "$txt" ]; then say "Captura de tela" "Texto" "Nenhum texto encontrado nessa área.$hint"; return; fi
+  printf '%s' "$txt" | xclip -selection clipboard
+  say "Captura de tela" "Texto copiado ($(printf '%s' "$txt" | wc -w) palavras)" "$(printf '%s' "$txt" | head -c 240)$hint"
+}
+
 geom_file="$STATE/last-geometry"
 case "$mode" in
   full) maim "${curs[@]}" "$tmp" || exit 1; action=capture ;;
@@ -97,6 +108,7 @@ case "$mode" in
     [ "$(g video_mic)" = true ] && oargs+=(--mic 1)
     command -v gpu-screen-recorder >/dev/null || command -v ffmpeg >/dev/null && oargs+=(--can-record)
     command -v zbarimg >/dev/null && oargs+=(--can-qr)
+    command -v tesseract >/dev/null && oargs+=(--can-ocr)
     command -v satty >/dev/null && oargs+=(--can-edit)
     [ "$remember" = true ] && [ -s "$geom_file" ] && oargs+=(--geom "$(cat "$geom_file")")
     res="$(python3 "$SERP/scripts/shot_overlay.py" "${oargs[@]}" 2>/dev/null)" || exit 0     # Esc = cancelou
@@ -115,6 +127,7 @@ esac
 [ -s "$tmp" ] || exit 1
 
 [ "$action" = qr ] && { scan_qr "$tmp"; exit 0; }
+[ "$action" = ocr ] && { scan_ocr "$tmp"; exit 0; }
 [ "$action" = edit ] && edit=true
 
 out=""

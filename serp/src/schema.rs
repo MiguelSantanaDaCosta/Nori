@@ -137,6 +137,8 @@ pub const SECTIONS: &[Section] = &[
         f!("launcher.icons", "Mostrar ícones", Bool, "", ""),
         f!("launcher.icon_theme", "Tema de ícones", IconTheme, "", "", ("launcher.icons", "true")),
         f!("launcher.calculator", "Calculadora (Ctrl+Tab)", Bool, "", "Ctrl+Tab no launcher troca para a calculadora (qalc: unidades e moedas, ou avaliador próprio). Super+= abre direto nela"),
+        f!("launcher.extra_modes", "Modos extras (janelas, ssh, emoji, arquivos, web)", Bool, "", "Ctrl+Tab percorre: apps, calculadora, janelas, ssh, emoji, arquivos e web. Atalhos diretos: Super+O janelas · Super+. emoji · Super+/ web · Super+Shift+O arquivos · Super+Ctrl+S ssh"),
+        f!("launcher.web_engine", "  buscador padrão (modo web)", Choice(&["duckduckgo", "google", "brave", "startpage"]), "", "Usado quando você digita sem atalho (g, yt, gh, aw, w, maps, img, cr, tr)", ("launcher.extra_modes", "true")),
         f!("launcher.placeholder", "Texto de ajuda", Text, "", "Texto cinza do campo de busca"),
     ]},
     Section { name: "Tema", fields: &[

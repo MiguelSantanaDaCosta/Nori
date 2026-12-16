@@ -152,6 +152,10 @@ pub struct Launcher {
     pub placeholder: String,
     /// Ctrl+Tab no launcher troca para a calculadora (qalc ou avaliador próprio)
     pub calculator: bool,
+    /// modos extras (Ctrl+Tab): janelas, ssh, emoji, arquivos e web
+    pub extra_modes: bool,
+    /// buscador usado quando você digita sem atalho no modo web: duckduckgo | google | brave | startpage
+    pub web_engine: String,
 }
 impl Default for Launcher {
     fn default() -> Self {
@@ -165,6 +169,8 @@ impl Default for Launcher {
             icon_theme: "Papirus-Dark".into(),
             placeholder: "Pesquise apps ou digite um comando...".into(),
             calculator: true,
+            extra_modes: true,
+            web_engine: "duckduckgo".into(),
         }
     }
 }

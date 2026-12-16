@@ -3,11 +3,11 @@
 
 Mostra a tela congelada (--image) escurecida; a região escolhida fica clara, com alças para
 mover/redimensionar e uma barra de ações. Imprime uma linha em stdout e sai:
-    capture|edit|record|qr  X Y W H  [desk=0|1 mic=0|1]
+    capture|edit|record|qr|ocr  X Y W H  [desk=0|1 mic=0|1]
 Sai com código 1 se cancelado (Esc / botão ✕).
 
 Uso: shot_overlay.py --image F.png [--colors palette.json] [--on-release] [--geom "x y w h"]
-                     [--video] [--desk 1] [--mic 0] [--can-record] [--can-qr] [--can-edit]
+                     [--video] [--desk 1] [--mic 0] [--can-record] [--can-qr] [--can-ocr] [--can-edit]
 """
 import argparse
 import json
@@ -37,6 +37,7 @@ ap.add_argument("--desk", type=int, default=1)
 ap.add_argument("--mic", type=int, default=0)
 ap.add_argument("--can-record", action="store_true")
 ap.add_argument("--can-qr", action="store_true")
+ap.add_argument("--can-ocr", action="store_true")
 ap.add_argument("--can-edit", action="store_true")
 ap.add_argument("--font", default="JetBrainsMono Nerd Font")
 args = ap.parse_args()
@@ -188,6 +189,8 @@ class Overlay(Gtk.Window):
             b.append(Btn("capture", "󰄀  Capturar", 110, primary=True))
             if args.can_edit:
                 b.append(Btn("edit", "󰏫  Editar", 92))
+            if args.can_ocr:
+                b.append(Btn("ocr", "󰗊  Texto", 92))
             if args.can_qr:
                 b.append(Btn("qr", "󰐲  QR", 70))
         b.append(Btn("cancel", "󰅖", 38, danger=True))
@@ -434,6 +437,8 @@ class Overlay(Gtk.Window):
             self.finish("record" if self.video else "capture")
         elif name in ("e", "E") and self.sel and args.can_edit and not self.video:
             self.finish("edit")
+        elif name in ("t", "T") and self.sel and args.can_ocr and not self.video:
+            self.finish("ocr")
         elif name in ("a", "A") and e.state & Gdk.ModifierType.CONTROL_MASK:
             self.sel, self.maxed = (0, 0, IW, IH), True
             self.da.queue_draw()
