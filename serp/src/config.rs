@@ -182,7 +182,55 @@ pub struct Launcher {
     pub hints: bool,
     /// texto no painel lateral (layout "painel"); {user} vira o seu nome
     pub greeting: String,
+    /// estilo pronto (troca todos os campos visuais de uma vez; depois dá para ajustar à vontade)
+    pub preset: String,
 }
+pub const LAUNCHER_PRESETS: &[&str] = &["nori", "minimalista", "compacto", "classico", "spotlight", "grade", "vidro"];
+
+impl Launcher {
+    /// Campos visuais de cada estilo; o resto (ícones do tema, textos, modos extras, buscador) fica como está.
+    pub fn with_preset(&self, name: &str) -> Launcher {
+        let mut l = self.clone();
+        let (layout, cols, avatar, bar, lupa, border, bcol, sel, isz, irad, pad, inp, two, hints, width, rad, op, lines, icons, pos) = match name {
+            "minimalista" => ("lista", 3, false, false, false, 0, "primary", "barra", 28, 10, 10, "top", false, false, 520, 14, 100, 6, true, "center"),
+            "compacto" => ("lista", 3, false, false, true, 1, "outline", "barra", 24, 8, 8, "top", false, false, 460, 12, 100, 7, true, "top"),
+            "classico" => ("lista", 3, false, false, false, 0, "primary", "preenchido", 16, 0, 6, "top", false, false, 700, 0, 100, 12, false, "top"),
+            "spotlight" => ("lista", 3, false, false, true, 0, "primary", "preenchido", 40, 16, 16, "top", true, false, 700, 24, 96, 6, true, "top"),
+            "grade" => ("grade", 4, true, true, true, 2, "primary", "contorno", 56, 16, 14, "top", false, true, 760, 26, 100, 3, true, "center"),
+            "vidro" => ("painel", 3, true, true, true, 1, "outline", "preenchido", 32, 16, 16, "top", true, true, 620, 28, 78, 9, true, "center"),
+            _ => ("painel", 3, true, true, true, 2, "primary", "preenchido", 32, 12, 14, "top", true, true, 620, 18, 100, 8, true, "center"),
+        };
+        l.layout = layout.into();
+        l.columns = cols;
+        l.avatar = avatar;
+        l.mode_bar = bar;
+        l.search_icon = lupa;
+        l.border = border;
+        l.border_color = bcol.into();
+        l.selected = sel.into();
+        l.icon_size = isz;
+        l.item_radius = irad;
+        l.padding = pad;
+        l.input_position = inp.into();
+        l.two_line = two;
+        l.hints = hints;
+        l.width = width;
+        l.radius = rad;
+        l.opacity = op;
+        l.lines = lines;
+        l.icons = icons;
+        l.position = pos.into();
+        l.font_size = 0;
+        l.preset = name.into();
+        l
+    }
+
+    /// Os campos visuais ainda batem com o preset escolhido?
+    pub fn matches_preset(&self) -> bool {
+        *self == self.with_preset(&self.preset)
+    }
+}
+
 impl Default for Launcher {
     fn default() -> Self {
         Self {
@@ -213,6 +261,7 @@ impl Default for Launcher {
             two_line: true,
             hints: true,
             greeting: "Olá, {user}".into(),
+            preset: "nori".into(),
         }
     }
 }
@@ -1004,10 +1053,40 @@ impl Settings {
         };
         obj.insert((*last).to_string(), new);
         *self = serde_json::from_value(root).context("valor inválido")?;
+        if path == "launcher.preset" {
+            let name = if LAUNCHER_PRESETS.contains(&self.launcher.preset.as_str()) { self.launcher.preset.clone() } else { "nori".into() };
+            self.launcher = self.launcher.with_preset(&name);
+        }
         if path == "motion.preset" {
             let name = self.motion.preset.clone();
             self.apply_motion_preset(&name);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod launcher_preset_tests {
+    use super::*;
+
+    #[test]
+    fn presets_trocam_o_visual_e_preservam_o_resto() {
+        let mut base = Launcher::default();
+        base.placeholder = "meu texto".into();
+        base.web_engine = "google".into();
+        for p in LAUNCHER_PRESETS {
+            let l = base.with_preset(p);
+            assert_eq!(l.placeholder, "meu texto");
+            assert_eq!(l.web_engine, "google");
+            assert!(l.matches_preset(), "{p}");
+            assert_eq!(l.preset, *p);
+        }
+        assert_eq!(base.with_preset("minimalista").layout, "lista");
+        assert!(!base.with_preset("minimalista").mode_bar);
+        assert_eq!(base.with_preset("grade").layout, "grade");
+        let mut x = base.with_preset("compacto");
+        x.width = 999;
+        assert!(!x.matches_preset());
+        assert_eq!(Launcher::default(), Launcher::default().with_preset("nori"), "o padrão É o preset nori");
     }
 }

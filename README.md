@@ -319,7 +319,7 @@ O perfil é uma camada por cima do `settings.toml`, que nunca é alterado. `nori
   rápido alterna para a janela anterior.
 - **Terminal suspenso** (`Super+\``): desce do topo e some com a mesma tecla.
 - **Launcher** (`Alt+Space`), temático do Nori por padrão: **painel lateral** com a iguana inteira e saudação, descrição de cada app, mais usados primeiro, busca aproximada (fuzzy), dicas de teclas, borda de destaque e barra de modos; bem
-  personalizável em *Launcher*: lista ou **grade**, colunas, tamanho dos ícones, borda e cor, item selecionado (preenchido, barra ou
+  personalizável em *Launcher*, com **estilos prontos** (`nori`, `minimalista`, `compacto`, `classico` estilo dmenu, `spotlight`, `grade`, `vidro`; `serp set launcher.preset minimalista`) para ajustar depois: lista ou **grade**, colunas, tamanho dos ícones, borda e cor, item selecionado (preenchido, barra ou
   contorno), arredondamento, espaçamento, fonte, campo de busca em cima/embaixo, avatar, lupa e barra de modos. Modos: janelas, emoji, busca na web (`g`, `yt`, `gh`, `aw`, `w`, `maps`…), arquivos (`fd`) e servidores
   SSH; os extras ligam em *Launcher*.
 - **OCR**: no overlay da captura (`Super+Shift+S`), o botão/tecla `T` copia o texto da área (tesseract; para português instale

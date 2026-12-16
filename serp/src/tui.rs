@@ -1290,6 +1290,10 @@ impl App {
             let lig = if crate::themes::has_ligatures(&v) { "  ✔lig" } else { "" };
             return (format!("{v}{lig}"), Style::new().fg(self.accent));
         }
+        if f.path == "launcher.preset" {
+            let tag = if self.s.launcher.matches_preset() { String::new() } else { "  (personalizado)".to_string() };
+            return (format!("◀ {v} ▶{tag}"), Style::new().fg(self.accent));
+        }
         if f.path == "motion.preset" {
             let tag = if self.s.motion.matches_preset() { String::new() } else { "  (personalizado)".to_string() };
             return (format!("◀ {v} ▶{tag}"), Style::new().fg(self.accent));

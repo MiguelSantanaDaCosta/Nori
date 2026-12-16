@@ -134,6 +134,7 @@ pub const SECTIONS: &[Section] = &[
         f!("bar.modules.battery", "Módulo: bateria", Bool, "", "Só aparece se houver bateria"),
     ]},
     Section { name: "Launcher", fields: &[
+        f!("launcher.preset", "Estilo pronto", Choice(crate::config::LAUNCHER_PRESETS), "", "nori (padrão) · minimalista · compacto · classico (estilo dmenu) · spotlight · grade · vidro. Troca todos os campos visuais de uma vez; depois você ajusta o que quiser"),
         f!("launcher.position", "Posição", Choice(LPOS), "", ""),
         f!("launcher.width", "Largura", Int { min: 300, max: 1400, step: 20 }, "px", ""),
         f!("launcher.lines", "Linhas visíveis", Int { min: 3, max: 15, step: 1 }, "", ""),
