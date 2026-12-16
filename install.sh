@@ -1,49 +1,348 @@
 #!/usr/bin/env bash
-# install.sh [bspwm] [terminals] [gtk]   (sem argumentos = bspwm)
-#   bspwm      liga ~/.config/bspwm -> este repo (backup do anterior)
-#   terminals  adiciona include do tema em kitty e ghostty (backup antes)
+# Nori — instalador.
+#
+#   ./install.sh [opções] [módulos]          (sem módulos = bspwm)
+#
+# Módulos:
+#   bspwm      compila o serp, gera as configs e liga ~/.config/bspwm a este repositório (backup do anterior)
+#   terminals  inclui o tema gerado no kitty e no ghostty (backup antes)
 #   gtk        liga gtk-3.0/gtk.css e gtk-4.0/gtk.css ao tema gerado (backup antes)
-# Todo o resto (sxhkd, picom, eww, rofi, dunst) é chamado por caminho absoluto
-# pelo bspwmrc, então não mexe em nenhuma config que o seu Hyprland use.
+#
+# Opções:
+#   --deps       instala as dependências: Arch (pacman + AUR via yay/paru), Debian/Ubuntu (apt) e Fedora (dnf);
+#                o que não existe nos repositórios (eww, matugen) é compilado com cargo, e o Rust ≥ 1.85 vem do rustup se faltar
+#   --check      só confere o que está instalado e o que falta (não altera nada)
+#   --dry-run    mostra o que seria feito, sem fazer
+#   --no-build   não compila (usa o bin/serp que já existe)
+#   --uninstall  remove os links criados por este instalador (as configs e os backups ficam)
+#   -y, --yes    não pergunta nada
+#   -h, --help   esta ajuda
+#
+# Tudo é chamado por caminho absoluto pelo bspwmrc, então nada aqui mexe nas configs de outro WM (Hyprland, i3…).
 set -euo pipefail
-SERP="$HOME/.config/bspwm-serp"
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+NORI="$HOME/.config/bspwm-serp"          # a raiz que o serp procura por padrão (SERP_DIR muda isso)
 TS="$(date +%Y%m%d-%H%M%S)"
 BK="$HOME/.config/bspwm-serp-backup-$TS"
+DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0
+MODULES=()
 
-backup() { [ -e "$1" ] || [ -L "$1" ] || return 0; mkdir -p "$BK"; mv "$1" "$BK/$(echo "$1" | tr / _)"; echo "backup: $1 -> $BK"; }
-append_once() { grep -qF "$2" "$1" 2>/dev/null || { cp -n "$1" "$BK/$(echo "$1" | tr / _)" 2>/dev/null || true; printf '\n%s\n' "$2" >> "$1"; echo "ok: $1"; }; }
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' Z=$'\e[0m'; else B= G= Y= R= D= Z=; fi
+say()  { printf '%s\n' "$*"; }
+ok()   { printf '%s✔%s %s\n' "$G" "$Z" "$*"; }
+warn() { printf '%s!%s %s\n' "$Y" "$Z" "$*"; }
+err()  { printf '%s✘%s %s\n' "$R" "$Z" "$*" >&2; }
+step() { printf '\n%s%s%s\n' "$B" "$*" "$Z"; }
+# executa (ou só mostra, no --dry-run)
+run()  { if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s %s\n' "$D" "$Z" "$*"; else "$@"; fi; }
+ask()  { [ "$YES" = 1 ] && return 0; read -r -p "$1 [s/N] " a; [[ "$a" =~ ^[sSyY] ]]; }
+
+usage() { sed -n '2,24p' "$0" | sed 's/^# \{0,1\}//'; }
+
+# ───────────────────────── distribuição ─────────────────────────
+# FAMILY = arch | debian | fedora | unknown  (lê o /etc/os-release; NORI_OS_RELEASE aponta outro arquivo, para testes)
+detect_family() {
+  local f="${NORI_OS_RELEASE:-/etc/os-release}" id="" like=""
+  if [ -r "$f" ]; then id="$(. "$f"; echo "${ID:-}")"; like="$(. "$f"; echo "${ID_LIKE:-}")"; fi
+  case " $id $like " in
+    *" arch "*|*" manjaro "*|*" endeavouros "*|*" cachyos "*) FAMILY=arch ;;
+    *" debian "*|*" ubuntu "*|*" linuxmint "*|*" pop "*|*" raspbian "*|*" kali "*) FAMILY=debian ;;
+    *" fedora "*|*" rhel "*|*" centos "*|*" rocky "*|*" almalinux "*|*" nobara "*) FAMILY=fedora ;;
+    *) FAMILY=unknown ;;
+  esac
+  DISTRO_NAME="${id:-?}"
+}
+
+
+
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# ───────────────────────── dependências ─────────────────────────
+# comando|obrigatório|pacote no Arch|no Debian/Ubuntu|no Fedora     ("-" = não há nos repositórios: o instalador compila)
+DEPS_TABLE=(
+  "bspwm|1|bspwm|bspwm|bspwm"
+  "sxhkd|1|sxhkd|sxhkd|sxhkd"
+  "picom|1|picom|picom|picom"
+  "eww|1|eww|-|-"
+  "rofi|1|rofi|rofi|rofi"
+  "dunst|1|dunst|dunst|dunst"
+  "feh|1|feh|feh|feh"
+  "xrandr|1|xorg-xrandr|x11-xserver-utils|xrandr"
+  "xprop|1|xorg-xprop|x11-utils|xprop"
+  "xset|1|xorg-xset|x11-xserver-utils|xset"
+  "setxkbmap|1|xorg-setxkbmap|x11-xkb-utils|setxkbmap"
+  "xclip|1|xclip|xclip|xclip"
+  "xdotool|1|xdotool|xdotool|xdotool"
+  "jq|1|jq|jq|jq"
+  "magick|1|imagemagick|imagemagick|ImageMagick"
+  "ffmpeg|1|ffmpeg|ffmpeg|ffmpeg-free"
+  "notify-send|1|libnotify|libnotify-bin|libnotify"
+  "xss-lock|1|xss-lock|xss-lock|xss-lock"
+  "i3lock|1|i3lock-color|i3lock|i3lock"
+  "matugen|0|matugen|-|-"
+  "redshift|0|redshift|redshift|redshift"
+  "maim|0|maim|maim|maim"
+  "satty|0|satty|-|-"
+  "zbarimg|0|zbar|zbar-tools|zbar"
+  "playerctl|0|playerctl|playerctl|playerctl"
+  "pamixer|0|pamixer|pamixer|pamixer"
+  "brightnessctl|0|brightnessctl|brightnessctl|brightnessctl"
+  "qalc|0|libqalculate|qalc|libqalculate"
+  "mpv|0|mpv|mpv|mpv"
+  "xwinwrap|0|xwinwrap|-|-"
+  "gpu-screen-recorder|0|gpu-screen-recorder|-|-"
+)
+# bibliotecas e ferramentas para COMPILAR o serp (e o eww), por distribuição
+LIBS_arch=(rust cairo pango libxkbcommon pam fontconfig base-devel python python-gobject ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono)
+LIBS_debian=(build-essential pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 fonts-jetbrains-mono curl xz-utils git)
+LIBS_fedora=(gcc pkgconf-pkg-config cairo-devel pango-devel libxkbcommon-devel pam-devel fontconfig-devel python3 python3-gobject python3-cairo gtk3 jetbrains-mono-fonts curl xz git)
+# extras só para compilar o eww (GTK3)
+EWW_LIBS_debian=(libgtk-3-dev libgdk-pixbuf-2.0-dev libglib2.0-dev)
+EWW_LIBS_fedora=(gtk3-devel gdk-pixbuf2-devel glib2-devel)
+MIN_RUST="1.85"      # edição 2024
+EWW_TAG="v0.5.0"     # a versão para a qual a barra foi escrita
+
+pkg_of() {           # pkg_of "<linha da tabela>"  → pacote da família atual (ou "-")
+  local c r a d f; IFS='|' read -r c r a d f <<<"$1"
+  case "$FAMILY" in arch) echo "$a" ;; debian) echo "$d" ;; fedora) echo "$f" ;; *) echo "-" ;; esac
+}
+# NORI_FORCE_MISSING="eww matugen" finge que esses comandos não existem (para testar as mensagens)
+cmd_ok() { case " ${NORI_FORCE_MISSING:-} " in *" $1 "*) return 1 ;; esac; if [ "$1" = magick ]; then have magick || have convert; else have "$1"; fi; }
+
+rust_ok() {
+  case " ${NORI_FORCE_MISSING:-} " in *" rust "*) return 1 ;; esac
+  have cargo && have rustc || return 1
+  local v; v="$(rustc --version 2>/dev/null | awk '{print $2}')"
+  [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$MIN_RUST" "$v" | sort -V | head -1)" = "$MIN_RUST" ]
+}
+
+check_deps() {
+  step "Dependências  ($DISTRO_NAME → $FAMILY)"
+  MISS_REQ=() MISS_SRC=()
+  local e c r p
+  for e in "${DEPS_TABLE[@]}"; do
+    IFS='|' read -r c r _ <<<"$e"; p="$(pkg_of "$e")"
+    if cmd_ok "$c"; then
+      ok "$c"
+    else
+      local how="pacote: $p"; [ "$p" = "-" ] && how="não está nos repositórios — o instalador compila (./install.sh --deps)"
+      [ "$FAMILY" = unknown ] && how="instale pelo gerenciador da sua distribuição"
+      if [ "$r" = 1 ]; then err "$c  (obrigatório · $how)"; MISS_REQ+=("$c"); else warn "$c  (opcional · $how)"; fi
+      [ "$p" = "-" ] && MISS_SRC+=("$c")
+    fi
+  done
+  if rust_ok; then ok "rust $(rustc --version | awk '{print $2}')"; else
+    err "rust ≥ $MIN_RUST  (obrigatório · $(have rustc && echo "encontrei $(rustc --version | awk '{print $2}'), antigo demais" || echo "não encontrado") — ./install.sh --deps instala pelo rustup)"; MISS_REQ+=(rust)
+  fi
+  for lib in cairo pangocairo xkbcommon; do
+    if pkg-config --exists "$lib" 2>/dev/null; then ok "lib$lib"; else err "lib$lib  (obrigatória para compilar)"; MISS_REQ+=("lib$lib"); fi
+  done
+  [ -e /usr/include/security/pam_appl.h ] && ok "libpam (cabeçalhos)" || { err "libpam (cabeçalhos)  (obrigatória para compilar)"; MISS_REQ+=(libpam); }
+  local fonts; fonts="$(fc-list 2>/dev/null || true)"
+  grep -qi "Symbols Nerd Font\|Nerd Font" <<<"$fonts" && ok "Nerd Font" || warn "nenhuma Nerd Font encontrada (os ícones da barra dependem dela; --deps baixa a Symbols Nerd Font)"
+  if have i3lock && ! i3lock --version 2>&1 | grep -qi "\.c\.\|color"; then
+    warn "i3lock simples (não é o -color): o bloqueio do Nori usa a tela própria, o i3lock só é o plano B (visual básico)"
+  fi
+  local pv; pv="$(picom --version 2>/dev/null | sed 's/^v//' | cut -d. -f1 | grep -o '^[0-9]*' || true)"
+  if [ -n "$pv" ] && [ "$pv" -lt 12 ]; then warn "picom $pv é antigo: as animações precisam do picom ≥ 12 (compile o do GitHub: yshui/picom); o resto funciona"; fi
+  say ""
+  if [ "${#MISS_REQ[@]}" -eq 0 ]; then ok "tudo o que é obrigatório está instalado"; else err "faltam ${#MISS_REQ[@]} item(ns) obrigatório(s): ${MISS_REQ[*]}"; fi
+  [ "${#MISS_REQ[@]}" -eq 0 ]
+}
+
+# ───────────────────────── instalação das dependências ─────────────────────────
+distro_packages() {  # imprime os pacotes (repositório oficial) da família atual, sem o que não existe lá
+  local e p out=()
+  for e in "${DEPS_TABLE[@]}"; do p="$(pkg_of "$e")"; [ "$p" = "-" ] || out+=("$p"); done
+  printf '%s\n' "${out[@]}" | sort -u
+}
+
+install_rust() {
+  rust_ok && return 0
+  warn "rust ≥ $MIN_RUST não encontrado (o pacote da distribuição costuma ser antigo)"
+  if ask "Instalar o Rust pelo rustup (https://sh.rustup.rs) na sua pasta pessoal?"; then
+    if [ "$DRY" = 1 ]; then say "${D}[dry-run]${Z} curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal"; else
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal
+      # shellcheck disable=SC1091
+      . "$HOME/.cargo/env"
+    fi
+  else
+    err "sem o Rust ≥ $MIN_RUST não dá para compilar o serp"; exit 1
+  fi
+}
+
+cargo_tool() {       # cargo_tool <comando> <args do cargo install…>
+  local cmd="$1"; shift
+  cmd_ok "$cmd" && return 0
+  step "Compilando $cmd (cargo — leva alguns minutos)"
+  run cargo install --locked "$@" || { warn "não consegui compilar $cmd; veja a mensagem acima"; return 0; }
+  run mkdir -p "$HOME/.local/bin"
+  [ -x "$HOME/.cargo/bin/$cmd" ] && run ln -sf "$HOME/.cargo/bin/$cmd" "$HOME/.local/bin/$cmd"
+  return 0
+}
+
+symbols_font() {     # Arch tem pacote; nas outras, baixa só a Symbols Nerd Font (~3 MB)
+  fc-list 2>/dev/null | grep -qi "Symbols Nerd Font" && return 0
+  [ "$FAMILY" = arch ] && return 0
+  step "Fonte de ícones (Symbols Nerd Font)"
+  local d="$HOME/.local/share/fonts/nori"; run mkdir -p "$d"
+  if [ "$DRY" = 1 ]; then say "${D}[dry-run]${Z} baixar NerdFontsSymbolsOnly.tar.xz do GitHub (ryanoasis/nerd-fonts) para $d e rodar fc-cache"; return 0; fi
+  local tmp; tmp="$(mktemp -d)"
+  if curl -fsSL "https://github.com/ryanoasis/nerd-fonts/releases/latest/download/NerdFontsSymbolsOnly.tar.xz" -o "$tmp/s.tar.xz" && tar -xJf "$tmp/s.tar.xz" -C "$d" --wildcards '*.ttf' 2>/dev/null; then
+    fc-cache -f "$d" >/dev/null 2>&1 || true; ok "fonte instalada em $d"
+  else warn "não consegui baixar a fonte; instale uma Nerd Font à mão (nerdfonts.com)"; fi
+  rm -rf "$tmp"
+}
+
+install_deps() {
+  step "Instalando dependências  ($DISTRO_NAME → $FAMILY)"
+  local libs=() pk=()
+  case "$FAMILY" in
+    arch)
+      mapfile -t pk < <(distro_packages | grep -vx 'eww\|matugen\|i3lock-color\|satty\|xwinwrap\|gpu-screen-recorder')
+      run sudo pacman -S --needed --noconfirm "${pk[@]}" "${LIBS_arch[@]}" || warn "o pacman reclamou de algum pacote; confira acima"
+      local aur=() p
+      for p in eww matugen i3lock-color xwinwrap gpu-screen-recorder satty; do have "$p" || pacman -Qq "$p" >/dev/null 2>&1 || aur+=("$p"); done
+      if [ "${#aur[@]}" -gt 0 ]; then
+        if have yay; then run yay -S --needed --noconfirm "${aur[@]}"
+        elif have paru; then run paru -S --needed --noconfirm "${aur[@]}"
+        else warn "pacotes do AUR que faltam: ${aur[*]}"; say "  instale com um helper (yay/paru):  yay -S ${aur[*]}"; fi
+      fi ;;
+    debian)
+      mapfile -t pk < <(distro_packages)
+      run sudo apt-get update
+      run sudo apt-get install -y "${pk[@]}" "${LIBS_debian[@]}" "${EWW_LIBS_debian[@]}" || warn "o apt reclamou de algum pacote; confira acima (alguns nomes mudam entre versões)" ;;
+    fedora)
+      mapfile -t pk < <(distro_packages)
+      run sudo dnf install -y "${pk[@]}" "${LIBS_fedora[@]}" "${EWW_LIBS_fedora[@]}" || warn "o dnf reclamou de algum pacote; confira acima (o ffmpeg completo exige o RPM Fusion)" ;;
+    *)
+      warn "distribuição não reconhecida: instale à mão o que ./install.sh --check apontar"
+      return 0 ;;
+  esac
+  symbols_font
+  if [ "$FAMILY" != arch ]; then
+    install_rust
+    export PATH="$HOME/.cargo/bin:$PATH"
+    cmd_ok eww     || cargo_tool eww --git https://github.com/elkowar/eww --tag "$EWW_TAG" --no-default-features --features x11 eww
+    cmd_ok matugen || cargo_tool matugen matugen
+  elif ! rust_ok; then install_rust; fi
+}
+
+# ───────────────────────── etapas ─────────────────────────
+backup() {
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  run mkdir -p "$BK"
+  run mv "$1" "$BK/$(echo "$1" | tr / _)"
+  say "  backup: $1 → $BK"
+}
+append_once() {
+  grep -qF "$2" "$1" 2>/dev/null && { say "  já está: $1"; return 0; }
+  run mkdir -p "$(dirname "$1")" "$BK"
+  [ -f "$1" ] && run cp -n "$1" "$BK/$(echo "$1" | tr / _)" || true
+  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s acrescentar em %s: %s\n' "$D" "$Z" "$1" "$2"; else printf '\n%s\n' "$2" >> "$1"; fi
+  ok "$1"
+}
+
+# o serp procura o rice em ~/.config/bspwm-serp: se o repositório foi clonado em outro lugar, liga para lá
+ensure_home() {
+  step "Pasta do projeto"
+  if [ "$HERE" = "$NORI" ]; then ok "$NORI"; return; fi
+  if [ -L "$NORI" ] && [ "$(readlink -f "$NORI")" = "$HERE" ]; then ok "$NORI → $HERE"; return; fi
+  if [ -e "$NORI" ]; then
+    err "$NORI já existe e não é este repositório."
+    say "  mova-o (mv $NORI $NORI.antigo) ou clone o Nori direto em $NORI"
+    exit 1
+  fi
+  run mkdir -p "$(dirname "$NORI")"
+  run ln -s "$HERE" "$NORI"
+  ok "$NORI → $HERE"
+}
 
 do_build() {
-  chmod +x "$SERP/bspwm/bspwmrc" "$SERP"/scripts/*.sh "$SERP"/eww/scripts/*.sh "$SERP/install.sh"
-  command -v cargo >/dev/null || { echo "cargo não encontrado (instale rust)"; exit 1; }
-  (cd "$SERP/serp" && cargo build --release)
-  mkdir -p "$SERP/bin"
-  ln -sf "$SERP/serp/target/release/serp" "$SERP/bin/serp"
-  mkdir -p "$HOME/.local/bin"
-  ln -sf "$SERP/bin/serp" "$HOME/.local/bin/serp"
-  "$SERP/bin/serp" apply --no-reload
-  echo "ok: $SERP/bin/serp (gera as configs; rode 'serp' para configurar)"
+  step "Compilando o serp (Rust)"
+  run chmod +x "$HERE/bspwm/bspwmrc" "$HERE/install.sh" "$HERE"/scripts/*.sh "$HERE"/eww/scripts/*.sh
+  if [ "$BUILD" = 1 ]; then
+    have cargo || { err "cargo não encontrado (instale o Rust: ./install.sh --deps  ou  https://rustup.rs)"; exit 1; }
+    ( cd "$HERE/serp" && run cargo build --release )
+  fi
+  run mkdir -p "$HERE/bin" "$HOME/.local/bin"
+  run ln -sf "$HERE/serp/target/release/serp" "$HERE/bin/serp"
+  run ln -sf "$HERE/bin/serp" "$HOME/.local/bin/serp"
+  run ln -sf "$HERE/bin/serp" "$HOME/.local/bin/nori"
+  ok "comandos: serp e nori (em ~/.local/bin)"
+  case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin não está no seu PATH; acrescente ao seu shell:  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac
+  [ -f "$HERE/settings.toml" ] || { run cp "$HERE/settings.example.toml" "$HERE/settings.toml"; ok "settings.toml criado a partir do exemplo"; }
+  if [ "$DRY" = 0 ]; then "$HERE/bin/serp" apply --no-reload >/dev/null && ok "configs geradas (serp apply)"; else run "$HERE/bin/serp" apply --no-reload; fi
 }
+
 do_bspwm() {
   do_build
-  [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$SERP/bspwm" ] && { echo "bspwm já ligado"; return; }
-  backup "$HOME/.config/bspwm"
-  ln -s "$SERP/bspwm" "$HOME/.config/bspwm"
-  echo "ok: ~/.config/bspwm -> $SERP/bspwm"
+  step "bspwm"
+  if [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$HERE/bspwm" ]; then ok "~/.config/bspwm já aponta para o Nori"; else
+    backup "$HOME/.config/bspwm"
+    run ln -s "$HERE/bspwm" "$HOME/.config/bspwm"
+    ok "~/.config/bspwm → $HERE/bspwm"
+  fi
+  if [ -e /usr/share/xsessions/bspwm.desktop ]; then ok "sessão bspwm disponível no login"; else warn "não achei /usr/share/xsessions/bspwm.desktop: o pacote bspwm cria; sem ele, inicie com  startx (exec bspwm no ~/.xinitrc)"; fi
 }
+
 do_terminals() {
-  mkdir -p "$BK"
-  append_once "$HOME/.config/kitty/kitty.conf"   "include $SERP/generated/kitty-colors.conf"
-  append_once "$HOME/.config/ghostty/config"     "config-file = $SERP/generated/ghostty-colors"
+  step "Terminais"
+  run mkdir -p "$BK"
+  append_once "$HOME/.config/kitty/kitty.conf" "include $HERE/generated/kitty-colors.conf"
+  append_once "$HOME/.config/ghostty/config"   "config-file = $HERE/generated/ghostty-colors"
 }
+
 do_gtk() {
+  step "GTK"
   for v in 3.0 4.0; do
     f="$HOME/.config/gtk-$v/gtk.css"
-    [ "$(readlink -f "$f" 2>/dev/null)" = "$SERP/generated/gtk.css" ] && continue
-    backup "$f"; ln -s "$SERP/generated/gtk.css" "$f"; echo "ok: $f"
+    [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/gtk.css" ] && { say "  já está: $f"; continue; }
+    backup "$f"; run mkdir -p "$(dirname "$f")"; run ln -s "$HERE/generated/gtk.css" "$f"; ok "$f"
   done
 }
 
-[ $# -eq 0 ] && set -- bspwm
-for a in "$@"; do case "$a" in bspwm) do_bspwm;; terminals) do_terminals;; gtk) do_gtk;; *) echo "opção desconhecida: $a"; exit 1;; esac; done
-echo "Pronto. Abra o configurador com: serp   (escolha um wallpaper em Tema > Escolher wallpaper)"
+do_uninstall() {
+  step "Removendo os links do Nori"
+  for l in "$HOME/.local/bin/serp" "$HOME/.local/bin/nori"; do [ -L "$l" ] && { run rm -f "$l"; ok "removido $l"; }; done
+  if [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$HERE/bspwm" ]; then
+    run rm -f "$HOME/.config/bspwm"; ok "removido ~/.config/bspwm"
+    local last; last="$(ls -dt "$HOME"/.config/bspwm-serp-backup-* 2>/dev/null | head -1 || true)"
+    [ -n "$last" ] && say "  o seu bspwm anterior está em $last (arquivo *_bspwm)"
+  fi
+  say "As configs (settings.toml, generated/) e os backups ficaram. Apague a pasta do projeto à mão se quiser."
+}
+
+# ───────────────────────── principal ─────────────────────────
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --deps) DEPS=1 ;; --check) CHECK=1 ;; --dry-run|-n) DRY=1 ;; --no-build) BUILD=0 ;; --uninstall) UNINSTALL=1 ;;
+    -y|--yes) YES=1 ;; -h|--help) usage; exit 0 ;;
+    bspwm|terminals|gtk) MODULES+=("$1") ;;
+    *) err "opção desconhecida: $1"; usage; exit 1 ;;
+  esac
+  shift
+done
+[ "${#MODULES[@]}" -gt 0 ] || MODULES=(bspwm)
+
+detect_family
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+say "${B}Nori${Z} — instalador"
+[ "$DRY" = 1 ] && warn "modo --dry-run: nada será alterado"
+
+if [ "$UNINSTALL" = 1 ]; then do_uninstall; exit 0; fi
+if [ "$CHECK" = 1 ]; then check_deps && exit 0 || exit 1; fi
+if [ "$DEPS" = 1 ]; then install_deps; fi
+if ! check_deps; then
+  say ""
+  say "Instale o que falta (no Arch:  ./install.sh --deps) e rode de novo."
+  [ "$DRY" = 1 ] || exit 1
+fi
+ensure_home
+for m in "${MODULES[@]}"; do "do_$m"; done
+step "Pronto"
+say "  • Abra o configurador:      ${B}nori${Z}   (ou serp)   — ${B}s${Z} salva e aplica"
+say "  • Escolha um wallpaper:     ${B}Super+W${Z}   (as cores do tema vêm dele)"
+say "  • Confira a instalação:     ${B}serp doctor${Z}"
+say "  • Escolha \"bspwm\" na tela de login e entre."
