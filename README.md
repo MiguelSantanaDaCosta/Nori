@@ -310,6 +310,13 @@ Em *Tema por horário*: claro de dia e escuro à noite (horários seus, o padrã
 (arquivo, ou uma pasta para sortear) e a **luz noturna** acompanhando o mesmo relógio. É uma camada por cima do seu tema: o
 `settings.toml` não muda. `Super+Ctrl+T` troca à mão até a próxima virada. `nori schedule status|now`.
 
+### Menu de energia — `Super+Shift+E`
+
+Painel no mesmo estilo da central (`Super+C`), com a **Nori** (dorme ao passar sobre suspender/desligar e fica brava quando você arma uma
+ação), saudação, tempo ligado e quantas janelas estão abertas. Cartões: **Bloquear, Suspender, Hibernar** (só se o sistema suportar),
+**Encerrar sessão, Reiniciar e Desligar**. As quatro últimas pedem confirmação (um segundo toque ou Enter, com contagem de 5 s e a Nori
+brava), desligável em *Menu de energia*. Atalhos: `L S H E R P`, setas e Enter. Suspender bloqueia a tela antes. `nori power`.
+
 ### Perfis de desempenho — `Super+Ctrl+P`
 
 **Estiloso** (tudo como você configurou), **Rápido** (sem blur e animações curtas), **Bateria** (sem blur/sombras/animações, wallpaper em

@@ -309,6 +309,21 @@ impl Default for Launcher {
     }
 }
 
+/// Menu de energia (ver powerpanel.rs)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct PowerMenu {
+    /// encerrar, reiniciar, desligar e hibernar pedem um segundo toque para confirmar
+    pub confirm: bool,
+    /// bloqueia a tela antes de suspender/hibernar (ela já aparece travada ao acordar)
+    pub lock_before_suspend: bool,
+}
+impl Default for PowerMenu {
+    fn default() -> Self {
+        Self { confirm: true, lock_before_suspend: true }
+    }
+}
+
 /// Visão geral dos workspaces (ver overview.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1075,6 +1090,7 @@ pub struct Settings {
     pub schedule: Schedule,
     pub media: MediaPanel,
     pub overview: Overview,
+    pub power: PowerMenu,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

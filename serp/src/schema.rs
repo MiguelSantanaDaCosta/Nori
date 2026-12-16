@@ -323,6 +323,10 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
+    Section { name: "Menu de energia", fields: &[
+        f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
+        f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
+    ]},
     Section { name: "Visão geral", fields: &[
         f!("overview.columns", "Colunas da grade", Int { min: 1, max: 10, step: 1 }, "", "Quantos workspaces por linha na visão geral (Super+Ctrl+Tab ou botão direito nos workspaces da barra)"),
         f!("overview.thumbnails", "Miniaturas dos workspaces escondidos", Bool, "", "Guarda a imagem de cada janela ao sair do workspace, para a visão geral e o Alt+Tab mostrarem as janelas de outros workspaces. Desligue se não quiser que imagens das janelas fiquem em ~/.cache/bspwm-serp/ws-thumbs"),

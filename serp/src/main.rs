@@ -18,6 +18,7 @@ mod mediapanel;
 mod netpick;
 mod overview;
 mod picker;
+mod powerpanel;
 mod schedule;
 mod switcher;
 mod wallfx;
@@ -164,6 +165,8 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Menu de energia: bloquear, suspender, hibernar, encerrar sessão, reiniciar, desligar (Super+Shift+E)
+    Power,
     /// Visão geral dos workspaces: miniaturas das janelas, arrastar e soltar entre workspaces (Super+Ctrl+Tab)
     Overview,
     /// Painel do player: capa, progresso, controles e volume (clique no título da faixa na barra)
@@ -606,6 +609,7 @@ fn main() -> Result<()> {
             _ => schedule::status()?,
         },
         Some(Cmd::Audio { action, rest, json }) => audio::run_cmd(&action, &rest, json)?,
+        Some(Cmd::Power) => powerpanel::run()?,
         Some(Cmd::Overview) => overview::run()?,
         Some(Cmd::Media) => mediapanel::run()?,
         Some(Cmd::Net { which }) => match which.as_str() {

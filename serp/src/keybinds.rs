@@ -23,7 +23,7 @@ pub const BINDS: &[Bind] = &[
     b!("browser", "Programas", "Navegador", "super + b", "{browser}"),
     b!("launcher", "Programas", "Launcher", "alt + space", "~/.config/bspwm-serp/scripts/launcher.sh"),
     b!("wallpaper", "Programas", "Escolher wallpaper", "super + w", "~/.config/bspwm-serp/bin/serp picker"),
-    b!("power", "Programas", "Menu de energia", "super + shift + e", "~/.config/bspwm-serp/scripts/power.sh"),
+    b!("power", "Programas", "Menu de energia", "super + shift + e", "~/.config/bspwm-serp/bin/serp power"),
     b!("perf_menu", "Sessão", "Perfil de desempenho (estiloso, rápido, bateria, apresentação)", "super + ctrl + p", "~/.config/bspwm-serp/bin/serp mode menu"),
     b!("control_center", "Programas", "Central de controle", "super + c", "~/.config/bspwm-serp/bin/serp center"),
     b!("clipboard", "Programas", "Histórico do clipboard", "super + v", "~/.config/bspwm-serp/bin/serp clip pick"),

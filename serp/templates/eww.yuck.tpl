@@ -27,7 +27,7 @@
 
 ;; ── widgets ──────────────────────────────────────────────────
 (defwidget power-btn []
-  (eventbox :onclick "$HOME/.config/bspwm-serp/scripts/power.sh" :cursor "pointer"
+  (eventbox :onclick "setsid -f $HOME/.config/bspwm-serp/bin/serp power" :cursor "pointer"
     (box :class "btn" (label :text "{{ic_power}}"))))
 
 (defwidget settings-btn []
