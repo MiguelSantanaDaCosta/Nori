@@ -329,6 +329,8 @@ Vocal, Noite, V). Por baixo, o EQ é um `filter-chain` do PipeWire (filtros `bq_
 processado ao dispositivo que estava em uso; os ganhos mudam ao vivo, sem cortar o áudio, e ao desligar tudo volta ao que era. O estado é
 restaurado no login. `nori audio eq on|off|toggle|status|preset <nome>|set <banda> <dB>`. Precisa de PipeWire (`pipewire`, `pw-cli`, `pw-dump`).
 
+**Tamanho do painel**: na aba *Painel de mídia* do serp (ou `serp set media.width 700`, `serp set media.height 800`) dá para escolher largura e altura; a capa e os faders do equalizador crescem ou encolhem juntos para preencher.
+
 ### Wi-Fi e Bluetooth — clique nos ícones
 
 Clicar no ícone de Wi-Fi ou de Bluetooth da barra abre um **seletor**: redes ao alcance com sinal e cadeado, dispositivos pareados e os que

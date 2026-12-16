@@ -323,6 +323,10 @@ pub const SECTIONS: &[Section] = &[
         f!("lock.ring", "Anel de digitação", Bool, "", "Mostra cada tecla digitada e fica vermelho se a senha estiver errada"),
         f!("lock.ring_radius", "Tamanho do anel", Int { min: 60, max: 220, step: 5 }, "px", "", ("lock.ring", "true")),
     ]},
+    Section { name: "Painel de mídia", fields: &[
+        f!("media.width", "Largura", Int { min: 420, max: 1000, step: 10 }, "px", "Largura do painel que abre ao clicar no título da faixa (player + equalizador)"),
+        f!("media.height", "Altura", Int { min: 540, max: 900, step: 10 }, "px", "Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher"),
+    ]},
     Section { name: "Tema por horário", fields: &[
         f!("schedule.enabled", "Tema por horário", Bool, "", "Claro de dia e escuro à noite (e o wallpaper de cada período). Não altera o seu tema salvo: é uma camada por cima. Super+Ctrl+T troca à mão até a próxima virada"),
         f!("schedule.day_start", "  o dia começa às", Text, "", "HH:MM", ("schedule.enabled", "true")),

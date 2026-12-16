@@ -23,24 +23,68 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use xkbcommon::xkb;
 
-const W: f64 = 540.0;
-const H: f64 = 612.0;
 const PAD: f64 = 18.0;
-const COVER: f64 = 116.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
-const PROG_X0: f64 = PAD + 44.0;
-const PROG_X1: f64 = W - PAD - 44.0;
-const PROG_Y: f64 = 236.0;
-const CTRL_Y: f64 = 278.0;
-const VOL_Y: f64 = 330.0;
-// equalizador (embaixo do player)
-const EQ_HEAD_Y: f64 = 360.0;
-const EQ_PRE_Y: f64 = 388.0;
-const EQ_BOX_Y: f64 = 422.0;
-const EQ_BOX_H: f64 = 152.0;
-const FAD_TOP: f64 = 440.0;
-const FAD_BOT: f64 = 538.0;
-const CHIP_Y: f64 = 580.0;
+
+/// Medidas do painel, calculadas a partir da largura e da altura escolhidas em *Painel de mídia* (serp).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lay {
+    pub w: f64,
+    pub h: f64,
+    pub cover: f64,
+    pub prog_y: f64,
+    pub ctrl_y: f64,
+    pub vol_y: f64,
+    pub eq_head_y: f64,
+    pub eq_pre_y: f64,
+    pub eq_box_y: f64,
+    pub eq_box_h: f64,
+    pub fad_top: f64,
+    pub fad_bot: f64,
+    pub chip_y: f64,
+}
+
+pub const MIN_W: u32 = 420;
+pub const MAX_W: u32 = 1000;
+pub const MIN_H: u32 = 540;
+pub const MAX_H: u32 = 900;
+
+impl Lay {
+    pub fn new(width: u32, height: u32) -> Lay {
+        let (w, h) = (width.clamp(MIN_W, MAX_W) as f64, height.clamp(MIN_H, MAX_H) as f64);
+        // o que sobra depois das linhas fixas (progresso, controles, volume, cabeçalho e predefinições do EQ, rodapé)
+        // é dividido entre a capa e os faders do equalizador
+        let free = h - 350.0;
+        let cover = (free * 0.44).clamp(70.0, 230.0);
+        let eq_box_h = (free - cover).max(110.0);
+        let prog_y = 16.0 + cover + 104.0;
+        let ctrl_y = prog_y + 42.0;
+        let vol_y = ctrl_y + 52.0;
+        let eq_head_y = vol_y + 30.0;
+        let eq_pre_y = eq_head_y + 28.0;
+        let eq_box_y = eq_pre_y + 34.0;
+        Lay { w, h, cover, prog_y, ctrl_y, vol_y, eq_head_y, eq_pre_y, eq_box_y, eq_box_h, fad_top: eq_box_y + 18.0, fad_bot: eq_box_y + eq_box_h - 34.0, chip_y: eq_box_y + eq_box_h + 8.0 }
+    }
+}
+
+static LAY: std::sync::OnceLock<Lay> = std::sync::OnceLock::new();
+
+fn lay() -> &'static Lay {
+    LAY.get_or_init(|| Lay::new(540, 612))
+}
+
+fn w() -> f64 {
+    lay().w
+}
+fn h() -> f64 {
+    lay().h
+}
+fn prog_x0() -> f64 {
+    PAD + 44.0
+}
+fn prog_x1() -> f64 {
+    lay().w - PAD - 44.0
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Info {
@@ -181,26 +225,26 @@ struct App {
 
 fn fader_x(i: usize) -> f64 {
     let x0 = PAD + 30.0;
-    let cw = (W - PAD - x0) / 10.0;
+    let cw = (w() - PAD - x0) / 10.0;
     x0 + cw * (i as f64 + 0.5)
 }
 
 fn gain_y(g: f32) -> f64 {
-    FAD_BOT - (g as f64 + 12.0) / 24.0 * (FAD_BOT - FAD_TOP)
+    lay().fad_bot - (g as f64 + 12.0) / 24.0 * (lay().fad_bot - lay().fad_top)
 }
 
 fn y_gain(y: f64) -> f32 {
-    ((FAD_BOT - y) / (FAD_BOT - FAD_TOP) * 24.0 - 12.0).clamp(-12.0, 12.0) as f32
+    ((lay().fad_bot - y) / (lay().fad_bot - lay().fad_top) * 24.0 - 12.0).clamp(-12.0, 12.0) as f32
 }
 
 fn preset_rect(i: usize) -> (f64, f64, f64, f64) {
     let n = eq::PRESETS.len() as f64;
-    let cw = (W - 2.0 * PAD - 5.0 * (n - 1.0)) / n;
-    (PAD + i as f64 * (cw + 5.0), EQ_PRE_Y, cw, 26.0)
+    let cw = (w() - 2.0 * PAD - 5.0 * (n - 1.0)) / n;
+    (PAD + i as f64 * (cw + 5.0), lay().eq_pre_y, cw, 26.0)
 }
 
 fn ctrl_x(i: usize) -> f64 {
-    W / 2.0 + (i as f64 - 2.0) * 58.0
+    w() / 2.0 + (i as f64 - 2.0) * 58.0
 }
 
 impl App {
@@ -216,20 +260,20 @@ impl App {
     }
 
     fn hit(&self, x: f64, y: f64) -> Option<Hit> {
-        if (PROG_Y - 14.0..=PROG_Y + 14.0).contains(&y) && (PROG_X0 - 8.0..=PROG_X1 + 8.0).contains(&x) {
+        if (lay().prog_y - 14.0..=lay().prog_y + 14.0).contains(&y) && (prog_x0() - 8.0..=prog_x1() + 8.0).contains(&x) {
             return Some(Hit::Seek);
         }
-        if (CTRL_Y - 24.0..=CTRL_Y + 24.0).contains(&y) {
+        if (lay().ctrl_y - 24.0..=lay().ctrl_y + 24.0).contains(&y) {
             for (i, h) in [Hit::Shuffle, Hit::Prev, Hit::Play, Hit::Next, Hit::Loop].into_iter().enumerate() {
                 if (x - ctrl_x(i)).abs() < 28.0 {
                     return Some(h);
                 }
             }
         }
-        if (VOL_Y - 16.0..=VOL_Y + 16.0).contains(&y) && (PROG_X0 - 8.0..=PROG_X1 + 8.0).contains(&x) {
+        if (lay().vol_y - 16.0..=lay().vol_y + 16.0).contains(&y) && (prog_x0() - 8.0..=prog_x1() + 8.0).contains(&x) {
             return Some(Hit::Vol);
         }
-        if (EQ_HEAD_Y - 2.0..=EQ_HEAD_Y + 28.0).contains(&y) && x >= W - PAD - 112.0 {
+        if (lay().eq_head_y - 2.0..=lay().eq_head_y + 28.0).contains(&y) && x >= w() - PAD - 112.0 {
             return Some(Hit::EqSwitch);
         }
         for i in 0..eq::PRESETS.len() {
@@ -238,16 +282,16 @@ impl App {
                 return Some(Hit::Preset(i));
             }
         }
-        if (FAD_TOP - 12.0..=FAD_BOT + 12.0).contains(&y) {
+        if (lay().fad_top - 12.0..=lay().fad_bot + 12.0).contains(&y) {
             for i in 0..10 {
                 if (x - fader_x(i)).abs() < 15.0 {
                     return Some(Hit::Fader(i));
                 }
             }
         }
-        if self.players.len() > 1 && (CHIP_Y..=CHIP_Y + 28.0).contains(&y) {
+        if self.players.len() > 1 && (lay().chip_y..=lay().chip_y + 28.0).contains(&y) {
             let n = self.players.len().min(4);
-            let cw = (W - 2.0 * PAD) / n as f64;
+            let cw = (w() - 2.0 * PAD) / n as f64;
             let i = ((x - PAD) / cw) as usize;
             if x >= PAD && i < n {
                 return Some(Hit::Chip(i));
@@ -287,7 +331,7 @@ impl App {
         if i.len <= 0.0 {
             return;
         }
-        let f = ((x - PROG_X0) / (PROG_X1 - PROG_X0)).clamp(0.0, 1.0);
+        let f = ((x - prog_x0()) / (prog_x1() - prog_x0())).clamp(0.0, 1.0);
         let t = f * i.len;
         if commit {
             self.pc(&["position", &format!("{t:.1}")]);
@@ -322,7 +366,7 @@ impl App {
             }
             Hit::Vol => {
                 self.drag = Some(Hit::Vol);
-                self.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0));
+                self.set_vol((x - prog_x0()) / (prog_x1() - prog_x0()));
             }
             Hit::EqSwitch => {
                 self.eq_on = !self.eq_on;
@@ -410,14 +454,14 @@ impl App {
         let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
         col(p.bg);
         let _ = cr.paint();
-        let (cx, cy) = ((W - COVER) / 2.0, PAD);
-        rrect(&cr, cx, cy, COVER, COVER, 22.0);
+        let (cx, cy) = ((w() - lay().cover) / 2.0, PAD);
+        rrect(&cr, cx, cy, lay().cover, lay().cover, 22.0);
         match &self.cover {
             Some((_, Some(img))) => {
                 cr.save().ok();
                 cr.clip();
                 cr.translate(cx, cy);
-                let k = COVER / img.width().max(1) as f64;
+                let k = lay().cover / img.width().max(1) as f64;
                 cr.scale(k, k);
                 let _ = cr.set_source_surface(img, 0.0, 0.0);
                 let _ = cr.paint();
@@ -426,18 +470,18 @@ impl App {
             _ => {
                 col(p.surface);
                 let _ = cr.fill();
-                text_at(&cr, "󰎇", ICONS, W / 2.0, cy + COVER / 2.0 - 36.0, 72.0, p.subtext, 0.8, false, Anchor::Center, false);
+                text_at(&cr, "󰎇", ICONS, w() / 2.0, cy + lay().cover / 2.0 - 36.0, 72.0, p.subtext, 0.8, false, Anchor::Center, false);
             }
         }
         let Some(i) = self.info.clone() else {
-            text_at(&cr, "Nada tocando", &font, W / 2.0, cy + COVER + 24.0, 18.0, p.text, 1.0, true, Anchor::Center, false);
-            text_at(&cr, "Abra um player para controlar aqui", &font, W / 2.0, cy + COVER + 52.0, 12.0, p.subtext, 1.0, false, Anchor::Center, false);
+            text_at(&cr, "Nada tocando", &font, w() / 2.0, cy + lay().cover + 24.0, 18.0, p.text, 1.0, true, Anchor::Center, false);
+            text_at(&cr, "Abra um player para controlar aqui", &font, w() / 2.0, cy + lay().cover + 52.0, 12.0, p.subtext, 1.0, false, Anchor::Center, false);
             self.draw_eq(&cr);
             return;
         };
         let clip_c = |cr: &Context, t: &str, y: f64, px: f64, c: Rgb, bold: bool| {
             // corta com reticências para caber na largura
-            let max = W - 2.0 * PAD;
+            let max = w() - 2.0 * PAD;
             let width = |x: &str| layout(cr, x, &font, px, bold).pixel_size().0 as f64;
             let mut txt: String = t.to_string();
             if width(&txt) > max {
@@ -452,28 +496,28 @@ impl App {
                     }
                 }
             }
-            text_at(cr, &txt, &font, W / 2.0, y, px, c, 1.0, bold, Anchor::Center, false);
+            text_at(cr, &txt, &font, w() / 2.0, y, px, c, 1.0, bold, Anchor::Center, false);
         };
-        clip_c(&cr, &i.title, cy + COVER + 16.0, 17.0, p.text, true);
-        clip_c(&cr, if i.artist.is_empty() { "—" } else { &i.artist }, cy + COVER + 42.0, 13.0, p.subtext, false);
+        clip_c(&cr, &i.title, cy + lay().cover + 16.0, 17.0, p.text, true);
+        clip_c(&cr, if i.artist.is_empty() { "—" } else { &i.artist }, cy + lay().cover + 42.0, 13.0, p.subtext, false);
         if !i.album.is_empty() {
-            clip_c(&cr, &i.album, cy + COVER + 62.0, 11.0, p.subtext, false);
+            clip_c(&cr, &i.album, cy + lay().cover + 62.0, 11.0, p.subtext, false);
         }
         // progresso
         let f = if i.len > 0.0 { (pos / i.len).clamp(0.0, 1.0) } else { 0.0 };
-        text_at(&cr, &mmss(pos), &font, PAD, PROG_Y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Left, false);
-        text_at(&cr, &if i.len > 0.0 { mmss(i.len) } else { "ao vivo".into() }, &font, W - PAD, PROG_Y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Right, false);
-        rrect(&cr, PROG_X0, PROG_Y - 3.0, PROG_X1 - PROG_X0, 6.0, 3.0);
+        text_at(&cr, &mmss(pos), &font, PAD, lay().prog_y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Left, false);
+        text_at(&cr, &if i.len > 0.0 { mmss(i.len) } else { "ao vivo".into() }, &font, w() - PAD, lay().prog_y - 8.0, 11.0, p.subtext, 1.0, false, Anchor::Right, false);
+        rrect(&cr, prog_x0(), lay().prog_y - 3.0, prog_x1() - prog_x0(), 6.0, 3.0);
         col(p.surface_hi);
         let _ = cr.fill();
-        let fx = PROG_X0 + (PROG_X1 - PROG_X0) * f;
-        if fx > PROG_X0 + 1.0 {
-            rrect(&cr, PROG_X0, PROG_Y - 3.0, fx - PROG_X0, 6.0, 3.0);
+        let fx = prog_x0() + (prog_x1() - prog_x0()) * f;
+        if fx > prog_x0() + 1.0 {
+            rrect(&cr, prog_x0(), lay().prog_y - 3.0, fx - prog_x0(), 6.0, 3.0);
             col(p.primary);
             let _ = cr.fill();
         }
         if i.len > 0.0 {
-            cr.arc(fx, PROG_Y, if self.drag == Some(Hit::Seek) || self.hover == Some(Hit::Seek) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
+            cr.arc(fx, lay().prog_y, if self.drag == Some(Hit::Seek) || self.hover == Some(Hit::Seek) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
             col(p.primary);
             let _ = cr.fill();
         }
@@ -493,45 +537,45 @@ impl App {
             let x = ctrl_x(n);
             let hot = self.hover == Some(*h);
             if *h == Hit::Play {
-                cr.arc(x, CTRL_Y, 26.0, 0.0, std::f64::consts::TAU);
+                cr.arc(x, lay().ctrl_y, 26.0, 0.0, std::f64::consts::TAU);
                 col(if hot { p.text } else { p.primary });
                 let _ = cr.fill();
-                text_at(&cr, ic, ICONS, x, CTRL_Y - 15.0, 30.0, p.on_primary, 1.0, false, Anchor::Center, false);
+                text_at(&cr, ic, ICONS, x, lay().ctrl_y - 15.0, 30.0, p.on_primary, 1.0, false, Anchor::Center, false);
             } else {
                 if hot {
-                    cr.arc(x, CTRL_Y, 22.0, 0.0, std::f64::consts::TAU);
+                    cr.arc(x, lay().ctrl_y, 22.0, 0.0, std::f64::consts::TAU);
                     col(p.surface_hi);
                     let _ = cr.fill();
                 }
-                text_at(&cr, ic, ICONS, x, CTRL_Y - 12.0, 24.0, if *on { p.primary } else { p.text }, if *on || hot { 1.0 } else { 0.85 }, false, Anchor::Center, false);
+                text_at(&cr, ic, ICONS, x, lay().ctrl_y - 12.0, 24.0, if *on { p.primary } else { p.text }, if *on || hot { 1.0 } else { 0.85 }, false, Anchor::Center, false);
             }
         }
         // volume do player
-        text_at(&cr, if i.vol <= 0.01 { "󰝟" } else { "󰕾" }, ICONS, PAD + 6.0, VOL_Y - 11.0, 20.0, p.subtext, 1.0, false, Anchor::Left, false);
-        rrect(&cr, PROG_X0, VOL_Y - 3.0, PROG_X1 - PROG_X0, 6.0, 3.0);
+        text_at(&cr, if i.vol <= 0.01 { "󰝟" } else { "󰕾" }, ICONS, PAD + 6.0, lay().vol_y - 11.0, 20.0, p.subtext, 1.0, false, Anchor::Left, false);
+        rrect(&cr, prog_x0(), lay().vol_y - 3.0, prog_x1() - prog_x0(), 6.0, 3.0);
         col(p.surface_hi);
         let _ = cr.fill();
-        let vx = PROG_X0 + (PROG_X1 - PROG_X0) * i.vol;
-        if vx > PROG_X0 + 1.0 {
-            rrect(&cr, PROG_X0, VOL_Y - 3.0, vx - PROG_X0, 6.0, 3.0);
+        let vx = prog_x0() + (prog_x1() - prog_x0()) * i.vol;
+        if vx > prog_x0() + 1.0 {
+            rrect(&cr, prog_x0(), lay().vol_y - 3.0, vx - prog_x0(), 6.0, 3.0);
             col(p.primary);
             let _ = cr.fill();
         }
-        cr.arc(vx, VOL_Y, if self.drag == Some(Hit::Vol) || self.hover == Some(Hit::Vol) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
+        cr.arc(vx, lay().vol_y, if self.drag == Some(Hit::Vol) || self.hover == Some(Hit::Vol) { 8.0 } else { 6.0 }, 0.0, std::f64::consts::TAU);
         col(p.primary);
         let _ = cr.fill();
-        text_at(&cr, &format!("{}%", (i.vol * 100.0).round() as i32), &font, W - PAD, VOL_Y - 9.0, 12.0, p.text, 1.0, false, Anchor::Right, false);
+        text_at(&cr, &format!("{}%", (i.vol * 100.0).round() as i32), &font, w() - PAD, lay().vol_y - 9.0, 12.0, p.text, 1.0, false, Anchor::Right, false);
         // players
         if self.players.len() > 1 {
             let n = self.players.len().min(4);
-            let cw = (W - 2.0 * PAD) / n as f64;
+            let cw = (w() - 2.0 * PAD) / n as f64;
             for (k, name) in self.players.iter().take(n).enumerate() {
                 let sel = name == &i.player;
-                rrect(&cr, PAD + k as f64 * cw + 2.0, CHIP_Y, cw - 4.0, 28.0, 14.0);
+                rrect(&cr, PAD + k as f64 * cw + 2.0, lay().chip_y, cw - 4.0, 28.0, 14.0);
                 col(if sel { p.primary } else if self.hover == Some(Hit::Chip(k)) { p.surface_hi } else { p.surface });
                 let _ = cr.fill();
                 let short = name.split('.').next().unwrap_or(name);
-                text_at(&cr, short, &font, PAD + k as f64 * cw + cw / 2.0, CHIP_Y + 6.0, 12.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
+                text_at(&cr, short, &font, PAD + k as f64 * cw + cw / 2.0, lay().chip_y + 6.0, 12.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
             }
         }
         self.draw_eq(&cr);
@@ -553,11 +597,11 @@ impl App {
         let col = |c: Rgb| cr.set_source_rgb(c[0], c[1], c[2]);
         let mixc = |a: Rgb, b: Rgb, t: f64| [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
         let ramp = |t: f64| if t < 0.5 { mixc(p.primary, p.secondary, t * 2.0) } else { mixc(p.secondary, p.tertiary, (t - 0.5) * 2.0) };
-        text_at(cr, "Equalizador", &font, PAD, EQ_HEAD_Y + 2.0, 15.0, p.text, 1.0, true, Anchor::Left, false);
-        rrect(cr, W - PAD - 108.0, EQ_HEAD_Y - 2.0, 108.0, 28.0, 14.0);
+        text_at(cr, "Equalizador", &font, PAD, lay().eq_head_y + 2.0, 15.0, p.text, 1.0, true, Anchor::Left, false);
+        rrect(cr, w() - PAD - 108.0, lay().eq_head_y - 2.0, 108.0, 28.0, 14.0);
         col(if self.eq_on { p.primary } else { p.surface_hi });
         let _ = cr.fill();
-        text_at(cr, if self.eq_on { "EQ ligado" } else { "EQ desligado" }, &font, W - PAD - 54.0, EQ_HEAD_Y + 3.0, 12.0, if self.eq_on { p.on_primary } else { p.subtext }, 1.0, true, Anchor::Center, false);
+        text_at(cr, if self.eq_on { "EQ ligado" } else { "EQ desligado" }, &font, w() - PAD - 54.0, lay().eq_head_y + 3.0, 12.0, if self.eq_on { p.on_primary } else { p.subtext }, 1.0, true, Anchor::Center, false);
         for (i, (id, name, _)) in eq::PRESETS.iter().enumerate() {
             let (rx, ry, rw, rh) = preset_rect(i);
             let sel = self.preset == *id;
@@ -566,7 +610,7 @@ impl App {
             let _ = cr.fill();
             text_at(cr, name, &font, rx + rw / 2.0, ry + 5.0, 11.0, if sel { p.on_primary } else { p.subtext }, 1.0, sel, Anchor::Center, false);
         }
-        rrect(cr, PAD, EQ_BOX_Y, W - 2.0 * PAD, EQ_BOX_H, 14.0);
+        rrect(cr, PAD, lay().eq_box_y, w() - 2.0 * PAD, lay().eq_box_h, 14.0);
         col(p.surface);
         let _ = cr.fill();
         let zero = gain_y(0.0);
@@ -576,26 +620,26 @@ impl App {
             cr.set_line_width(1.0);
             col(mixc(p.surface, p.subtext, if db == 0.0 { 0.45 } else { 0.18 }));
             cr.move_to(PAD + 32.0, y);
-            cr.line_to(W - PAD - 6.0, y);
+            cr.line_to(w() - PAD - 6.0, y);
             let _ = cr.stroke();
             text_at(cr, label, &font, PAD + 26.0, y - 6.0, 9.0, p.subtext, 0.8, false, Anchor::Right, false);
         }
         let live = self.live.load(Ordering::Relaxed);
-        let cw = (W - PAD - (PAD + 30.0)) / 10.0;
+        let cw = (w() - PAD - (PAD + 30.0)) / 10.0;
         for i in 0..10 {
             let x = fader_x(i);
             let c = ramp(i as f64 / 9.0);
-            let sh = self.bars[i] as f64 * (FAD_BOT - FAD_TOP);
+            let sh = self.bars[i] as f64 * (lay().fad_bot - lay().fad_top);
             if sh > 3.0 {
-                rrect(cr, x - cw * 0.3, FAD_BOT - sh, cw * 0.6, sh, 3.0);
+                rrect(cr, x - cw * 0.3, lay().fad_bot - sh, cw * 0.6, sh, 3.0);
                 cr.set_source_rgba(c[0], c[1], c[2], if live { 0.34 } else { 0.12 });
                 let _ = cr.fill();
             }
             cr.new_path();
             cr.set_line_width(3.0);
             col(p.surface_hi);
-            cr.move_to(x, FAD_TOP);
-            cr.line_to(x, FAD_BOT);
+            cr.move_to(x, lay().fad_top);
+            cr.line_to(x, lay().fad_bot);
             let _ = cr.stroke();
             let ky = gain_y(self.gains[i]);
             let active = if self.eq_on { c } else { mixc(c, p.subtext, 0.7) };
@@ -612,14 +656,14 @@ impl App {
             col(active);
             cr.set_line_width(1.8);
             let _ = cr.stroke();
-            text_at(cr, eq::LABELS[i], &font, x, FAD_BOT + 16.0, 9.5, p.subtext, 1.0, false, Anchor::Center, false);
+            text_at(cr, eq::LABELS[i], &font, x, lay().fad_bot + 16.0, 9.5, p.subtext, 1.0, false, Anchor::Center, false);
             if hot {
-                text_at(cr, &format!("{:+.1}", self.gains[i]), &font, x, (ky - 22.0).max(EQ_BOX_Y + 2.0), 10.0, p.text, 1.0, true, Anchor::Center, false);
+                text_at(cr, &format!("{:+.1}", self.gains[i]), &font, x, (ky - 22.0).max(lay().eq_box_y + 2.0), 10.0, p.text, 1.0, true, Anchor::Center, false);
             }
         }
         if let Some((m, t)) = &self.msg {
             if t.elapsed() < Duration::from_secs(5) {
-                text_at(cr, m, &font, W / 2.0, EQ_BOX_Y + EQ_BOX_H + 4.0, 10.5, p.subtext, 1.0, false, Anchor::Center, false);
+                text_at(cr, m, &font, w() / 2.0, lay().eq_box_y + lay().eq_box_h + 4.0, 10.5, p.subtext, 1.0, false, Anchor::Center, false);
             }
         }
     }
@@ -628,17 +672,17 @@ impl App {
         self.frame.flush();
         let stride = self.frame.stride() as usize;
         let data = self.frame.data().map_err(|e| anyhow::anyhow!("cairo: {e}"))?;
-        let row = W as usize * 4;
+        let row = w() as usize * 4;
         let per = (self.conn.maximum_request_bytes().saturating_sub(64) / row).max(1);
         let depth = self.conn.setup().roots[0].root_depth;
         let mut y = 0usize;
-        while y < H as usize {
-            let n = per.min(H as usize - y);
+        while y < h() as usize {
+            let n = per.min(h() as usize - y);
             let mut buf = Vec::with_capacity(n * row);
             for k in 0..n {
                 buf.extend_from_slice(&data[(y + k) * stride..(y + k) * stride + row]);
             }
-            self.conn.put_image(ImageFormat::Z_PIXMAP, self.win, self.gc, W as u16, n as u16, 0, y as i16, 0, depth, &buf)?;
+            self.conn.put_image(ImageFormat::Z_PIXMAP, self.win, self.gc, w() as u16, n as u16, 0, y as i16, 0, depth, &buf)?;
             y += n;
         }
         self.conn.flush()?;
@@ -654,6 +698,7 @@ fn pid_file() -> std::path::PathBuf {
 /// Abre o painel; se já estiver aberto, fecha (o mesmo clique abre e fecha).
 pub fn run() -> Result<()> {
     let s = Settings::load()?;
+    let _ = LAY.set(Lay::new(s.media.width, s.media.height));
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }
@@ -691,13 +736,13 @@ fn run_inner(s: &Settings) -> Result<()> {
     }
     // abre colado à barra, centralizado no ponto do clique (ou ao lado dela, em barras laterais)
     let off = (s.bar.width + s.bar.margin) as i32 + 10;
-    let clampx = |x: i32| x.clamp(mx + 8, mx + mw - W as i32 - 8);
-    let clampy = |y: i32| y.clamp(my + 8, my + mh - H as i32 - 8);
+    let clampx = |x: i32| x.clamp(mx + 8, mx + mw - w() as i32 - 8);
+    let clampy = |y: i32| y.clamp(my + 8, my + mh - h() as i32 - 8);
     let (px, py) = match s.bar.position.as_str() {
-        "left" => (mx + off, clampy(py0 - H as i32 / 2)),
-        "right" => (mx + mw - W as i32 - off, clampy(py0 - H as i32 / 2)),
-        "bottom" => (clampx(px0 - W as i32 / 2), my + mh - H as i32 - off),
-        _ => (clampx(px0 - W as i32 / 2), my + off),
+        "left" => (mx + off, clampy(py0 - h() as i32 / 2)),
+        "right" => (mx + mw - w() as i32 - off, clampy(py0 - h() as i32 / 2)),
+        "bottom" => (clampx(px0 - w() as i32 / 2), my + mh - h() as i32 - off),
+        _ => (clampx(px0 - w() as i32 / 2), my + off),
     };
 
     let (pal_map, _) = palette::resolve(s)?;
@@ -719,8 +764,8 @@ fn run_inner(s: &Settings) -> Result<()> {
         root,
         px as i16,
         py as i16,
-        W as u16,
-        H as u16,
+        w() as u16,
+        h() as u16,
         0,
         WindowClass::INPUT_OUTPUT,
         0,
@@ -777,7 +822,7 @@ fn run_inner(s: &Settings) -> Result<()> {
         conn,
         win,
         gc,
-        frame: ImageSurface::create(Format::Rgb24, W as i32, H as i32)?,
+        frame: ImageSurface::create(Format::Rgb24, w() as i32, h() as i32)?,
         pal,
         font: s.fonts.ui.clone(),
         info: None,
@@ -815,7 +860,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                 }
                 Event::ButtonPress(e) => {
                     let (x, y) = (e.event_x as f64, e.event_y as f64);
-                    if x < 0.0 || y < 0.0 || x > W || y > H {
+                    if x < 0.0 || y < 0.0 || x > w() || y > h() {
                         app.quit = true;
                         continue;
                     }
@@ -858,7 +903,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                     let x = e.event_x as f64;
                     match app.drag {
                         Some(Hit::Seek) => app.seek_x(x, false),
-                        Some(Hit::Vol) => app.set_vol((x - PROG_X0) / (PROG_X1 - PROG_X0)),
+                        Some(Hit::Vol) => app.set_vol((x - prog_x0()) / (prog_x1() - prog_x0())),
                         Some(Hit::Fader(i)) => app.set_gain(i, e.event_y as f64, false),
                         _ => {
                             if moved.elapsed() > Duration::from_millis(16) {
@@ -955,8 +1000,26 @@ mod tests {
     }
 
     #[test]
+    fn layout_acompanha_largura_e_altura() {
+        let a = Lay::new(540, 612);
+        assert_eq!((a.w, a.h), (540.0, 612.0));
+        assert!((a.cover - 115.3).abs() < 1.0, "o padrão mantém a capa de ~116 px: {}", a.cover);
+        let alto = Lay::new(540, 800);
+        assert!(alto.cover > a.cover && alto.eq_box_h > a.eq_box_h, "mais altura = capa e EQ maiores");
+        // tudo cabe dentro da janela e na ordem certa, de qualquer tamanho permitido
+        for (ww, hh) in [(MIN_W, MIN_H), (MAX_W, MAX_H), (540, 612), (700, 500), (420, 900)] {
+            let l = Lay::new(ww, hh);
+            assert!(l.prog_y < l.ctrl_y && l.ctrl_y < l.vol_y && l.vol_y < l.eq_head_y && l.eq_head_y < l.eq_pre_y && l.eq_pre_y < l.eq_box_y, "{ww}x{hh}");
+            assert!(l.fad_top < l.fad_bot && l.fad_bot < l.eq_box_y + l.eq_box_h, "{ww}x{hh}");
+            assert!(l.chip_y + 30.0 <= l.h + 40.0, "{ww}x{hh}: chips {} / altura {}", l.chip_y, l.h);
+        }
+        assert_eq!(Lay::new(1, 1).w, MIN_W as f64, "valores fora do limite são corrigidos");
+        assert_eq!(Lay::new(99999, 99999).h, MAX_H as f64);
+    }
+
+    #[test]
     fn controles_alinhados() {
-        assert!((ctrl_x(2) - W / 2.0).abs() < 0.01);
-        assert!(ctrl_x(0) > 0.0 && ctrl_x(4) < W);
+        assert!((ctrl_x(2) - w() / 2.0).abs() < 0.01);
+        assert!(ctrl_x(0) > 0.0 && ctrl_x(4) < w());
     }
 }

@@ -309,6 +309,19 @@ impl Default for Launcher {
     }
 }
 
+/// Tamanho do painel de mídia / equalizador (ver mediapanel.rs)
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct MediaPanel {
+    pub width: u32,
+    pub height: u32,
+}
+impl Default for MediaPanel {
+    fn default() -> Self {
+        Self { width: 540, height: 612 }
+    }
+}
+
 /// Tema por horário (ver schedule.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1045,6 +1058,7 @@ pub struct Settings {
     pub battery: Battery,
     pub perf: Perf,
     pub schedule: Schedule,
+    pub media: MediaPanel,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,
