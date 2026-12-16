@@ -55,6 +55,10 @@ macro_rules! f {
 use Kind::*;
 
 const POSITIONS: &[&str] = &["left", "right", "top", "bottom"];
+const LLAYOUT: &[&str] = &["lista", "grade"];
+const LBORDER: &[&str] = &["primary", "secondary", "tertiary", "outline"];
+const LSEL: &[&str] = &["preenchido", "barra", "contorno"];
+const LINPUT: &[&str] = &["top", "bottom"];
 const LPOS: &[&str] = &["center", "top", "bottom"];
 use crate::config::MOTION_PRESETS;
 use crate::motion::{CURVES, FS_CURVES, STYLES, WS_CURVES, WS_STYLES};
@@ -136,6 +140,19 @@ pub const SECTIONS: &[Section] = &[
         f!("launcher.opacity", "Opacidade", Int { min: 0, max: 100, step: 2 }, "%", "Transparência do fundo do launcher"),
         f!("launcher.icons", "Mostrar ícones", Bool, "", ""),
         f!("launcher.icon_theme", "Tema de ícones", IconTheme, "", "", ("launcher.icons", "true")),
+        f!("launcher.layout", "Estilo da lista", Choice(LLAYOUT), "", "lista: uma coluna · grade: ícones grandes em colunas"),
+        f!("launcher.columns", "  colunas (grade)", Int { min: 2, max: 6, step: 1 }, "", "", ("launcher.layout", "grade")),
+        f!("launcher.avatar", "Avatar da Nori na busca", Bool, "", "A cabeça da iguana ao lado do campo de busca"),
+        f!("launcher.search_icon", "Ícone de lupa", Bool, "", ""),
+        f!("launcher.mode_bar", "Barra de modos", Bool, "", "Botões embaixo para trocar entre apps, calculadora, janelas, ssh, emoji, arquivos e web (precisa dos modos extras para mais de dois)"),
+        f!("launcher.input_position", "Campo de busca", Choice(LINPUT), "", "Em cima ou embaixo da lista"),
+        f!("launcher.border", "Borda de destaque", Int { min: 0, max: 6, step: 1 }, "px", "0 desliga a borda"),
+        f!("launcher.border_color", "  cor da borda", Choice(LBORDER), "", "Cores do tema do wallpaper"),
+        f!("launcher.selected", "Item selecionado", Choice(LSEL), "", "preenchido · barra lateral · só contorno"),
+        f!("launcher.icon_size", "Tamanho dos ícones", Int { min: 16, max: 96, step: 4 }, "px", ""),
+        f!("launcher.item_radius", "Arredondamento dos itens", Int { min: 0, max: 30, step: 1 }, "px", ""),
+        f!("launcher.padding", "Espaçamento interno", Int { min: 4, max: 40, step: 2 }, "px", ""),
+        f!("launcher.font_size", "Tamanho da fonte", Int { min: 0, max: 28, step: 1 }, "pt", "0 usa o tamanho da fonte do sistema"),
         f!("launcher.calculator", "Calculadora (Ctrl+Tab)", Bool, "", "Ctrl+Tab no launcher troca para a calculadora (qalc: unidades e moedas, ou avaliador próprio). Super+= abre direto nela"),
         f!("launcher.extra_modes", "Modos extras (janelas, ssh, emoji, arquivos, web)", Bool, "", "Ctrl+Tab percorre: apps, calculadora, janelas, ssh, emoji, arquivos e web. Atalhos diretos: Super+O janelas · Super+. emoji · Super+/ web · Super+Shift+O arquivos · Super+Ctrl+S ssh"),
         f!("launcher.web_engine", "  buscador padrão (modo web)", Choice(&["duckduckgo", "google", "brave", "startpage"]), "", "Usado quando você digita sem atalho (g, yt, gh, aw, w, maps, img, cr, tr)", ("launcher.extra_modes", "true")),

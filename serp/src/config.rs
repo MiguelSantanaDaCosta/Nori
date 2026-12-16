@@ -156,6 +156,24 @@ pub struct Launcher {
     pub extra_modes: bool,
     /// buscador usado quando você digita sem atalho no modo web: duckduckgo | google | brave | startpage
     pub web_engine: String,
+    /// aparência: lista | grade; colunas (na grade); avatar da Nori na busca; barra de modos; ícone de lupa
+    pub layout: String,
+    pub columns: u32,
+    pub avatar: bool,
+    pub mode_bar: bool,
+    pub search_icon: bool,
+    /// borda de destaque (0 = sem borda) e a cor dela: primary | secondary | tertiary | outline
+    pub border: u32,
+    pub border_color: String,
+    /// item selecionado: preenchido | barra | contorno
+    pub selected: String,
+    pub icon_size: u32,
+    pub item_radius: u32,
+    pub padding: u32,
+    /// busca em cima ou embaixo da lista
+    pub input_position: String,
+    /// 0 = usa o tamanho da fonte do sistema
+    pub font_size: u32,
 }
 impl Default for Launcher {
     fn default() -> Self {
@@ -167,10 +185,23 @@ impl Default for Launcher {
             position: "center".into(),
             icons: true,
             icon_theme: "Papirus-Dark".into(),
-            placeholder: "Pesquise apps ou digite um comando...".into(),
+            placeholder: "O que a Nori procura hoje?".into(),
             calculator: true,
             extra_modes: true,
             web_engine: "duckduckgo".into(),
+            layout: "lista".into(),
+            columns: 3,
+            avatar: true,
+            mode_bar: true,
+            search_icon: true,
+            border: 2,
+            border_color: "primary".into(),
+            selected: "preenchido".into(),
+            icon_size: 32,
+            item_radius: 12,
+            padding: 14,
+            input_position: "top".into(),
+            font_size: 0,
         }
     }
 }

@@ -36,6 +36,48 @@ fn alpha(pct: u32) -> String {
     format!("{:02x}", (pct.min(100) * 255 + 50) / 100)
 }
 
+/// Trechos do tema do launcher que dependem das opções (o rofi não tem "se"): estrutura, borda, grade e item selecionado.
+pub fn launcher_theme(l: &crate::config::Launcher, base_pt: u32) -> Vec<(&'static str, String)> {
+    let grid = l.layout == "grade";
+    let mut input = vec![];
+    if l.avatar {
+        input.push("avatar");
+    }
+    if l.search_icon {
+        input.push("textbox-lupa");
+    }
+    input.push("entry");
+    let main = if l.input_position == "bottom" { "[ listview, inputbar, mode-switcher ]" } else { "[ inputbar, listview, mode-switcher ]" };
+    let main = if l.mode_bar { main.to_string() } else { main.replace(", mode-switcher", "") };
+    let bcol = match l.border_color.as_str() {
+        "secondary" | "tertiary" | "outline" => l.border_color.replace('_', "-"),
+        _ => "primary".into(),
+    };
+    let sel = match l.selected.as_str() {
+        "barra" => "background-color: @surface; text-color: @text; border: 0 0 0 4px solid; border-color: @primary;",
+        "contorno" => "background-color: transparent; text-color: @text; border: 2px solid; border-color: @primary;",
+        _ => "background-color: @primary; text-color: @on-primary;",
+    };
+    let sel_alt = "background-color: @surface; text-color: @text;";
+    vec![
+        ("launcher_main", main),
+        ("launcher_input_children", format!("[ {} ]", input.join(", "))),
+        ("launcher_border", format!("{}px solid", l.border)),
+        ("launcher_border_color", format!("@{bcol}")),
+        ("launcher_columns", if grid { l.columns.clamp(2, 6) } else { 1 }.to_string()),
+        ("launcher_orient", if grid { "vertical" } else { "horizontal" }.into()),
+        ("launcher_text_align", if grid { "0.5" } else { "0.0" }.into()),
+        ("launcher_sel", sel.into()),
+        ("launcher_sel_alt", sel_alt.into()),
+        ("launcher_icon_size", (if grid { l.icon_size.max(40) } else { l.icon_size }).to_string()),
+        ("launcher_item_radius", l.item_radius.to_string()),
+        ("launcher_padding", l.padding.to_string()),
+        ("launcher_font_pt", (if l.font_size == 0 { base_pt } else { l.font_size }).to_string()),
+        ("launcher_avatar_show", if l.avatar { "true" } else { "false" }.into()),
+        ("launcher_modebar_show", if l.mode_bar { "true" } else { "false" }.into()),
+    ]
+}
+
 const RINGS_DEF: &str = r#"(defwidget stat [label value unit]
   (box :class "stat" :orientation "v" :space-evenly false :spacing 6 :halign "center"
     (box :class "ring-box"
@@ -213,6 +255,9 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("launcher_icons", b(s.launcher.icons));
     put("launcher_icon_theme", s.launcher.icon_theme.clone());
     put("launcher_placeholder", s.launcher.placeholder.replace('"', "'"));
+    for (k, val) in launcher_theme(&s.launcher, s.fonts.ui_size.saturating_sub(1).max(6)) {
+        put(k, val);
+    }
 
     // barra
     let m = s.bar.margin;

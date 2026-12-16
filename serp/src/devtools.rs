@@ -40,6 +40,7 @@ fn menu(lines: &[String], prompt: &str, mesg: &str, kb: &[&str], active_row: Opt
     let theme = paths::root().join("rofi/launcher.rasi");
     let mut c = Command::new("rofi");
     c.args(["-dmenu", "-i", "-format", "i", "-p", prompt, "-mesg", mesg, "-theme"]).arg(&theme);
+    c.args(["-theme-str", "mode-switcher { enabled: false; }"]);
     for (i, k) in kb.iter().enumerate() {
         c.arg(format!("-kb-custom-{}", i + 1)).arg(k);
     }
