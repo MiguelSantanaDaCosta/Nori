@@ -1,86 +1,314 @@
-# bspwm-serp
+<div align="center">
+
+# Nori
+
+**Um rice de bspwm que se pinta com o seu wallpaper — e um configurador que controla tudo.**
+
+Barra em ilhas, animações no estilo Hyprland, tela de bloqueio com uma iguana albina, seletor de wallpapers com comandos,
+histórico do clipboard e muito mais. Tudo gerado a partir de **um único arquivo** (`settings.toml`) pelo `serp`/`nori`, escrito em Rust.
+
+![Nori](docs/screenshots/desktop.jpg)
+
+</div>
+
+> **Nori** é o nome do projeto e da mascote: uma iguana albina em tons pastel que passeia pela tela de bloqueio e espia o
+> campo de senha quando você digita. O comando do configurador se chama `serp` (e também `nori`, que é só outro nome para
+> o mesmo programa).
+
+<!--
+VÍDEO DE DEMONSTRAÇÃO
+Quando o vídeo estiver pronto: envie o arquivo arrastando-o para a caixa de edição de qualquer issue/PR do GitHub
+(ele gera uma URL https://github.com/user-attachments/...) e cole a URL numa linha sozinha aqui, no lugar deste comentário.
+O GitHub passa a exibir o player direto no README.
+-->
+
+## Sumário
+
+[Destaques](#destaques) · [Capturas de tela](#capturas-de-tela) · [Instalação](#instalação) · [Primeiros passos](#primeiros-passos) ·
+[Como usar o serp/nori](#como-usar-o-serpnori) · [Atalhos](#atalhos-principais) · [Recursos em detalhe](#recursos-em-detalhe) ·
+[Solução de problemas](#solução-de-problemas) · [Estrutura](#estrutura-do-projeto) · [Créditos](#créditos)
+
+## Destaques
+
+- **Cores do wallpaper em tudo** (matugen): barra, bordas, notificações, launcher, terminais (kitty/ghostty), GTK/Qt, nvim e VS Code.
+  Trocar o wallpaper **dissolve** a imagem e as cores mudam junto.
+- **Tela de bloqueio própria**, toda em Rust, com a iguana Nori, relógio grande, data, avatar, campo de senha em pílula e fade
+  suave ao bloquear/desbloquear.
+- **Seletor de wallpapers (`Super+W`)** em grade, com busca, modo de comandos (`:setfolder`, `:random`, `:playlist`…),
+  favoritos, playlist e vídeos/GIFs como wallpaper animado.
+- **Histórico do clipboard (`Super+V`)** com fixados, imagens, busca e expansão de itens.
+- **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland), com presets.
+- **Barra em ilhas** (eww): uma pílula por módulo; some sozinha quando há uma janela em tela cheia.
+- **Um configurador para tudo**: TUI no terminal, CLI (`serp set bar.position top`), presets, perfis completos, backups
+  automáticos e recuperação se o `settings.toml` quebrar.
+- Calculadora, modo noturno, não incomodar, caffeine, captura de tela com overlay, monitores/projetor, módulos para
+  programadores (git, containers, portas, VPN, discos).
+
+## Capturas de tela
+
+| Seletor de wallpapers (`Super+W`) | Histórico do clipboard (`Super+V`) |
+|:--:|:--:|
+| ![Seletor de wallpapers](docs/screenshots/picker.jpg) | ![Clipboard](docs/screenshots/clip.jpg) |
+| **Tela de bloqueio (com a Nori)** | **Launcher** |
+| ![Bloqueio](docs/screenshots/lock.jpg) | ![Launcher](docs/screenshots/launcher.jpg) |
+
+**O configurador (`serp` / `nori`)**
+
+![Configurador](docs/screenshots/tui.jpg)
 
 ## Instalação
 
-Requisitos: `bspwm sxhkd picom eww rofi dunst feh xrandr xprop xclip jq` e uma Nerd Font. Opcionais: `matugen` (cores do
-wallpaper), `redshift`, `maim satty zbarimg gpu-screen-recorder` (capturas), `docker`/`podman`, `udisks2`, `playerctl pamixer`
-`brightnessctl`. Rode `serp doctor` depois de instalar para ver o que falta.
+### 1. Distribuições
+
+| Distribuição | Suporte | Observações |
+|---|---|---|
+| **Arch** e derivadas (Manjaro, EndeavourOS, CachyOS) | ✅ testado | `eww`, `matugen` e `i3lock-color` vêm do AUR (o instalador usa `yay`/`paru`) |
+| **Debian / Ubuntu / Mint / Pop!_OS** | ⚠️ suportado, sem testes | `eww` e `matugen` são compilados com cargo; o Rust vem do rustup (o do apt é antigo); `picom` ≥ 12 só no Debian 13+/Ubuntu 25.04+ |
+| **Fedora** (e derivadas) | ⚠️ suportado, sem testes | `eww` e `matugen` compilados; o `ffmpeg` completo exige o RPM Fusion |
+| Outras (openSUSE, Void, Gentoo…) | manual | `./install.sh --check` lista o que falta; o resto do instalador funciona |
+
+O Nori foi desenvolvido e testado no Arch. Nas outras distribuições o instalador segue a mesma lógica, mas se algum nome de pacote
+mudou na sua versão, ele avisa e você instala à mão — e **abra uma issue**, por favor.
+
+### 2. Requisitos
+
+**Obrigatórios:** `bspwm sxhkd picom eww rofi dunst feh xrandr xprop xset setxkbmap xclip xdotool jq imagemagick ffmpeg
+notify-send xss-lock i3lock`, **Rust ≥ 1.85** (`cargo`), as bibliotecas `cairo pango libxkbcommon pam` (com cabeçalhos de
+desenvolvimento) e uma **Nerd Font**.
+
+**Opcionais:** `matugen` (cores do wallpaper — sem ele o Nori usa temas fixos), `redshift`, `maim satty zbar gpu-screen-recorder`
+(capturas), `playerctl pamixer brightnessctl`, `qalc` (calculadora), `mpv xwinwrap` (wallpaper animado), `docker`/`podman`, `udisks2`.
+
+Detalhes que dependem da distribuição, todos tratados sozinhos:
+- **picom ≥ 12** liga as animações; o fork `picom-ftlabs` e versões antigas funcionam com opções mais simples.
+- **i3lock simples** (Debian/Fedora) serve: a tela de bloqueio do Nori é própria, o i3lock só é o plano B (visual básico).
+- **ImageMagick 6** (`convert`, no Debian/Ubuntu antigos) é aceito no lugar do `magick`.
+
+### 3. Instalar
 
 ```bash
-git clone https://github.com/MiguelSantanaDaCosta/-bspwm-serp.git ~/.config/bspwm-serp
-cd ~/.config/bspwm-serp/serp && cargo build --release         # Rust (stable)
-cp target/release/serp ../bin/serp && ln -sf ~/.config/bspwm-serp/bin/serp ~/.local/bin/serp
-cd .. && ./install.sh                                          # liga o bspwmrc (faz backup do anterior)
-serp                                                           # abre o configurador; `s` salva e aplica
+git clone https://github.com/MiguelSantanaDaCosta/Nori.git ~/.config/bspwm-serp
+cd ~/.config/bspwm-serp
+./install.sh --check       # opcional: só mostra o que falta (não altera nada)
+./install.sh --deps        # instala as dependências (pergunta antes de usar sudo/rustup)
+./install.sh               # compila, gera as configs e liga o bspwm
 ```
 
-Escolha "bspwm" na tela de login (o `bspwmrc` é executável e gera todas as configs a partir do `settings.toml`).
-O `settings.toml` é pessoal e fica fora do git: veja `settings.example.toml`.
+> O Nori procura os arquivos em `~/.config/bspwm-serp`. Se você clonar em outro lugar, o instalador cria o link sozinho.
 
+O `install.sh` aceita:
 
-Rice de bspwm inspirado no Serpantinum (barra eww, picom, rofi, dunst, cores do wallpaper via matugen).
-Tudo é gerado a partir de `settings.toml` pelo `serp`.
+| Opção | O que faz |
+|---|---|
+| `--check` | só confere o que está instalado e o que falta, com o nome do pacote da **sua** distribuição |
+| `--deps` | instala as dependências: pacman (+AUR) no Arch, apt no Debian/Ubuntu, dnf no Fedora; compila `eww` e `matugen` com cargo quando não há pacote; instala o Rust pelo rustup se faltar; baixa a Symbols Nerd Font |
+| `--dry-run` | mostra o que faria, sem alterar nada (combine com `--deps` para ver os comandos) |
+| `--no-build` | não compila (usa o `bin/serp` existente) |
+| `--uninstall` | remove os links criados (configs e backups ficam) |
+| `-y` | não pergunta nada |
+| módulos `bspwm` `terminals` `gtk` | `terminals` inclui o tema no kitty/ghostty; `gtk` liga o `gtk.css` gerado |
 
-## Uso
-    serp                      # abre o configurador (TUI)
-    serp apply                # regenera os arquivos e recarrega o que estiver rodando
-    serp set bar.position top # altera uma opção (serp get <caminho> para ler)
-    serp theme list|set nord  # temas fixos (desliga o matugen)
-    serp wallpaper set|random # wallpaper (regera as cores se o matugen estiver ligado)
-    serp preset list|load|save|delete NOME [--full|--all]  # --all salva todas as configurações
-    serp keys list|set ID "super + Return"|reset ID
-    serp fonts list|install   # fontes extras -> ~/.local/share/fonts/bspwm-serp
-    serp display list|mirror|extend|external|internal|set NOME CAMPO VALOR|apply [--dry-run]
-    serp night status|toggle|preview      # modo noturno (usa o redshift)
-    serp clip list|pick|clear|copy N|stats # histórico do clipboard
-    serp weather              # JSON do widget de clima (desligado por padrão)
+Ele nunca apaga nada seu: o que já existe vai para `~/.config/bspwm-serp-backup-<data>`.
+Escolha **bspwm** na tela de login (ou `exec bspwm` no `~/.xinitrc`).
 
-Na TUI também: **Notificações**, **Autostart** (apps iniciados com o bspwm) e **Regras de apps**
-(opacidade, flutuante e workspace por classe WM_CLASS — descubra com `xprop WM_CLASS`).
+### 4. Atualizar
 
-Mais na TUI: **Ícones** (pacotes material/fontawesome/minimal/ascii + qualquer ícone individual),
-**Canvas** (relógio e estatísticas fixos na área de trabalho, atrás das janelas) e **Presets** (visual)
-e **perfis completos** (`N`: guardam TODAS as configurações, incluindo atalhos e wallpaper).
-`SERP_NO_RELOAD=1` impede qualquer reload de processos (testes e scripts).
+```bash
+cd ~/.config/bspwm-serp && git pull && ./install.sh   # recompila e reaplica
+```
 
-Também: **Monitores** (layout, resolução, escala, rotação, espelhamento para projetor, com confirmação
-que reverte sozinha em 15 s), **Modo noturno** (horário, temperatura e brilho; Super+N liga/desliga)
-e **Clipboard** (Super+V: histórico em lista por 3 dias, texto e imagens; Alt+Del apaga o item).
-`Super+Shift+P` abre o menu rápido de projetor (duplicar / estender / só externo / só interna).
+## Primeiros passos
 
-**Movimento** (animações do picom): presets `nenhuma/sutil/suave/elastica/rapida`, velocidade global,
-curva (ou Bézier própria), e por animação: abrir, fechar, mover/redimensionar, foco, deslize de workspace
-e popups. `Super+Ctrl+A` liga/desliga tudo na hora. A TUI mostra a curva e janelas de demonstração animadas.
-`serp motion preset|toggle|status`, `serp ws goto|next|prev` (usado pelas teclas quando o deslize está ligado).
+1. Entre no bspwm. A barra, o launcher (`Alt+Espaço`) e os atalhos já funcionam.
+2. Aperte **`Super+W`** e escolha um wallpaper: as cores do sistema inteiro acompanham a imagem.
+3. Abra o configurador: **`Super+,`** (janela flutuante) ou `nori` num terminal. Navegue com as setas, `Enter` edita, **`s` salva e aplica**.
+4. Rode `serp doctor` para ver se falta alguma dependência ou se algum processo caiu.
 
-**Capturas** (como no Serpantinum): `Super+Shift+S` ou `Print` congela a tela e abre o overlay: arraste para
-selecionar, mova/redimensione pelas alças, duplo clique = tela toda, `Enter` captura, `Esc` cancela, setas ajustam
-(Shift = 10 px). A barra oferece **Foto / Vídeo / Editar (satty) / QR**. `Shift+Print` já abre o editor,
-`Super+Print` tela inteira, `Super+Alt+Print` janela, `Super+Ctrl+Print` grava vídeo da área (chame de novo para
-parar). Salva, copia e notifica (clicar abre a pasta). Opções na seção Capturas; ganchos `screenshot`,
-`recording-start`, `recording-stop`.
+Seu `settings.toml` é pessoal e fica fora do git; o `settings.example.toml` mostra o formato.
 
-**Dev** (módulos opcionais da barra, ligue em Barra → módulos; todos desligados por padrão): estado do **git** do
-terminal em foco (branch, ●staged ✚modificado ?novo ↑↓), **containers** Docker/Podman (iniciar/parar/reiniciar/logs),
-**portas** abertas com botão de encerrar, **VPN/proxy**, **discos** removíveis (montar/ejetar) e **recursos**
-(CPU/RAM/disco/rede + processos). Clique no ícone ou use `Super+Ctrl+` `G/D/O/V/U/M`. `serp dev menu <tipo>`,
-`serp dev bar` (JSON), `serp doctor --perf` mede o consumo de cada processo do rice.
+## Como usar o serp/nori
 
-**Temas dos apps**: `Super+Ctrl+T` (ou `serp theme mode dark|light|toggle`) alterna claro/escuro em tudo: paleta do rice
-(matugen ou o par claro/escuro do tema embutido), GTK/libadwaita e navegadores (gsettings), Qt (qt5ct/qt6ct), nvim e VS Code.
-O nvim ganha `:colorscheme serp` (recarrega sozinho quando a paleta muda); o VS Code, a extensão "Serp" (selecione-a ou
-ligue "usar o tema Serp"; se não atualizar na hora, rode *Developer: Reload Window*). Arquivos que já existem só recebem as
-chaves do `serp`, com backup `.serp-bak`. **Fontes de código**: só monoespaçadas, marca ✔lig e prévia com ligaduras reais;
-vale para ghostty, kitty e VS Code.
+`serp` e `nori` são o mesmo programa. Sem argumentos ele abre a **TUI**; com argumentos, é uma **CLI**.
 
-## TUI
-Setas/Tab navegam, ←/→ mudam valores, Enter edita/abre seletor, `r` volta ao padrão,
-`g` vai a qualquer seção, `p` liga/desliga a prévia, `s` salva e aplica, `q` sai.
-Os seletores de fonte, tema e wallpaper mostram uma prévia (imagem de verdade no ghostty/kitty).
+### A TUI
 
-## Estrutura
-- `serp/`       código Rust (cargo build --release); templates em `serp/templates/`
-- `presets/`    presets de visual (só mexem no visual; atalhos e apps não mudam)
-- `fonts/`      coloque .ttf/.otf aqui para `serp fonts install`
-- `bspwm/ sxhkd/ picom/ eww/ rofi/ dunst/ generated/`  arquivos GERADOS — edite pelo serp/templates
-- `install.sh`  compila, linka `bin/serp` e `~/.local/bin/serp`, e liga o bspwmrc
+| Tecla | Ação |
+|---|---|
+| `↑` `↓` / `Tab` | navegar entre opções e seções |
+| `←` `→` | mudar o valor |
+| `Enter` | editar / abrir seletor (fonte, tema, wallpaper, ícone…) |
+| `r` | voltar a opção ao padrão |
+| `g` | ir direto a uma seção |
+| `p` | liga/desliga a prévia |
+| `s` | **salvar e aplicar** |
+| `q` | sair |
+
+Seções: Aparência, Barra, Launcher, Tema, Fontes, Terminal/Apps, Ícones, Canvas, Notificações, Movimento, Tela cheia,
+Temas dos apps, Bloqueio, Bateria, Dev, Capturas, Modo noturno, Clipboard, Telas, Clima, Atalhos, Autostart e Regras de apps.
+
+### Comandos mais úteis
+
+```bash
+serp                                # abre a TUI
+serp apply                          # regenera tudo e recarrega o que estiver rodando
+serp get bar.opacity                # lê uma opção
+serp set bar.position top           # altera uma opção (e aplica)
+
+serp wallpaper set ~/Pictures/x.png # define o wallpaper (dissolve + cores novas)
+serp wallpaper random               # sorteia um da pasta
+serp picker                         # o seletor (o mesmo do Super+W)
+serp theme list | set nord          # temas fixos (desliga o matugen)
+serp theme mode dark|light|toggle   # claro/escuro em tudo (GTK, Qt, nvim, VS Code…)
+
+serp motion preset suave            # nenhuma | sutil | suave | elastica | rapida | hyprland
+serp motion toggle                  # liga/desliga todas as animações
+serp preset list | load NOME | save NOME [--all]   # presets de visual e perfis completos
+serp keys list | set ID "super + Return" | reset ID
+
+serp lock                           # bloqueia a tela
+serp clip pick | list | clear       # histórico do clipboard
+serp dnd toggle | caffeine toggle   # não incomodar / impedir bloqueio e suspensão
+serp display list|mirror|extend|external|internal      # monitores e projetor
+serp night toggle                   # modo noturno
+serp backup list | restore          # backups automáticos das configurações
+serp export | import ARQUIVO        # leva (ou traz) as suas configurações
+serp doctor [--perf]                # diagnóstico
+```
+
+`serp --help` lista tudo; `SERP_NO_RELOAD=1` impede qualquer reload de processos (para scripts e testes).
+
+### Presets, perfis e ganchos
+
+- **Presets** guardam só o *visual*; **perfis** (`serp preset save NOME --all`) guardam *todas* as configurações, incluindo atalhos.
+- **Ganchos** (`hooks/`): scripts seus que rodam em eventos (`apply`, `screenshot`, `recording-start`, `recording-stop`).
+- **Backups** automáticos antes de mudanças grandes; `serp backup restore` volta a qualquer um.
+
+## Atalhos principais
+
+`Super` é a tecla do Windows. Tudo pode ser trocado em **Atalhos** na TUI (`serp keys`).
+
+| Atalho | Ação |
+|---|---|
+| `Super+T` / `Super+B` / `Super+E` | terminal / navegador / arquivos |
+| `Alt+Espaço` | launcher (`Ctrl+Tab` dentro dele: calculadora) |
+| **`Super+W`** | **seletor de wallpapers** |
+| **`Super+V`** | **histórico do clipboard** |
+| `Super+,` | configurações (serp) em janela flutuante |
+| `Super+L` | bloquear a tela |
+| `Super+Shift+E` | menu de energia |
+| `Super+Q` / `Super+Shift+Q` | fechar / matar a janela |
+| `Super+F` / `Super+G` / `Super+M` | tela cheia / flutuante / monocle |
+| `Super+←↓↑→` | foco · `+Shift` move · `+Ctrl` redimensiona |
+| `Super+1…0` / `Super+Shift+1…0` | ir para / enviar a janela ao workspace |
+| `Super+roda do mouse` | workspace anterior/próximo (`+Shift` leva a janela) |
+| `Super+Ctrl+T` | tema claro/escuro |
+| `Super+Ctrl+A` | liga/desliga todas as animações |
+| `Super+N` | modo noturno |
+| `Super+Shift+N` / `Super+Ctrl+N` | não incomodar / histórico de notificações |
+| `Super+Ctrl+C` | caffeine (impede bloqueio e suspensão) |
+| `Super+=` | calculadora |
+| `Super+Shift+S` / `Print` | captura de tela (área, foto/vídeo/editor/QR) |
+| `Super+Shift+P` | menu de projetor |
+| `Super+Shift+R` | recarregar barra e atalhos |
+| `Super+Shift+Ctrl+Esc` | sair do bspwm |
+
+## Recursos em detalhe
+
+### Tema pelo wallpaper
+
+O matugen extrai a paleta da imagem e o Nori a espalha por tudo. Ao trocar de wallpaper, a imagem antiga **se dissolve** na nova
+(curva ease-in-out, ajustável em *Tema → Dissolver ao trocar*), a paleta é calculada em paralelo (com cache) e as cores entram no
+meio da dissolução: bordas das janelas animadas, barra e notificações recarregadas no lugar, sem reiniciar. Vídeos e GIFs viram
+**wallpaper animado** (mpv + xwinwrap); a paleta vem de um quadro do vídeo. `serp theme mode toggle` alterna claro/escuro em tudo.
+
+### Seletor de wallpapers — `Super+W`
+
+Grade de miniaturas com busca. **Enter** ou **duplo clique** aplica; **Shift+clique** marca para a playlist; clicar fora ou `Esc` fecha.
+Digite `:` para o modo de comandos (com sugestões e `Tab` para completar):
+
+| Comando | O que faz |
+|---|---|
+| `:setfolder CAMINHO` (`:sf`) | troca a pasta de wallpapers (completa os caminhos com `Tab`) e salva |
+| `:random` `:randomstatic` `:randomfav` | aplica um aleatório (qualquer / só imagens / favoritos) |
+| `:static` `:dynamic` `:favorites` `:all` | filtros: imagens, vídeos/GIFs, favoritos, tudo |
+| `:favorite` (`:f`) | marca/desmarca o item atual como favorito |
+| `:sort name\|recent\|size` | ordem da grade |
+| `:scale 50..200` | tamanho das miniaturas |
+| `:playlist MIN` · `:playlistshuffle MIN` · `:playlist stop` | playlist com os marcados (`Shift+Enter` também inicia) |
+| `:reload` `:help` `:quit` | relê a pasta · ajuda · fecha |
+
+A pasta padrão é `~/Pictures/Wallpapers` (também em *Tema → Pasta de wallpapers*); imagens e vídeos até 2 níveis de profundidade.
+
+### Tela de bloqueio — com a Nori
+
+Relógio grande, data, avatar (`~/.face`), campo de senha em pílula com pontos e a iguana, que passeia pela tela e **espia o campo de
+senha** quando você digita. A senha é conferida por PAM, num processo separado com limite de tempo. O fundo é o seu wallpaper; a
+interface surge com fade e some ao desbloquear. Se a tela própria falhar, o `i3lock` assume na hora — a tela nunca fica aberta por erro.
+Opções (*Bloqueio*): tela (`serp`/`i3lock`), mascote ligado/desligado, tamanho, cores (`albina` pastel ou `tema` do matugen), fade,
+apagar o monitor após N segundos.
+
+### Histórico do clipboard — `Super+V`
+
+Guarda texto e imagens (padrão: 3 dias; em modo restrito ao seu usuário, `600`). Seções **Fixados** e **Recentes**, busca, cartões
+com miniatura, **Tab** expande o item inteiro, `Ctrl+P` fixa (fixados não expiram), `Delete` apaga, `Ctrl+Delete` limpa (menos os
+fixados), `Enter` copia (e cola, se *auto-colar* estiver ligado). Atenção: o clipboard pode guardar senhas copiadas — ajuste a retenção.
+
+### Animações
+
+O Nori detecta o seu picom e gera o arquivo certo. O **picom oficial** (`extra/picom`, v12+) entende `rules:` e scripts de animação;
+o fork **picom-ftlabs-git** ignora isso (o Nori gera opções mais simples para ele). Há presets (`sutil`, `suave`, `elastica`, `rapida`,
+`fluida`, `hyprland`), curvas de Bézier próprias e controles por animação: abrir, fechar, mover/redimensionar, foco, deslize de
+workspace (slide, slidevert, fade, zoom…) e popups. A aba **Tela cheia** cria a animação de entrada em tela cheia (padrão: a curva
+`overshot` de um Hyprland). `Super+Ctrl+A` desliga tudo na hora.
+
+### Barra
+
+Estilo **islands** (uma pílula por módulo sobre uma faixa transparente) ou **solid**. Módulos: workspaces, título da janela, relógio e
+data, clima (opcional), mídia, CPU/RAM/temperatura, layout do teclado, Wi-Fi, bluetooth, volume, bateria (ícone ou anel), indicadores de
+não incomodar/caffeine e os módulos **Dev**. A barra **some** quando há uma janela em tela cheia no monitor dela e volta depois.
+
+### Capturas, monitores, modo noturno e mais
+
+- **Capturas**: `Super+Shift+S` congela a tela e abre um overlay (arraste para selecionar; foto, vídeo, editor ou QR).
+- **Monitores**: layout, resolução, escala, rotação, espelhamento, hotplug; mudanças reversíveis em 15 s.
+- **Modo noturno** (redshift), **não incomodar** (dunst), **caffeine** (impede bloqueio/suspensão), aviso de bateria baixa.
+- **Dev** (opcionais): git do terminal em foco, containers Docker/Podman, portas abertas, VPN/proxy, discos removíveis, recursos.
+
+## Solução de problemas
+
+| Sintoma | O que fazer |
+|---|---|
+| Algo não funciona | `serp doctor` mostra dependências, arquivos e processos; `serp doctor --perf` mede o consumo |
+| `settings.toml` quebrou | o `bspwmrc` recupera do último backup sozinho (`serp safe-boot`); ou `serp backup restore` |
+| Animações não aparecem | você precisa do picom oficial: `sudo pacman -S picom` (o pacman oferece trocar o fork) |
+| Barra sem transparência | o picom precisa estar rodando **antes** do eww abrir (o `bspwmrc` já sobe nessa ordem) |
+| Ícones quebrados | instale uma Nerd Font (e `ttf-nerd-fonts-symbols-mono`) |
+| Bloqueio com o visual simples | a tela própria precisa de libpam e de um X com RandR; sem ela cai no i3lock. Confira com `./install.sh --check` |
+| Perdi o controle | `Super+Shift+R` recarrega; `Super+Ctrl+A` desliga as animações; num TTY, `serp motion toggle` |
+
+## Estrutura do projeto
+
+```
+serp/          código Rust (cargo build --release) e templates em serp/templates/
+  src/lockui/  tela de bloqueio: x11rb + cairo/pango + xkbcommon + PAM, e a mascote
+  src/picker.rs, clippick.rs, wallfx.rs, barfs.rs …   seletor, clipboard, dissolução, barra × tela cheia
+bspwm/ sxhkd/ picom/ eww/ rofi/ dunst/ generated/   arquivos GERADOS pelo serp (edite os templates, não eles)
+scripts/       bar, launcher, lock, wallpaper, capturas, energia…
+presets/       presets de visual
+fonts/         .ttf/.otf aqui entram com `serp fonts install`
+docs/          capturas de tela
+install.sh     instalador (veja `./install.sh --help`)
+```
+
+Para compilar à mão: `cd serp && cargo build --release && cargo test --release`.
+
+## Créditos
+
+- Inspirado no **[Serpantinum](https://github.com/ilyamiro)** (ilyamiro): o visual da barra, do bloqueio e das capturas.
+- O seletor de wallpapers é uma releitura, para X11, do **[wallpaper-selector](https://github.com/Aino-Chan/wallpaper-selector)** (Aino-Chan).
+- A iguana albina vem de uma animação em Rust/egui, portada para o bloqueio do Nori.
+- Cores do wallpaper: **[matugen](https://github.com/InioX/matugen)**. Animações: **[picom](https://github.com/yshui/picom)**. Barra: **[eww](https://github.com/elkowar/eww)**.
+- Parâmetros de animação do preset *fluida* vêm do repositório *picom-conf*.
+
+> O comando e as pastas ainda usam o nome `serp` / `bspwm-serp` por dentro (são os mesmos programas de sempre);
+> o projeto, o repositório e a mascote se chamam **Nori**.
