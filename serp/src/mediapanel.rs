@@ -23,10 +23,10 @@ use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 use xkbcommon::xkb;
 
-const W: f64 = 360.0;
+const W: f64 = 540.0;
 const H: f64 = 750.0;
 const PAD: f64 = 18.0;
-const COVER: f64 = 170.0;
+const COVER: f64 = 184.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
 const PROG_X0: f64 = PAD + 44.0;
 const PROG_X1: f64 = W - PAD - 44.0;
