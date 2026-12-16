@@ -6,6 +6,8 @@
 //!   serp audio down [N]      diminui o volume (padrão 5 %)
 //!   serp audio status [--json]   uma linha de texto (ou o JSON da barra)
 //!   serp audio watch [--json]    imprime o status a cada mudança (a barra escuta isto)
+//!   serp audio panel         painel com medidor de volume e equalizador de 10 bandas
+//!   serp audio eq ...        equalizador (ver eq.rs)
 //!
 //! Backend: `wpctl` (PipeWire) se existir, senão `pactl` (PulseAudio). Sem `pamixer` nem `jq`.
 use anyhow::{Result, anyhow, bail};
@@ -96,6 +98,22 @@ pub fn target_volume(cur: u32, delta: i32) -> u32 {
     (cur as i32 + delta).clamp(0, MAX_VOL as i32) as u32
 }
 
+/// Define o volume absoluto (0 a 100) e tira o mudo.
+pub fn set_volume(b: Backend, v: u32) -> Result<()> {
+    let v = v.min(MAX_VOL);
+    match b {
+        Backend::Wpctl => {
+            run("wpctl", &["set-mute", "@DEFAULT_AUDIO_SINK@", "0"])?;
+            run("wpctl", &["set-volume", "@DEFAULT_AUDIO_SINK@", &format!("{v}%")])
+        }
+        Backend::Pactl => {
+            run("pactl", &["set-sink-mute", "@DEFAULT_SINK@", "0"])?;
+            run("pactl", &["set-sink-volume", "@DEFAULT_SINK@", &format!("{v}%")])
+        }
+    }
+    .map(|_| ())
+}
+
 pub fn change_volume(b: Backend, delta: i32) -> Result<()> {
     let new = target_volume(get_state(b)?.volume, delta);
     match b {
@@ -167,7 +185,14 @@ pub fn watch(b: Backend, json: bool) -> Result<()> {
     }
 }
 
-pub fn run_cmd(action: &str, step: Option<&str>, json: bool) -> Result<()> {
+pub fn run_cmd(action: &str, rest: &[String], json: bool) -> Result<()> {
+    // o painel e o equalizador não precisam de um backend de volume para existir
+    match action {
+        "panel" => return crate::audiopanel::run(),
+        "eq" => return crate::eq::run_cmd(rest),
+        _ => {}
+    }
+    let step = rest.first().map(String::as_str);
     let b = detect()?;
     match action {
         "toggle" => toggle(b),
@@ -178,7 +203,7 @@ pub fn run_cmd(action: &str, step: Option<&str>, json: bool) -> Result<()> {
             Ok(())
         }
         "watch" => watch(b, json),
-        o => bail!("uso: serp audio <toggle|up [N]|down [N]|status [--json]|watch [--json]> (recebi '{o}')"),
+        o => bail!("uso: serp audio <toggle|up [N]|down [N]|status [--json]|watch [--json]|panel|eq ...> (recebi '{o}')"),
     }
 }
 

@@ -115,6 +115,7 @@
       (box :class "btn ${sys.bt ? 'on bt' : 'off'}"
         (label :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
     (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp audio toggle"
+              :onrightclick "setsid -f $HOME/.config/bspwm-serp/bin/serp audio panel"
               :onscroll "$HOME/.config/bspwm-serp/bin/serp audio $([ {} = up ] && echo up || echo down) 5"
               :cursor "pointer" :visible {{show_volume}}
       (box :class "btn ${vol.m ? 'off' : 'on vol'}"
@@ -184,6 +185,7 @@
         (pill :cls "bt ${sys.bt ? 'on' : 'off'}"
           (label :class "mod-icon" :text {sys.bt ? (sys.btc > 0 ? "{{ic_bluetooth_connected}}" : "{{ic_bluetooth}}") : "{{ic_bluetooth_off}}"})))
       (eventbox :onclick "$HOME/.config/bspwm-serp/bin/serp audio toggle"
+                :onrightclick "setsid -f $HOME/.config/bspwm-serp/bin/serp audio panel"
                 :onscroll "$HOME/.config/bspwm-serp/bin/serp audio $([ {} = up ] && echo up || echo down) 5"
                 :cursor "pointer" :visible {{show_volume}}
         (pill :cls "vol ${vol.m ? 'muted' : 'active'}"

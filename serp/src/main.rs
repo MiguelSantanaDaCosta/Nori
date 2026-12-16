@@ -23,6 +23,8 @@ mod wallfx;
 mod notif;
 mod calc;
 mod audio;
+mod audiopanel;
+mod eq;
 mod battery;
 mod menutag;
 mod picomx;
@@ -155,7 +157,9 @@ enum Cmd {
     /// Áudio: toggle | up [N] | down [N] | status | watch (use --json para a barra)
     Audio {
         action: String,
-        step: Option<String>,
+        /// passo (up/down) ou argumentos do equalizador (eq on|off|toggle|status|preset X|set N dB)
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        rest: Vec<String>,
         #[arg(long)]
         json: bool,
     },
@@ -598,7 +602,7 @@ fn main() -> Result<()> {
             }
             _ => schedule::status()?,
         },
-        Some(Cmd::Audio { action, step, json }) => audio::run_cmd(&action, step.as_deref(), json)?,
+        Some(Cmd::Audio { action, rest, json }) => audio::run_cmd(&action, &rest, json)?,
         Some(Cmd::Media) => mediapanel::run()?,
         Some(Cmd::Net { which }) => match which.as_str() {
             "wifi" | "wi-fi" => netpick::run(netpick::Kind::Wifi)?,

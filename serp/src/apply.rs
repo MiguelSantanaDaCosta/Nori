@@ -76,6 +76,12 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     } else if crate::battery::running() {
         crate::battery::stop();
     }
+    // equalizador: se estava ligado no logout, sobe de novo (em segundo plano: a espera pelo PipeWire não trava o apply)
+    if crate::eq::load().enabled && crate::eq::chain_pid().is_none() {
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = Command::new("setsid").arg("-f").arg(exe).args(["audio", "eq", "restore"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+        }
+    }
     if s.schedule.enabled {
         crate::schedule::start();
     } else if crate::schedule::running() {
