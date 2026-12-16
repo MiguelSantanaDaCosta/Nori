@@ -4,6 +4,7 @@ mod barfs;
 mod fetch;
 mod logo_mask;
 mod clippick;
+mod controlcenter;
 mod clip;
 mod config;
 mod display;
@@ -141,6 +142,8 @@ enum Cmd {
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
+    /// Central de controle: mídia, Wi-Fi, Bluetooth, volume, brilho, energia (Super+C)
+    Center,
     /// (interno) daemon: esconde a barra quando há tela cheia no monitor dela
     #[command(hide = true)]
     Barfs,
@@ -558,6 +561,7 @@ fn main() -> Result<()> {
         Some(Cmd::MenuTag) => menutag::daemon()?,
         Some(Cmd::Lock { print }) => lock::run(&s, print)?,
         Some(Cmd::Picker) => picker::run(&s)?,
+        Some(Cmd::Center) => controlcenter::run()?,
         Some(Cmd::Switcher { reverse }) => switcher::run(reverse)?,
         Some(Cmd::Launch { modo, arg }) => launch::run(&modo, arg.as_deref())?,
         Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only }) => fetch::run(once, seconds, fps, !no_icons, logo_only)?,

@@ -24,6 +24,7 @@ pub const BINDS: &[Bind] = &[
     b!("launcher", "Programas", "Launcher", "alt + space", "~/.config/bspwm-serp/scripts/launcher.sh"),
     b!("wallpaper", "Programas", "Escolher wallpaper", "super + w", "~/.config/bspwm-serp/bin/serp picker"),
     b!("power", "Programas", "Menu de energia", "super + shift + e", "~/.config/bspwm-serp/scripts/power.sh"),
+    b!("control_center", "Programas", "Central de controle", "super + c", "~/.config/bspwm-serp/bin/serp center"),
     b!("clipboard", "Programas", "Histórico do clipboard", "super + v", "~/.config/bspwm-serp/bin/serp clip pick"),
     b!("anim_toggle", "Sessão", "Liga/desliga todas as animações", "super + ctrl + a", "~/.config/bspwm-serp/bin/serp motion toggle"),
     b!("theme_toggle", "Sessão", "Alternar tema claro/escuro (tudo)", "super + ctrl + t", "~/.config/bspwm-serp/bin/serp theme mode toggle"),

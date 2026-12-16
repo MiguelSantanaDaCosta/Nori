@@ -590,7 +590,7 @@ impl<'a> App<'a> {
     }
 }
 
-fn bgra(img: &image::RgbaImage) -> Option<ImageSurface> {
+pub(crate) fn bgra(img: &image::RgbaImage) -> Option<ImageSurface> {
     let mut d = Vec::with_capacity((img.width() * img.height() * 4) as usize);
     for px in img.pixels() {
         // sobre o cartão: composição simples com alfa para não sair preto onde a imagem é transparente
