@@ -831,10 +831,19 @@ pub struct Notifications {
     pub progress_bar: bool,
     /// o que o botão direito faz numa notificação: close_current | close_all | context | do_action
     pub right_click: String,
+    /// quanto da cor do tema (container do matugen) tinge o fundo, em %
+    pub tint: u32,
+    /// opacidade do fundo (o picom desfoca por trás), em %
+    pub opacity: u32,
+    /// linha pequena com o nome do app acima do título
+    pub show_app: bool,
+    /// avatar da Nori com humor: dorme nas de baixa urgência e fica brava nas críticas
+    pub mascot: bool,
+    pub frame: u32,
 }
 impl Default for Notifications {
     fn default() -> Self {
-        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true, right_click: "close_current".into() }
+        Self { position: "auto".into(), timeout: 6, width: 340, icon_size: 48, max_visible: 5, progress_bar: true, right_click: "close_current".into(), tint: 16, opacity: 94, show_app: true, mascot: true, frame: 2 }
     }
 }
 

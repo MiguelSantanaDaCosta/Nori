@@ -232,6 +232,11 @@ pub const SECTIONS: &[Section] = &[
         f!("notifications.icon_size", "Tamanho do ícone", Int { min: 16, max: 96, step: 4 }, "px", ""),
         f!("notifications.max_visible", "Máximo na tela", Int { min: 1, max: 10, step: 1 }, "", ""),
         f!("notifications.right_click", "Botão direito", Choice(&["close_current", "close_all", "context", "do_action"]), "", "close_current = fecha só essa · close_all = fecha todas · context = menu de ações · do_action = executa a ação padrão. O botão do meio fecha todas"),
+        f!("notifications.tint", "Cor do tema no fundo", Int { min: 0, max: 60, step: 2 }, "%", "Quanto das cores do wallpaper (matugen) tinge o fundo da notificação"),
+        f!("notifications.opacity", "Opacidade do fundo", Int { min: 30, max: 100, step: 2 }, "%", "Menos que 100 deixa o desfoque do picom aparecer atrás"),
+        f!("notifications.frame", "Borda", Int { min: 0, max: 6, step: 1 }, "px", ""),
+        f!("notifications.show_app", "Mostrar o nome do app", Bool, "", "Linha pequena acima do título"),
+        f!("notifications.mascot", "Nori nas notificações", Bool, "", "Avatar da Nori como ícone padrão: dorme nas de baixa urgência e fica brava nas críticas"),
         f!("notifications.progress_bar", "Barra de progresso", Bool, "", "Para volume, brilho etc."),
     ]},
     Section { name: "Movimento", fields: &[

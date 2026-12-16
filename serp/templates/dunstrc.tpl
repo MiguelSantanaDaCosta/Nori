@@ -10,16 +10,21 @@
     gap_size = 8
     padding = 14
     horizontal_padding = 16
-    frame_width = 2
+    frame_width = {{n_frame}}
     corner_radius = {{corner_radius}}
     separator_height = 0
     font = {{font_ui}} {{font_ui_pt}}
     markup = full
-    format = "<b>%s</b>\n%b"
+    format = "{{n_format}}"
     alignment = left
     icon_position = left
     max_icon_size = {{dunst_icon}}
     enable_recursive_icon_lookup = true
+    icon_corner_radius = {{n_icon_radius}}
+    stack_duplicates = true
+    hide_duplicate_count = false
+    show_age_threshold = 120
+    layer = overlay
     progress_bar = {{dunst_progress}}
     progress_bar_height = 8
     progress_bar_corner_radius = 4
@@ -28,24 +33,24 @@
     mouse_right_click = {{dunst_right}}
     timeout = {{dunst_timeout}}
 
-[nori_avatar]
-    default_icon = "{{nori_icon}}"
-
 [urgency_low]
-    background = "{{surface}}"
+    background = "{{n_bg_low}}"
     foreground = "{{subtext}}"
     frame_color = "{{surface_hi}}"
     highlight = "{{outline}}"
+    default_icon = "{{n_icon_low}}"
 
 [urgency_normal]
-    background = "{{bg}}"
-    foreground = "{{text}}"
+    background = "{{n_bg_normal}}"
+    foreground = "{{n_fg_normal}}"
     frame_color = "{{primary}}"
     highlight = "{{primary}}"
+    default_icon = "{{n_icon_norm}}"
 
 [urgency_critical]
-    background = "{{error_container}}"
+    background = "{{n_bg_crit}}"
     foreground = "{{on_error_container}}"
     frame_color = "{{error}}"
     highlight = "{{error}}"
+    default_icon = "{{n_icon_crit}}"
     timeout = 0

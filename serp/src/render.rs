@@ -369,6 +369,25 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("dunst_icon", n.icon_size.to_string());
     put("nori_icon", paths::root().join("generated/nori.png").display().to_string());
     put("dunst_max", n.max_visible.to_string());
+    {
+        // fundo integrado ao matugen: base do tema + um toque do container primário; crítico usa o container de erro
+        let g = |k: &str, d: &str| pal.get(k).cloned().unwrap_or_else(|| d.to_string());
+        let t = n.tint.min(100) as f64 / 100.0;
+        let al = alpha(n.opacity);
+        let (bg, sf, pc) = (g("bg", "#181825"), g("surface", "#313244"), g("primary_container", "#45475a"));
+        put("n_bg_normal", format!("{}{al}", crate::themes::mix(&bg, &pc, t)));
+        put("n_bg_low", format!("{}{al}", crate::themes::mix(&bg, &sf, 0.7 * (1.0 - t * 0.5))));
+        put("n_bg_crit", format!("{}{al}", crate::themes::mix(&bg, &g("error_container", "#8c1d18"), (0.55 + t).min(1.0))));
+        put("n_fg_normal", crate::themes::mix(&g("text", "#cdd6f4"), &g("on_primary_container", "#e6e0e9"), 0.35));
+        put("n_frame", n.frame.to_string());
+        put("n_format", if n.show_app { "<span size='small' alpha='60%%'>%a</span>\\n<b>%s</b>\\n%b".into() } else { "<b>%s</b>\\n%b".to_string() });
+        let gdir = paths::root().join("generated");
+        let (low, norm, crit) = if n.mascot { ("nori-sono.png", "nori.png", "nori-brava.png") } else { ("nori.png", "nori.png", "nori.png") };
+        put("n_icon_low", gdir.join(low).display().to_string());
+        put("n_icon_norm", gdir.join(norm).display().to_string());
+        put("n_icon_crit", gdir.join(crit).display().to_string());
+        put("n_icon_radius", (n.icon_size / 4).to_string());
+    }
     put("dunst_progress", b(n.progress_bar));
     let right = if ["close_current", "close_all", "context", "do_action"].contains(&n.right_click.as_str()) { n.right_click.as_str() } else { "close_current" };
     put("dunst_right", right.into());

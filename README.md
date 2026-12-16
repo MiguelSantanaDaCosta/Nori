@@ -294,6 +294,12 @@ Painel no canto superior direito. Clique nos cartões (Wi-Fi, Bluetooth, não pe
 perfis), arraste ou role sobre as barras de volume, brilho e de cada aplicativo, e controle a mídia (com a capa). `Esc` ou clicar fora
 fecha. Usa `nmcli`, `bluetoothctl`, `wpctl`, `pactl`, `brightnessctl`, `powerprofilesctl`, `playerctl` e `dunstctl`.
 
+### Notificações
+
+Fundo tingido com as cores do matugen (container primário) e levemente translúcido (o picom desfoca atrás), nome do app numa linha
+pequena, ícones arredondados e o **avatar da Nori com humor**: normal nas notificações comuns, dormindo (Zzz) nas de baixa urgência e
+brava nas críticas (bateria, erros). Em *Notificações*: cor do tema no fundo, opacidade, borda, nome do app e Nori ligados/desligados.
+
 ### Perfis de desempenho — `Super+Ctrl+P`
 
 **Estiloso** (tudo como você configurou), **Rápido** (sem blur e animações curtas), **Bateria** (sem blur/sombras/animações, wallpaper em
