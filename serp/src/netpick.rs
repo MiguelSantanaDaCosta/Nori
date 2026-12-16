@@ -413,9 +413,7 @@ impl App {
         }
         match sym.raw() {
             k::KEY_Escape => {
-                if std::env::var_os("SERP_NET_DEBUG").is_some() {
-                    eprintln!("Esc");
-                }
+                log("fechou: Esc");
                 self.quit = true
             }
             k::KEY_Down | k::KEY_Tab => self.sel = (self.sel + 1).min(n.saturating_sub(1)),
@@ -526,6 +524,18 @@ impl App {
     }
 }
 
+/// Registro curto de por que o painel fechou (~/.cache/bspwm-serp/net.log).
+fn log(msg: &str) {
+    let p = crate::paths::cache_dir().join("net.log");
+    let _ = std::fs::create_dir_all(p.parent().unwrap());
+    if std::fs::metadata(&p).map(|m| m.len() > 32_768).unwrap_or(false) {
+        let _ = std::fs::remove_file(&p);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{} {msg}", crate::lockui::strftime("%T"));
+    }
+}
+
 fn pid_file(kind: Kind) -> std::path::PathBuf {
     let n = if kind == Kind::Wifi { "wifi" } else { "bt" };
     std::path::PathBuf::from(std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join(format!("serp-net-{n}.pid"))
@@ -541,6 +551,7 @@ pub fn run(kind: Kind) -> Result<()> {
     for k in [Kind::Wifi, Kind::Bt] {
         if let Some(pid) = std::fs::read_to_string(pid_file(k)).ok().and_then(|t| t.trim().parse::<i32>().ok()) {
             if std::fs::read_to_string(format!("/proc/{pid}/comm")).map(|c| c.trim() == "serp").unwrap_or(false) && std::fs::read_to_string(format!("/proc/{pid}/cmdline")).map(|c| c.contains("net")).unwrap_or(false) && pid != std::process::id() as i32 {
+                log(&format!("outra chamada ({kind:?}) fechou o painel {k:?} pid {pid}"));
                 unsafe {
                     libc::kill(pid, libc::SIGTERM);
                 }
@@ -551,7 +562,13 @@ pub fn run(kind: Kind) -> Result<()> {
         }
     }
     std::fs::write(pid_file(kind), std::process::id().to_string())?;
+    log(&format!("abriu {kind:?}"));
+    std::panic::set_hook(Box::new(|i| log(&format!("PÂNICO: {i}"))));
     let r = run_inner(&s, kind);
+    log("saiu do laço");
+    if let Err(e) = &r {
+        log(&format!("erro: {e:#}"));
+    }
     let _ = std::fs::remove_file(pid_file(kind));
     r
 }
@@ -678,9 +695,7 @@ fn run_inner(s: &Settings, kind: Kind) -> Result<()> {
                 Event::ButtonPress(e) => {
                     let (x, y) = (e.event_x as f64, e.event_y as f64);
                     if x < 0.0 || y < 0.0 || x > W || y > h {
-                        if std::env::var_os("SERP_NET_DEBUG").is_some() {
-                            eprintln!("clique fora: {x},{y} win={W}x{h}");
-                        }
+                        log(&format!("fechou: clique fora em {x},{y} (janela {W}x{h})"));
                         app.quit = true;
                         continue;
                     }
