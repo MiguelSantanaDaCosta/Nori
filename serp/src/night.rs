@@ -39,12 +39,15 @@ pub fn render_conf(s: &Settings) -> String {
     let temp_night = n.temperature.clamp(1000, 6500);
     let temp_day = n.day_temperature.clamp(temp_night, 6500);
     let br = (n.brightness.clamp(10, 100) as f32) / 100.0;
+    // o redshift exige amanhecer < anoitecer no mesmo dia. Se a noite começa DEPOIS da meia-noite (início <= fim, ex.: 00:00-06:30),
+    // o anoitecer vira 23:58 (a noite começa 2 minutos antes da meia-noite, o mais perto que o redshift permite).
+    let (start, t_dusk) = if start <= end { (23 * 60 + 57, 1) } else { (start, t) };
     format!(
         "; GERADO pelo serp - nao edite\n[redshift]\ntemp-day={temp_day}\ntemp-night={temp_night}\nbrightness-day=1.0\nbrightness-night={br:.2}\ntransition=1\nfade=1\nadjustment-method=randr\n\ndawn-time={}-{}\ndusk-time={}-{}\n",
         fmt_hhmm(end),
         fmt_hhmm(end + t),
         fmt_hhmm(start),
-        fmt_hhmm(start + t),
+        fmt_hhmm(start + t_dusk),
     )
 }
 
@@ -57,12 +60,14 @@ fn in_session() -> bool {
 }
 
 pub fn stop() {
+    set_manual(None);
     let _ = Command::new("pkill").args(["-x", "redshift"]).status();
     // devolve a cor normal (o redshift não restaura sozinho ao ser morto com SIGKILL)
     let _ = Command::new("redshift").args(["-x"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
 
 pub fn start() -> Result<()> {
+    set_manual(None);
     if running() {
         let _ = Command::new("pkill").args(["-x", "redshift"]).status();
         std::thread::sleep(std::time::Duration::from_millis(300));
@@ -79,9 +84,70 @@ pub fn start() -> Result<()> {
     Ok(())
 }
 
+fn manual_file() -> PathBuf {
+    paths::state_dir().join("night-manual")
+}
+
+/// Troca manual em vigor: Some(true) = forçada ligada, Some(false) = forçada desligada, None = segue a agenda das configurações.
+pub fn manual() -> Option<bool> {
+    match std::fs::read_to_string(manual_file()).ok()?.trim() {
+        "on" => Some(true),
+        "off" => Some(false),
+        _ => None,
+    }
+}
+
+fn set_manual(v: Option<bool>) {
+    let _ = std::fs::create_dir_all(paths::state_dir());
+    match v {
+        Some(b) => {
+            let _ = std::fs::write(manual_file(), if b { "on" } else { "off" });
+        }
+        None => {
+            let _ = std::fs::remove_file(manual_file());
+        }
+    }
+}
+
+/// Pela agenda (início/fim da noite), é noite agora?
+pub fn scheduled_night(s: &Settings) -> bool {
+    let mut e = s.clone();
+    crate::schedule::overlay(&mut e);
+    crate::schedule::period_at(&e.night.end, &e.night.start, crate::schedule::now_minutes()) == "night"
+}
+
+/// O filtro está ativo AGORA? Vale a troca manual; sem ela, depende da agenda e do redshift rodando.
+pub fn is_on(s: &Settings) -> bool {
+    match manual() {
+        Some(b) => b,
+        None => s.night.enabled && running() && scheduled_night(s),
+    }
+}
+
+/// Aplica o filtro fixo (sem agenda), com a temperatura e o brilho configurados.
+fn force_on(s: &Settings) -> Result<()> {
+    let _ = Command::new("pkill").args(["-x", "redshift"]).status();
+    std::thread::sleep(std::time::Duration::from_millis(250));
+    let n = &s.night;
+    let st = Command::new("redshift")
+        .args(["-P", "-O"])
+        .arg(n.temperature.clamp(1000, 6500).to_string())
+        .args(["-b", &format!("{:.2}", n.brightness.clamp(10, 100) as f32 / 100.0)])
+        .args(["-m", "randr"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .context("redshift")?;
+    if !st.success() {
+        bail!("o redshift recusou (há um servidor X? o driver suporta gama?)");
+    }
+    Ok(())
+}
+
 /// Reaplica conforme as configurações (liga, reinicia ou desliga). Só dentro de uma sessão bspwm.
+/// Uma troca manual (Super+N, central de controle) é respeitada até você pedir `night auto`.
 pub fn restart(s: &Settings) {
-    if !in_session() {
+    if !in_session() || manual().is_some() {
         return;
     }
     if s.night.enabled {
@@ -91,14 +157,30 @@ pub fn restart(s: &Settings) {
     }
 }
 
-/// Liga/desliga o filtro sem mexer nas configurações (SIGUSR1 do redshift alterna).
-pub fn toggle(s: &Settings) -> Result<()> {
-    if !running() {
-        // ainda não está rodando: inicia (mesmo com night.enabled = false, é um acionamento manual)
+/// Volta a seguir a agenda das configurações.
+pub fn auto(s: &Settings) -> Result<()> {
+    set_manual(None);
+    let _ = Command::new("redshift").args(["-x"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    if s.night.enabled {
         std::fs::write(conf_path(), render_conf(s))?;
-        return start();
+        start()
+    } else {
+        stop();
+        Ok(())
     }
-    Command::new("pkill").args(["-USR1", "-x", "redshift"]).status()?;
+}
+
+/// Liga/desliga o filtro agora, MESMO contra a agenda: ligado de dia fica ligado, desligado à noite fica desligado,
+/// até você pedir `night auto` (botão direito no cartão da central) ou mudar as configurações do modo noturno.
+pub fn toggle(s: &Settings) -> Result<()> {
+    if is_on(s) {
+        stop(); // mata o redshift e devolve a cor normal
+        set_manual(Some(false));
+    } else {
+        std::fs::write(conf_path(), render_conf(s))?;
+        force_on(s)?;
+        set_manual(Some(true));
+    }
     Ok(())
 }
 
@@ -156,6 +238,19 @@ pub fn status() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn noite_depois_da_meia_noite_gera_horarios_validos() {
+        let mut s = Settings::default();
+        s.night.start = "00:00".into();
+        s.night.end = "06:30".into();
+        let c = render_conf(&s);
+        assert!(c.contains("dawn-time=06:30-"), "{c}");
+        assert!(c.contains("dusk-time=23:57-23:58"), "{c}");
+        s.night.start = "20:00".into();
+        let c2 = render_conf(&s);
+        assert!(c2.contains("dusk-time=20:00-"), "{c2}");
+    }
 
     #[test]
     fn horarios() {

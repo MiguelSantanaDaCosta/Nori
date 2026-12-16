@@ -353,7 +353,7 @@ não incomodar/caffeine e os módulos **Dev**. A barra **some** quando há uma j
 
 - **Capturas**: `Super+Shift+S` congela a tela e abre um overlay (arraste para selecionar; foto, vídeo, editor ou QR).
 - **Monitores**: layout, resolução, escala, rotação, espelhamento, hotplug; mudanças reversíveis em 15 s.
-- **Modo noturno** (redshift), **não incomodar** (dunst), **caffeine** (impede bloqueio/suspensão), aviso de bateria baixa.
+- **Modo noturno** (redshift; `Super+N` e a central ligam/desligam na hora, mesmo contra a agenda, até `nori night auto` ou botão direito no cartão), **não incomodar** (dunst), **caffeine** (impede bloqueio/suspensão), aviso de bateria baixa.
 - **Dev** (opcionais): git do terminal em foco, containers Docker/Podman, portas abertas, VPN/proxy, discos removíveis, recursos.
 
 ## Solução de problemas

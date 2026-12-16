@@ -59,6 +59,8 @@ pub struct St {
     pub dnd: bool,
     pub caf: bool,
     pub night: bool,
+    /// troca manual em vigor (contra a agenda): botão direito no cartão volta ao automático
+    pub night_manual: Option<bool>,
     pub prof: String,
     pub profs: Vec<String>,
     pub vol: f64,
@@ -150,7 +152,9 @@ pub fn read_state() -> St {
     s.dnd = out("dunstctl", &["is-paused"]).trim() == "true";
     s.notifs = parse_history(&out("dunstctl", &["history"]));
     s.caf = crate::notif::caffeine_on();
-    s.night = Command::new("pgrep").args(["-x", "redshift"]).stdout(Stdio::null()).status().map(|x| x.success()).unwrap_or(false);
+    let cfg = Settings::load().unwrap_or_default();
+    s.night = crate::night::is_on(&cfg);
+    s.night_manual = crate::night::manual();
     s.prof = out("powerprofilesctl", &["get"]).trim().to_string();
     let l = out("powerprofilesctl", &["list"]);
     s.profs = ["power-saver", "balanced", "performance"].iter().filter(|p| l.contains(&format!("{p}:"))).map(|p| p.to_string()).collect();
@@ -582,7 +586,7 @@ impl App {
             ("󰂯", "Bluetooth", if !st.bt { "Desligado".into() } else if st.bt_dev.is_empty() { "Ligado".into() } else { st.bt_dev.clone() }, st.bt),
             ("󰂛", "Não perturbe", if st.dnd { "Ativo".into() } else { "Desligado".into() }, st.dnd),
             ("󰅶", "Caffeine", if st.caf { "Tela sempre ligada".into() } else { "Desligado".into() }, st.caf),
-            ("󰖔", "Luz noturna", if st.night { "Ligada".into() } else { "Desligada".into() }, st.night),
+            ("󰖔", "Luz noturna", match (st.night, st.night_manual) { (true, Some(_)) => "Ligada · manual".into(), (false, Some(_)) => "Desligada · manual".into(), (true, None) => "Ligada".into(), (false, None) => "Desligada".into() }, st.night),
             ("󰓅", "Energia", if prof.is_empty() { "—".into() } else { prof }, !st.prof.is_empty() && st.prof != "power-saver"),
         ];
         for (i, (ic, name, sub, on)) in tiles.iter().enumerate() {
@@ -832,6 +836,12 @@ fn run_inner(s: &Settings) -> Result<()> {
                         1 => {
                             if let Some(hh) = app.hit(x, y) {
                                 app.click(hh, x);
+                            }
+                        }
+                        3 => {
+                            // botão direito na luz noturna: volta a seguir a agenda
+                            if app.hit(x, y) == Some(Hit::Tile(4)) {
+                                act(&app.tx, "/proc/self/exe", vec!["night".into(), "auto".into()], true);
                             }
                         }
                         4 | 5 => {

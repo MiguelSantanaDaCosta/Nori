@@ -22,7 +22,7 @@ pub fn period_at(day_start: &str, night_start: &str, now: u32) -> &'static str {
     if day { "day" } else { "night" }
 }
 
-fn now_minutes() -> u32 {
+pub(crate) fn now_minutes() -> u32 {
     unsafe {
         let t = libc::time(std::ptr::null_mut());
         let mut tm: libc::tm = std::mem::zeroed();

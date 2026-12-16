@@ -391,6 +391,8 @@ enum NightCmd {
     Status,
     /// Liga/desliga o filtro agora
     Toggle,
+    /// Volta a seguir a agenda das configurações (desfaz a troca manual)
+    Auto,
     Start,
     Stop,
     /// Mostra o filtro por alguns segundos para ajustar a intensidade
@@ -851,6 +853,7 @@ fn main() -> Result<()> {
         Some(Cmd::Night { cmd }) => match cmd {
             NightCmd::Status => println!("{}", night::status()),
             NightCmd::Toggle => night::toggle(&s)?,
+            NightCmd::Auto => night::auto(&s)?,
             NightCmd::Start => {
                 std::fs::write(night::conf_path(), night::render_conf(&s))?;
                 night::start()?
