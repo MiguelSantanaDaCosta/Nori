@@ -42,6 +42,12 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         let _ = std::fs::create_dir_all(paths::root().join(sub));
     }
 
+    // avatar da Nori (notificações / login): refeito a cada apply para acompanhar o tema
+    {
+        let col = crate::lockui::mascot::Colors::tema(&|k| pal.get(k).cloned());
+        let _ = crate::lockui::mascot::Iguana::render_icon(&paths::root().join("generated/nori.png"), &col, 128);
+    }
+
     let mut rep = Report { palette_name: name, changed: changed.clone(), reloaded: vec![] };
     // nvim / VS Code / Qt / GTK: arquivos nas ferramentas e claro/escuro (nunca recarrega processos)
     if std::env::var_os("SERP_NO_THEMES").is_none() {

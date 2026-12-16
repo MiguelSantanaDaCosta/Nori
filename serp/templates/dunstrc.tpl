@@ -28,6 +28,9 @@
     mouse_right_click = {{dunst_right}}
     timeout = {{dunst_timeout}}
 
+[nori_avatar]
+    default_icon = "{{nori_icon}}"
+
 [urgency_low]
     background = "{{surface}}"
     foreground = "{{subtext}}"

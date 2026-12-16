@@ -399,6 +399,29 @@ impl Iguana {
         (x0 - m, y0 - m, x1 - x0 + 2.0 * m, y1 - y0 + 2.0 * m)
     }
 
+    /// Avatar quadrado (PNG) com a cabeça da iguana, para notificações e telas de login.
+    pub fn render_icon(path: &std::path::Path, col: &Colors, size: i32) -> Result<(), String> {
+        let mut g = Iguana::new(600.0, 600.0, 1.25, 3);
+        for _ in 0..60 {
+            g.step(0.05, false, None);
+        }
+        let (hx, hy) = g.head();
+        let surf = cairo::ImageSurface::create(cairo::Format::ARgb32, size, size).map_err(|e| e.to_string())?;
+        let cr = Context::new(&surf).map_err(|e| e.to_string())?;
+        let k = size as f64 / (150.0 * g.s);
+        // fundo redondo escuro para o avatar aparecer em qualquer cor de notificação
+        let bg = col.outline;
+        cr.set_source_rgba(bg[0] as f64 / 255.0, bg[1] as f64 / 255.0, bg[2] as f64 / 255.0, 0.22);
+        cr.arc(size as f64 / 2.0, size as f64 / 2.0, size as f64 / 2.0 - 1.0, 0.0, std::f64::consts::TAU);
+        let _ = cr.fill();
+        cr.translate(size as f64 / 2.0 - hx * k, size as f64 / 2.0 - hy * k);
+        cr.scale(k, k);
+        g.draw(&cr, col);
+        drop(cr);
+        let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        surf.write_to_png(&mut f).map_err(|e| e.to_string())
+    }
+
     pub fn head(&self) -> (f64, f64) {
         (self.spine[0].0, self.spine[0].1)
     }

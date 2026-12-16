@@ -321,6 +321,7 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
     put("dunst_timeout", n.timeout.to_string());
     put("dunst_width", n.width.to_string());
     put("dunst_icon", n.icon_size.to_string());
+    put("nori_icon", paths::root().join("generated/nori.png").display().to_string());
     put("dunst_max", n.max_visible.to_string());
     put("dunst_progress", b(n.progress_bar));
     let right = if ["close_current", "close_all", "context", "do_action"].contains(&n.right_click.as_str()) { n.right_click.as_str() } else { "close_current" };
