@@ -113,7 +113,7 @@ pub fn freeze(on: bool) {
 /// Congela e agenda a retomada (processo separado: o vídeo nunca fica parado se algo falhar no meio).
 pub fn freeze_for(secs: f64) {
     freeze(true);
-    let _ = Command::new("setsid").args(["-f", "sh", "-c", &format!("sleep {secs:.2}; pkill -CONT -x mpv")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+    let _ = Command::new("setsid").args(["-f", "sh", "-c", &format!("sleep {secs:.2}; pkill -u $(id -u) -CONT -x mpv")]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
 }
 
 /// Argumentos do mpv (um por vez, sem shell). `SERP_VIDWALL_MPV_ARGS` acrescenta/sobrescreve (ex.: `--vo=x11` em X sem GPU).

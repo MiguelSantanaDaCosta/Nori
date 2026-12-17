@@ -12,7 +12,7 @@ fn which(bin: &str) -> bool {
 }
 
 fn running(name: &str) -> bool {
-    Command::new("pgrep").args(["-x", name]).output().map(|o| o.status.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-x", name]).output().map(|o| o.status.success()).unwrap_or(false)
 }
 
 fn is_exec(p: &Path) -> bool {
@@ -195,14 +195,16 @@ pub fn safe_boot() -> Result<()> {
     let broken = paths::root().join(format!("settings.quebrado-{}.toml", backup::now()));
     let _ = std::fs::copy(&f, &broken);
     let msg = match backup::list().into_iter().find(|b| backup::read(b).is_ok()) {
-        Some(b) => {
-            let _ = std::fs::copy(&b.path, &f);
-            format!("settings.toml estava inválido; restaurei o backup de há {}. Cópia do arquivo ruim: {}", backup::age(b.ts), broken.display())
-        }
-        None => {
-            let _ = std::fs::remove_file(&f);
-            format!("settings.toml estava inválido e não há backup; voltei ao padrão. Cópia do arquivo ruim: {}", broken.display())
-        }
+        Some(b) => match std::fs::copy(&b.path, &f) {
+            Ok(_) if std::fs::read_to_string(&f).ok().is_some_and(|t| toml::from_str::<Settings>(&t).is_ok()) => {
+                format!("settings.toml estava inválido; restaurei o backup de há {}. Cópia do arquivo ruim: {}", backup::age(b.ts), broken.display())
+            }
+            r => format!("settings.toml está inválido e NÃO consegui restaurar o backup ({}). Corrija à mão: {}", r.err().map(|e| e.to_string()).unwrap_or_else(|| "cópia inválida".into()), broken.display()),
+        },
+        None => match std::fs::remove_file(&f) {
+            Ok(()) => format!("settings.toml estava inválido e não há backup; voltei ao padrão. Cópia do arquivo ruim: {}", broken.display()),
+            Err(e) => format!("settings.toml está inválido, não há backup e não consegui removê-lo ({e}). Cópia do arquivo ruim: {}", broken.display()),
+        },
     };
     println!("{msg}");
     let _ = Command::new("notify-send").args(["-u", "critical", "serp: configuração recuperada", &msg]).spawn();
@@ -221,33 +223,6 @@ pub fn export(out: &str) -> Result<()> {
         bail!("tar falhou");
     }
     println!("exportado: {out}  ({})", items.join(", "));
-    Ok(())
-}
-
-pub fn import(file: &str) -> Result<()> {
-    let root = paths::root();
-    // valida o conteúdo ANTES de extrair: só caminhos esperados e sem '..'
-    let list = Command::new("tar").args(["-tzf", file]).output().context("tar não encontrado")?;
-    if !list.status.success() {
-        bail!("arquivo ilegível: {file}");
-    }
-    for l in String::from_utf8_lossy(&list.stdout).lines() {
-        let ok_start = ["settings.toml", "hooks", "presets"].iter().any(|p| l == *p || l.starts_with(&format!("{p}/")));
-        if l.starts_with('/') || l.split('/').any(|c| c == "..") || !ok_start {
-            bail!("pacote com caminho inesperado: {l}");
-        }
-    }
-    // guarda o estado atual antes de sobrescrever
-    if let Ok(cur) = std::fs::read_to_string(paths::settings_file()) {
-        backup::snapshot_before(&format!("{cur}\n# importado\n"));
-    }
-    std::fs::create_dir_all(&root)?;
-    let st = Command::new("tar").args(["-xzf", file, "--no-same-owner", "-C"]).arg(&root).status()?;
-    if !st.success() {
-        bail!("extração falhou");
-    }
-    toml::from_str::<Settings>(&std::fs::read_to_string(paths::settings_file()).unwrap_or_default()).context("settings.toml importado é inválido (use `serp backup restore 1`)")?;
-    println!("importado em {}", root.display());
     Ok(())
 }
 

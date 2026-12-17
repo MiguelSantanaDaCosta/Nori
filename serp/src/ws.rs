@@ -95,7 +95,7 @@ fn schedule_cleanup(s: &Settings, marked: &[String]) {
          if [ ! -f \"$f\" ]; then ws='{own}'; \
          elif [ \"$(head -n1 \"$f\")\" = '{nonce}' ]; then ws=$(tail -n +2 \"$f\"); rm -f \"$f\"; \
          else exit 0; fi; \
-         for w in $ws; do xprop -id \"$w\" -remove _PICOM_SLIDE 2>/dev/null; done; pkill -CONT -x mpv 2>/dev/null",
+         for w in $ws; do xprop -id \"$w\" -remove _PICOM_SLIDE 2>/dev/null; done; pkill -u $(id -u) -CONT -x mpv 2>/dev/null",
         f.display()
     );
     let _ = Command::new("setsid").args(["-f", "sh", "-c", &script]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();

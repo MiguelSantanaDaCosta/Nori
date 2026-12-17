@@ -174,7 +174,7 @@ pub fn caffeine_set(on: bool) -> Result<()> {
         let mut l = txt.lines();
         if let Some(pid) = l.next() {
             // o `systemd-inhibit` é o pai do `sleep infinity`: mata os dois
-            let _ = Command::new("pkill").args(["-P", pid]).status();
+            let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-P", pid]).status();
             let _ = Command::new("kill").arg(pid).status();
         }
         let (t, c) = l.next().and_then(|x| x.split_once(' ')).and_then(|(a, b)| Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))).unwrap_or((600, 600));

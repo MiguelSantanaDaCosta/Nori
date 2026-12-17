@@ -37,6 +37,8 @@ mod tmuxcfg;
 mod tmuxview;
 mod devtools;
 mod doctor;
+mod importer;
+mod panelmon;
 mod hooks;
 mod backup;
 mod ws;
@@ -74,6 +76,10 @@ enum Cmd {
         /// Só gera os arquivos, não recarrega nada
         #[arg(long)]
         no_reload: bool,
+        /// Só gera os arquivos DENTRO da raiz (SERP_DIR): não recarrega nada, não instala temas em Neovim/VS Code/Qt/GTK, não roda hooks e
+        /// não usa ~/.cache nem ~/.local/state. (`--no-reload` ainda grava os temas nos aplicativos; este não.)
+        #[arg(long)]
+        generate_only: bool,
     },
     /// Lê uma configuração (ex.: bar.opacity)
     Get { path: String },
@@ -459,6 +465,12 @@ enum ClipCmd {
     /// Copia o N-ésimo item (1 = o mais recente)
     Copy { n: usize },
     Stats,
+    /// Pausa o histórico (modo privado): nada copiado é gravado. `serp clip pause 30` = 30 minutos; sem número = até `resume`
+    Pause { minutes: Option<u64> },
+    /// Volta a gravar o histórico
+    Resume,
+    /// Mostra se o histórico está gravando ou pausado
+    Status,
 }
 
 #[derive(Subcommand)]
@@ -676,11 +688,21 @@ fn main() -> Result<()> {
         Some(Cmd::SafeBoot) => doctor::safe_boot()?,
         Some(Cmd::Export { file }) => doctor::export(&file)?,
         Some(Cmd::Import { file }) => {
-            doctor::import(&file)?;
+            importer::import(&file)?;
             apply_and_report(&Settings::load()?, true)?;
         }
         None => tui::run()?,
-        Some(Cmd::Apply { no_reload }) => apply_and_report(&s, !no_reload)?,
+        Some(Cmd::Apply { no_reload, generate_only }) => {
+            if generate_only {
+                // antes de qualquer outra coisa: as variáveis valem para todo o processo
+                unsafe {
+                    std::env::set_var("SERP_GENERATE_ONLY", "1");
+                    std::env::set_var("SERP_NO_THEMES", "1");
+                    std::env::set_var("SERP_NO_RELOAD", "1");
+                }
+            }
+            apply_and_report(&s, !(no_reload || generate_only))?
+        }
         Some(Cmd::Get { path }) => println!("{}", s.get(&path).with_context(|| format!("campo desconhecido: {path}"))?),
         Some(Cmd::Set { path, value, no_apply }) => {
             if let Some(f) = schema::find(&path) {
@@ -927,6 +949,20 @@ fn main() -> Result<()> {
         },
         Some(Cmd::Clip { cmd }) => match cmd {
             ClipCmd::Daemon => clip::daemon()?,
+            ClipCmd::Pause { minutes } => {
+                clip::pause(minutes.unwrap_or(0))?;
+                println!("histórico PAUSADO{}: o que você copiar agora não será guardado", minutes.map(|m| format!(" por {m} min")).unwrap_or_default());
+                let _ = std::process::Command::new("notify-send").args(["-a", "serp", "Clipboard em modo privado", "O histórico não está gravando (serp clip resume volta ao normal)"]).spawn();
+            }
+            ClipCmd::Resume => {
+                clip::resume();
+                println!("histórico gravando de novo");
+            }
+            ClipCmd::Status => match clip::pause_until(clip::now()) {
+                None => println!("gravando"),
+                Some(0) => println!("pausado (até `serp clip resume`)"),
+                Some(t) => println!("pausado por mais {}", clip::age(t - clip::now())),
+            },
             ClipCmd::Pick => clip::pick()?,
             ClipCmd::List => {
                 let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);

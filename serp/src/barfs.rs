@@ -93,7 +93,7 @@ fn sync(conn: &RustConnection, root: Window, lowered: &mut HashMap<Window, bool>
 }
 
 pub fn running() -> bool {
-    Command::new("pgrep").args(["-f", "serp barfs"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-f", "serp barfs"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 pub fn start() {
@@ -106,7 +106,7 @@ pub fn start() {
 }
 
 pub fn stop() {
-    let _ = Command::new("pkill").args(["-f", "serp barfs"]).status();
+    let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-f", "serp barfs"]).status();
 }
 
 /// Daemon: roda até o bspwm encerrar.

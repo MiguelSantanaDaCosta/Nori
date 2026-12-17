@@ -250,11 +250,11 @@ mascot = true
 mascot_scale = 125
 mascot_colors = "albina"
 screen_off = 60
-fade = true
+fade = false
 fade_ms = 900
 moods = true
 sleep_after = 25
-media = true
+media = false
 notif_count = true
 
 [battery]
@@ -289,6 +289,24 @@ thumbnails = true
 confirm = true
 lock_before_suspend = true
 
+[tmux]
+enabled = true
+auto_session = false
+status_position = "bottom"
+style = "pilulas"
+mouse = false
+vi_keys = false
+clipboard = true
+passthrough = true
+titles = true
+history = 0
+
+[keyboard]
+manage = true
+layout = "br"
+model = "abnt2"
+variant = ""
+
 [dev]
 interval = 5
 engine = "auto"
@@ -313,6 +331,7 @@ gtk_sync = true
 on_connect = "extend"
 hotplug = true
 workspaces = "primary"
+panel_monitor = "primary"
 
 [notifications]
 position = "auto"

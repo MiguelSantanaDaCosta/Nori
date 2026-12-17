@@ -341,6 +341,23 @@ impl Default for Tmux {
     }
 }
 
+/// Teclado: o bspwmrc só aplica o layout quando `manage` está ligado (desligue se você já configura o teclado por outro meio).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Keyboard {
+    pub manage: bool,
+    /// layout do setxkbmap (br, us, pt, de…)
+    pub layout: String,
+    /// modelo (abnt2, pc105…); vazio = o padrão do sistema
+    pub model: String,
+    pub variant: String,
+}
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self { manage: true, layout: "br".into(), model: "abnt2".into(), variant: String::new() }
+    }
+}
+
 /// Menu de energia (ver powerpanel.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -906,10 +923,12 @@ pub struct Display {
     pub hotplug: bool,
     /// primary = os 10 workspaces no principal; split = divide entre os monitores
     pub workspaces: String,
+    /// em qual monitor abrem os painéis (central): primary | pointer (onde está o mouse) | focused (da janela em foco)
+    pub panel_monitor: String,
 }
 impl Default for Display {
     fn default() -> Self {
-        Self { on_connect: "extend".into(), hotplug: true, workspaces: "primary".into() }
+        Self { on_connect: "extend".into(), hotplug: true, workspaces: "primary".into(), panel_monitor: "primary".into() }
     }
 }
 
@@ -1124,6 +1143,7 @@ pub struct Settings {
     pub overview: Overview,
     pub power: PowerMenu,
     pub tmux: Tmux,
+    pub keyboard: Keyboard,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,
@@ -1161,7 +1181,37 @@ impl Settings {
         clean.wallpaper.clear();
         let txt = toml::to_string_pretty(&clean)?;
         crate::backup::snapshot_before(&txt);
-        std::fs::write(&f, txt).with_context(|| format!("gravando {}", f.display()))
+        // gravação atômica: arquivo temporário na MESMA pasta e troca por rename (um corte no meio nunca deixa o settings.toml pela metade)
+        let tmp = f.with_extension(format!("toml.tmp-{}", std::process::id()));
+        std::fs::write(&tmp, txt).with_context(|| format!("gravando {}", tmp.display()))?;
+        std::fs::rename(&tmp, &f).map_err(|e| {
+            let _ = std::fs::remove_file(&tmp);
+            anyhow::anyhow!("trocando {}: {e}", f.display())
+        })
+    }
+
+    /// Confere os valores contra o esquema (faixas dos números, listas de escolhas, horários, curvas). Um erro por campo.
+    /// Os mesmos limites do configurador e do `serp set`: a importação e o carregamento usam esta função.
+    pub fn validate(&self) -> Vec<String> {
+        let mut errs = vec![];
+        for sec in crate::schema::SECTIONS {
+            for f in sec.fields {
+                let Some(v) = self.get(f.path) else { continue };
+                use crate::schema::Kind;
+                match f.kind {
+                    Kind::Bool if v != "true" && v != "false" => errs.push(format!("{}: esperado true/false, veio '{v}'", f.path)),
+                    Kind::Int { min, max, .. } => match v.parse::<u32>() {
+                        Ok(n) if n >= min && n <= max => {}
+                        _ => errs.push(format!("{}: {v} fora da faixa {min}–{max}", f.path)),
+                    },
+                    Kind::Choice(list) if !list.contains(&v.as_str()) => errs.push(format!("{}: '{v}' inválido (use: {})", f.path, list.join(", "))),
+                    Kind::Time if !(v.len() == 5 && v.as_bytes()[2] == b':' && v[..2].parse::<u32>().is_ok_and(|h| h < 24) && v[3..].parse::<u32>().is_ok_and(|m| m < 60)) => errs.push(format!("{}: horário '{v}' inválido (HH:MM)", f.path)),
+                    Kind::Bezier if crate::motion::parse_bezier(&v).is_none() => errs.push(format!("{}: curva '{v}' inválida (x1,y1,x2,y2)", f.path)),
+                    _ => {}
+                }
+            }
+        }
+        errs
     }
 
     fn to_value(&self) -> Value {
@@ -1277,5 +1327,38 @@ mod bar_notif_preset_tests {
             assert!(x.matches_preset(), "{p}");
             assert_eq!(x.position, "bottom-left");
         }
+    }
+}
+
+#[cfg(test)]
+mod validate_tests {
+    use super::*;
+
+    #[test]
+    fn padroes_e_exemplo_sao_validos() {
+        assert_eq!(Settings::default().validate(), Vec::<String>::new());
+        let ex: Settings = toml::from_str(include_str!("../../settings.example.toml")).unwrap();
+        assert_eq!(ex.validate(), Vec::<String>::new());
+    }
+
+    /// O exemplo versionado é exatamente `serp defaults`: o primeiro uso (cópia do exemplo) segue os padrões do código.
+    /// Para regenerar: `(head -3 settings.example.toml; serp defaults) > novo && mv novo settings.example.toml`
+    #[test]
+    fn exemplo_equivale_aos_padroes() {
+        let ex: toml::Value = toml::from_str(include_str!("../../settings.example.toml")).unwrap();
+        let def: toml::Value = toml::from_str(&toml::to_string_pretty(&Settings::default()).unwrap()).unwrap();
+        assert_eq!(ex, def, "settings.example.toml divergiu dos padrões em Rust; regenere com `serp defaults`");
+        let s: Settings = ex.try_into().unwrap();
+        assert!(!s.lock.fade && !s.lock.media, "bloqueio novo: sem fade e sem música por padrão");
+    }
+
+    #[test]
+    fn valores_fora_da_faixa_sao_apontados_por_campo() {
+        let mut s = Settings::default();
+        s.motion.slide_px = 1000;
+        s.bar.position = "diagonal".into();
+        s.night.start = "25:99".into();
+        let e = s.validate().join("\n");
+        assert!(e.contains("motion.slide_px") && e.contains("bar.position") && e.contains("night.start"), "{e}");
     }
 }

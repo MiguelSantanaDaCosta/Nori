@@ -316,6 +316,12 @@ pub const SECTIONS: &[Section] = &[
         f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
         f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
     ]},
+    Section { name: "Teclado", fields: &[
+        f!("keyboard.manage", "O Nori configura o teclado", Bool, "", "Ligado: o bspwmrc roda o setxkbmap no login com o layout abaixo. Desligue se o seu layout já vem do sistema/Xorg"),
+        f!("keyboard.layout", "Layout", Text, "", "br, us, pt, de, fr… (setxkbmap -layout)", ("keyboard.manage", "true")),
+        f!("keyboard.model", "Modelo", Text, "", "abnt2, pc105… (vazio = padrão do sistema)", ("keyboard.manage", "true")),
+        f!("keyboard.variant", "Variante", Text, "", "intl, dvorak, colemak… (vazio = nenhuma)", ("keyboard.manage", "true")),
+    ]},
     Section { name: "Tmux", fields: &[
         f!("tmux.enabled", "Tema do tmux", Bool, "", "Gera generated/tmux.conf com as cores do wallpaper (barra de status, bordas, seleção) e o recarrega nos tmux abertos. Só vale depois de `./install.sh tmux` (ou `nori tmux install`), que acrescenta UMA linha no fim do seu tmux.conf"),
         f!("tmux.auto_session", "Uma sessão por terminal", Bool, "", "Cada terminal novo abre uma sessão nova do tmux, e ela some (com as janelas) quando o terminal fecha. Vale para o ghostty e o kitty (pelo arquivo de cores gerado); `nori tmux shell` faz o mesmo à mão"),
@@ -406,6 +412,7 @@ pub const SECTIONS: &[Section] = &[
     ]},
     Section { name: "Telas", fields: &[
         f!("display.hotplug", "Vigiar conexão de monitores", Bool, "", "Detecta quando um monitor/projetor é ligado ou desligado"),
+        f!("display.panel_monitor", "Painéis abrem no monitor", Choice(&["primary", "pointer", "focused"]), "", "primary = o principal; pointer = onde está o mouse; focused = o da janela em foco (central de controle e demais painéis)"),
         f!("display.on_connect", "Ao conectar um novo", Choice(DISP_CONNECT), "", "extend = estende; mirror = duplica (projetor); nothing = não faz nada", ("display.hotplug", "true")),
         f!("display.workspaces", "Workspaces", Choice(DISP_WS), "", "primary = os 10 no principal; split = divide entre os monitores (vale após reiniciar o bspwm)"),
     ]},
@@ -439,7 +446,7 @@ pub const GROUPS: &[(&str, &str)] = &[("Aparência", "󰏘"), ("Desktop", "󰍹"
 pub fn group_of(name: &str) -> usize {
     match name {
         "Aparência" | "Tema" | "Tema por horário" | "Fontes" | "Ícones" | "Temas dos apps" | "Movimento" | "Tela cheia" => 0,
-        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" => 1,
+        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" | "Teclado" => 1,
         "Bloqueio" | "Perfis" | "Bateria" | "Modo noturno" | "Clipboard" | "Capturas" | "Telas" | "Clima" | "Dev" => 2,
         _ => 3,
     }
@@ -465,6 +472,7 @@ pub fn tab_icon(name: &str) -> &'static str {
         "Menu de energia" => "󰐥",
         "Terminal / Apps" => "󰆍",
         "Tmux" => "󰙀",
+        "Teclado" => "󰌌",
         "Bloqueio" => "󰌾",
         "Perfis" => "󰓅",
         "Bateria" => "󰁹",

@@ -80,7 +80,7 @@ scan_qr() { # arquivo
   if [ -z "$txt" ]; then say "Captura de tela" "QR code" "Nenhum QR code encontrado."; return; fi
   printf '%s' "$txt" | xclip -selection clipboard
   ( act="$(notify-send -a "Captura de tela" -A "default=Abrir" -t 10000 "QR code (copiado)" "$txt" 2>/dev/null)"
-    case "$txt" in http*|https*) [ -n "$act" ] && xdg-open "$txt" >/dev/null 2>&1 ;; esac ) >/dev/null 2>&1 &
+    case "$txt" in http*) [ -n "$act" ] && xdg-open "$txt" >/dev/null 2>&1 ;; esac ) >/dev/null 2>&1 &
   disown
 }
 

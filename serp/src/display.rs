@@ -378,7 +378,7 @@ pub fn preset_external(outs: &[Output]) -> Vec<MonitorCfg> {
 // ── integração com o bspwm e o resto ─────────────────────────────────────────
 
 fn running(name: &str) -> bool {
-    Command::new("pgrep").args(["-x", name]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-x", name]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 /// Nomes dos monitores que o X realmente tem ativos (`xrandr --listmonitors`).
@@ -427,7 +427,11 @@ pub fn refresh_session(s: &Settings) {
 
 /// Assinatura dos monitores conectados (nome + modo atual), para detectar hotplug.
 pub fn signature(outs: &[Output]) -> String {
-    let mut v: Vec<String> = connected(outs).iter().map(|o| format!("{}", o.name)).collect();
+    // nome + resolução atual: uma troca de modo na MESMA conexão também é um evento (o vigia reaplica e atualiza a assinatura depois, sem ciclo)
+    let mut v: Vec<String> = connected(outs).iter().map(|o| match o.geo {
+        Some((w, h, _, _)) => format!("{}@{w}x{h}", o.name),
+        None => format!("{}@off", o.name),
+    }).collect();
     v.sort();
     v.join(",")
 }
@@ -472,7 +476,7 @@ pub fn watch() -> Result<()> {
 }
 
 pub fn watch_running() -> bool {
-    Command::new("pgrep").args(["-f", "serp display watch"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-f", "serp display watch"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 pub fn start_watch() {
@@ -485,7 +489,7 @@ pub fn start_watch() {
 }
 
 pub fn stop_watch() {
-    let _ = Command::new("sh").args(["-c", "pkill -f 'serp display watch'"]).status();
+    let _ = Command::new("sh").args(["-c", "pkill -u $(id -u) -f 'serp display watch'"]).status();
 }
 
 /// Menu rápido (rofi) para projetor: duplicar, estender, só externo, só interno.
@@ -546,6 +550,16 @@ HDMI-A-0 connected 1920x1080+1920+0 (normal left inverted right x axis y axis) 5
    1920x1080i    60.00  
 DP-1 disconnected (normal left inverted right x axis y axis)
 ";
+
+    #[test]
+    fn assinatura_muda_com_a_conexao_e_com_o_modo() {
+        let mk = |geo: &str| parse(&format!("eDP connected primary 1920x1080+0+0 (normal) 344mm x 194mm\nHDMI-A-0 connected {geo} (normal) 0mm x 0mm\n"));
+        let a = signature(&mk("1366x768+1920+0"));
+        assert_eq!(a, signature(&mk("1366x768+1920+0")), "estável");
+        assert_ne!(a, signature(&mk("1920x1080+1920+0")), "mudança de modo na mesma conexão");
+        assert_ne!(a, signature(&parse("eDP connected primary 1920x1080+0+0 (normal) 344mm x 194mm\n")), "desconexão");
+        assert_eq!(a, signature(&mk("1366x768+3000+0")), "só a posição mudar (efeito do nosso próprio apply) não reaplica");
+    }
 
     #[test]
     fn desconectado_mas_ativo_e_desligado() {

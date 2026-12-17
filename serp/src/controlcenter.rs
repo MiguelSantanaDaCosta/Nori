@@ -14,7 +14,6 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use x11rb::connection::{Connection, RequestConnection};
 use x11rb::protocol::Event;
-use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::*;
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
@@ -248,11 +247,26 @@ struct Lay {
     tiles: Vec<(f64, f64, f64, f64)>,
     sliders: Vec<(Sl, f64, f64)>, // (qual, y, altura)
     apps_header: Option<f64>,
+    /// y onde começa a região rolável (apps e notificações); acima dela tudo é fixo (energia, rede, volume geral, brilho)
+    var_top: f64,
     h: f64,
 }
 
 const TRACK_X0: f64 = PAD + 44.0;
 const TRACK_X1: f64 = W - PAD - 52.0;
+
+/// Altura que a janela pode ter na área útil de um monitor: desconta o que a barra reserva e as margens.
+/// Devolve (y inicial, altura máxima). `bar_top`/`bar_bottom` = espaço reservado pela barra em cima/embaixo.
+pub fn usable_height(mon_y: i32, mon_h: i32, bar_top: i32, bar_bottom: i32) -> (i32, i32) {
+    let top = mon_y + bar_top.max(14);
+    let bottom = mon_y + mon_h - bar_bottom.max(14);
+    (top, (bottom - top).max(200))
+}
+
+/// Coordenada da janela -> coordenada do conteúdo (a região rolável é desenhada deslocada).
+fn content_y(y: f64, var_top: f64, scroll: f64) -> f64 {
+    if y >= var_top { y + scroll } else { y }
+}
 
 fn lay(st: &St, slots: usize, nslots: usize) -> Lay {
     let mut y = PAD + HEAD_H + MEDIA_H + 12.0;
@@ -268,6 +282,7 @@ fn lay(st: &St, slots: usize, nslots: usize) -> Lay {
         sliders.push((Sl::Bright, y, 40.0));
         y += 44.0;
     }
+    let var_top = y;
     let mut apps_header = None;
     let n = st.apps.len().min(slots);
     if n > 0 {
@@ -288,7 +303,7 @@ fn lay(st: &St, slots: usize, nslots: usize) -> Lay {
         y += NOTIF_H + 6.0;
     }
     let _ = st;
-    Lay { notif_head, notif_rows, tiles, sliders, apps_header, h: y + PAD - 12.0 }
+    Lay { notif_head, notif_rows, tiles, sliders, apps_header, var_top, h: y + PAD - 12.0 }
 }
 
 struct Pal {
@@ -318,6 +333,8 @@ struct App {
     st: St,
     slots: usize,
     nslots: usize,
+    /// deslocamento da região rolável (px)
+    scroll: f64,
     nori: Option<ImageSurface>,
     nori_file: String,
     rx: Receiver<St>,
@@ -344,11 +361,26 @@ fn act(tx: &Sender<St>, prog: &str, args: Vec<String>, refresh: bool) {
 
 impl App {
     fn lay(&self) -> Lay {
-        lay(&self.st, self.slots, self.nslots)
+        lay(&self.st, self.st.apps.len().min(5), self.st.notifs.len().clamp(1, 4))
+    }
+
+    fn max_scroll(&self) -> f64 {
+        (self.lay().h - self.h).max(0.0)
+    }
+
+    fn scroll_by(&mut self, dy: f64) {
+        let m = self.max_scroll();
+        let n = (self.scroll + dy).clamp(0.0, m);
+        if (n - self.scroll).abs() > 0.1 {
+            self.scroll = n;
+            self.dirty = true;
+        }
     }
 
     fn hit(&self, x: f64, y: f64) -> Option<Hit> {
         let l = self.lay();
+        // a região rolável é desenhada deslocada: o clique usa a mesma coordenada do desenho
+        let y = content_y(y, l.var_top, self.scroll.min(self.max_scroll()));
         // mídia: botões
         let ym = y - HEAD_H;
         if (PAD..=W - PAD).contains(&x) && (PAD..=PAD + MEDIA_H).contains(&ym) {
@@ -676,10 +708,19 @@ impl App {
                     slider(&cr, *s, *y, *h, ic, None, st.vol, st.mute);
                 }
                 Sl::Bright => slider(&cr, *s, *y, *h, "󰃠", None, st.bright.unwrap_or(0.0), false),
-                Sl::App(i) => {
-                    if let Some(a) = st.apps.get(i) {
-                        slider(&cr, *s, *y, *h, "󰎆", Some(&a.name), a.vol, false);
-                    }
+                Sl::App(_) => {}
+            }
+        }
+        // ── região rolável (aplicativos e notificações): recortada abaixo da parte fixa e deslocada pela rolagem
+        let scroll = self.scroll.min((l.h - self.h).max(0.0));
+        cr.save().ok();
+        cr.rectangle(0.0, l.var_top, W, self.h - l.var_top);
+        cr.clip();
+        cr.translate(0.0, -scroll);
+        for (s, y, h) in &l.sliders {
+            if let Sl::App(i) = *s {
+                if let Some(a) = st.apps.get(i) {
+                    slider(&cr, *s, *y, *h, "󰎆", Some(&a.name), a.vol, false);
                 }
             }
         }
@@ -715,6 +756,17 @@ impl App {
             text_at(&cr, &head, &font, PAD + 22.0, *ry + 8.0, 13.0, p.text, 1.0, true, Anchor::Left, false);
             text_at(&cr, if n.body.is_empty() { "(sem texto)" } else { &n.body }, &font, PAD + 22.0, *ry + 30.0, 12.0, p.subtext, 1.0, false, Anchor::Left, false);
             cr.restore().ok();
+        }
+        cr.restore().ok(); // fim da região rolável
+        // indicador de rolagem
+        let over = l.h - self.h;
+        if over > 0.5 {
+            let (ty, th) = (l.var_top + 4.0, self.h - l.var_top - 8.0);
+            let knob = (th * (self.h - l.var_top) / (l.h - l.var_top)).max(24.0);
+            let ky = ty + (th - knob) * (scroll / over);
+            rrect(&cr, W - 7.0, ky, 3.0, knob, 1.5);
+            cr.set_source_rgba(p.subtext[0], p.subtext[1], p.subtext[2], 0.55);
+            let _ = cr.fill();
         }
     }
 
@@ -769,19 +821,16 @@ fn run_inner(s: &Settings) -> Result<()> {
     let (conn, sn) = RustConnection::connect(None).context("não consegui conectar ao X (DISPLAY?)")?;
     let screen = conn.setup().roots[sn].clone();
     let root = screen.root;
-    let (mut mx, mut my, mut mw) = (0i32, 0i32, screen.width_in_pixels as i32);
-    if let Ok(c) = conn.randr_get_monitors(root, true) {
-        if let Ok(r) = c.reply() {
-            if let Some(m) = r.monitors.iter().find(|m| m.primary).or(r.monitors.first()) {
-                (mx, my, mw) = (m.x as i32, m.y as i32, m.width as i32);
-            }
-        }
-    }
+    let (mx, my, mw, mh) = crate::panelmon::pick(&conn, root, (screen.width_in_pixels as i32, screen.height_in_pixels as i32), &s.display.panel_monitor);
+    let (bar_top, bar_bottom, bar_right) = crate::panelmon::bar_reserve(s);
     let (tx, rx) = channel::<St>();
     let st0 = read_state();
     let slots = st0.apps.len().clamp(2, 5);
     let nslots = st0.notifs.len().clamp(1, 4);
-    let h = lay(&st0, slots, nslots).h.ceil();
+    // a janela cabe na área útil do monitor; o que não couber rola (apps e notificações), a parte de cima fica sempre visível
+    let (py, max_h) = usable_height(my, mh, bar_top, bar_bottom);
+    let full = lay(&st0, slots, nslots).h.ceil();
+    let h = full.min(max_h as f64);
     let (pal_map, _) = palette::resolve(s)?;
     let pal = Pal {
         bg: rgb(&pal_map, "bg", "#181825"),
@@ -793,7 +842,7 @@ fn run_inner(s: &Settings) -> Result<()> {
         on_primary: rgb(&pal_map, "on_primary", "#181825"),
         error: rgb(&pal_map, "error", "#f38ba8"),
     };
-    let (px, py) = (mx + mw - W as i32 - 14, my + 58);
+    let px = mx + mw - W as i32 - 14 - bar_right;
     let win = conn.generate_id()?;
     conn.create_window(
         x11rb::COPY_DEPTH_FROM_PARENT,
@@ -840,6 +889,7 @@ fn run_inner(s: &Settings) -> Result<()> {
         st: st0,
         slots,
         nslots,
+        scroll: 0.0,
         nori: None,
         nori_file: String::new(),
         rx,
@@ -865,11 +915,16 @@ fn run_inner(s: &Settings) -> Result<()> {
     while !app.quit {
         while let Some(ev) = app.conn.poll_for_event()? {
             match ev {
-                Event::KeyPress(e) => {
-                    if e.detail == 9 {
-                        app.quit = true; // Esc
-                    }
-                }
+                Event::KeyPress(e) => match e.detail {
+                    9 => app.quit = true, // Esc
+                    116 | 45 => app.scroll_by(48.0), // ↓ / j
+                    111 | 44 => app.scroll_by(-48.0), // ↑ / k
+                    117 => app.scroll_by(app.h * 0.8), // PageDown
+                    112 => app.scroll_by(-app.h * 0.8), // PageUp
+                    110 => app.scroll_by(-1e9), // Home
+                    115 => app.scroll_by(1e9), // End
+                    _ => {}
+                },
                 Event::ButtonPress(e) => {
                     let (x, y) = (e.event_x as f64, e.event_y as f64);
                     if x < 0.0 || y < 0.0 || x > W || y > h {
@@ -897,6 +952,8 @@ fn run_inner(s: &Settings) -> Result<()> {
                                 let d = if e.detail == 4 { 0.05 } else { -0.05 };
                                 let v = app.slider_value(sl) + d;
                                 app.set_slider(sl, v, true);
+                            } else {
+                                app.scroll_by(if e.detail == 4 { -48.0 } else { 48.0 });
                             }
                         }
                         _ => {}
@@ -997,5 +1054,44 @@ mod tests {
         assert!(b.h > a.h + 90.0);
         assert_eq!(b.tiles.len(), 6);
         assert!(b.tiles.iter().all(|t| t.0 + t.2 <= W && t.1 + t.3 <= b.h));
+    }
+
+    /// 120 combinações: 2 resoluções × 0–5 apps × 0–4 notificações × brilho (com/sem), com barra em cima, embaixo e origem negativa.
+    /// A janela cabe na área útil; os controles fixos ficam visíveis; o último item é alcançável rolando e o clique cai nele.
+    #[test]
+    fn central_cabe_em_qualquer_combinacao() {
+        let mut n = 0;
+        for (mon_y, mon_h) in [(0, 768), (0, 1080), (-120, 768)] {
+            for (bt, bb) in [(58, 0), (0, 58)] {
+                for apps in 0..=5usize {
+                    for notifs in 0..=4usize {
+                        for bright in [true, false] {
+                            let mut st = St::default();
+                            st.apps = vec![AppVol::default(); apps];
+                            st.notifs = vec![Notif::default(); notifs];
+                            st.bright = bright.then_some(0.5);
+                            let l = lay(&st, apps.min(5), notifs.clamp(1, 4));
+                            let (top, max_h) = usable_height(mon_y, mon_h, bt, bb);
+                            let view = l.h.ceil().min(max_h as f64);
+                            assert!(top >= mon_y && (top + view as i32) <= mon_y + mon_h, "fora da tela: {mon_h}p apps={apps} notifs={notifs}");
+                            assert!(l.var_top + 60.0 <= view, "parte fixa não cabe: var_top={} view={view}", l.var_top);
+                            // fixos visíveis sem rolar
+                            assert!(l.tiles.iter().all(|t| t.1 + t.3 <= l.var_top));
+                            assert!(l.sliders.iter().filter(|s| !matches!(s.0, Sl::App(_))).all(|s| s.1 + s.2 <= l.var_top));
+                            // rolagem máxima: o último item da região rolável aparece inteiro
+                            let max_scroll = (l.h - view).max(0.0);
+                            let last_bottom = l.notif_rows.last().map(|r| r + NOTIF_H).unwrap_or(0.0);
+                            assert!(last_bottom - max_scroll <= view + 0.5, "último item inalcançável: {mon_h}p apps={apps} notifs={notifs}");
+                            // clique: o ponto da tela onde o último item aparece volta para a coordenada dele
+                            let screen_y = last_bottom - 3.0 - max_scroll;
+                            assert!(screen_y >= l.var_top - 0.5 && screen_y <= view, "fora da região visível");
+                            assert!((content_y(screen_y, l.var_top, max_scroll) - (last_bottom - 3.0)).abs() < 0.01);
+                            n += 1;
+                        }
+                    }
+                }
+            }
+        }
+        assert_eq!(n, 3 * 2 * 6 * 5 * 2);
     }
 }

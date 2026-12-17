@@ -12,7 +12,7 @@ pub struct Report {
 }
 
 fn running(name: &str) -> bool {
-    Command::new("pgrep").args(["-x", name]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-x", name]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 fn sh(cmd: &str) {
@@ -21,6 +21,44 @@ fn sh(cmd: &str) {
 
 fn spawn(cmd: &str) {
     let _ = Command::new("sh").args(["-c", cmd]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+}
+
+/// Versão do desenho da mascote: some 1 quando o desenho mudar, para os retratos serem refeitos.
+const MASCOT_VERSION: u32 = 1;
+const PORTRAITS: [(&str, &str, i32); 3] = [("nori-grande.png", "idle", 320), ("nori-grande-sono.png", "sleep", 320), ("nori-grande-brava.png", "angry", 320)];
+const ICONS: [(&str, &str, i32); 3] = [("nori.png", "idle", 128), ("nori-sono.png", "sleep", 128), ("nori-brava.png", "angry", 128)];
+
+/// Assinatura do que determina os retratos: versão do desenho + paleta.
+pub fn portrait_signature(pal: &palette::Palette) -> String {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    MASCOT_VERSION.hash(&mut h);
+    let mut kv: Vec<_> = pal.iter().collect();
+    kv.sort();
+    kv.hash(&mut h);
+    format!("{MASCOT_VERSION}-{:016x}", h.finish())
+}
+
+/// Refaz os seis PNGs só se a assinatura mudou ou se algum arquivo sumiu (a segunda aplicação idêntica não os toca).
+pub fn render_portraits(pal: &palette::Palette) {
+    let dir = paths::root().join("generated");
+    let sig_file = dir.join(".mascot-sig");
+    let sig = portrait_signature(pal);
+    let all_there = PORTRAITS.iter().chain(ICONS.iter()).all(|(f, _, _)| dir.join(f).exists());
+    if all_there && std::fs::read_to_string(&sig_file).map(|t| t.trim() == sig).unwrap_or(false) {
+        return;
+    }
+    let col = crate::lockui::mascot::Colors::tema(&|k| pal.get(k).cloned());
+    let mut ok = true;
+    for (file, mood, size) in PORTRAITS {
+        ok &= crate::lockui::mascot::Iguana::render_portrait(&dir.join(file), &col, size, mood).is_ok();
+    }
+    for (file, mood, size) in ICONS {
+        ok &= crate::lockui::mascot::Iguana::render_icon(&dir.join(file), &col, size, mood).is_ok();
+    }
+    if ok {
+        let _ = std::fs::write(sig_file, sig);
+    }
 }
 
 /// Gera todos os arquivos e, se `reload` e houver uma sessão bspwm, recarrega o que mudou.
@@ -48,16 +86,8 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         let _ = std::fs::create_dir_all(paths::root().join(sub));
     }
 
-    // avatar da Nori (notificações / login): refeito a cada apply para acompanhar o tema
-    {
-        let col = crate::lockui::mascot::Colors::tema(&|k| pal.get(k).cloned());
-        for (file, mood) in [("nori-grande.png", "idle"), ("nori-grande-sono.png", "sleep"), ("nori-grande-brava.png", "angry")] {
-            let _ = crate::lockui::mascot::Iguana::render_portrait(&paths::root().join("generated").join(file), &col, 320, mood);
-        }
-        for (file, mood) in [("nori.png", "idle"), ("nori-sono.png", "sleep"), ("nori-brava.png", "angry")] {
-            let _ = crate::lockui::mascot::Iguana::render_icon(&paths::root().join("generated").join(file), &col, 128, mood);
-        }
-    }
+    // avatar da Nori (notificações / login): refeito quando o tema muda (ou falta algum arquivo), não a cada apply
+    render_portraits(&pal);
 
     let mut rep = Report { palette_name: name, changed: changed.clone(), reloaded: vec![] };
     // nvim / VS Code / Qt / GTK: arquivos nas ferramentas e claro/escuro (nunca recarrega processos)
@@ -118,11 +148,11 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         rep.reloaded.push("bspwm");
     }
     if touched("sxhkd/sxhkdrc") {
-        sh("pkill -USR1 -x sxhkd");
+        sh("pkill -u $(id -u) -USR1 -x sxhkd");
         rep.reloaded.push("sxhkd");
     }
     if touched("picom/picom.conf") {
-        sh("pkill -x picom");
+        sh("pkill -u $(id -u) -x picom");
         spawn(&format!("sleep 0.3; picom --config {r}/picom/picom.conf -b"));
         rep.reloaded.push("picom");
     }
@@ -130,7 +160,7 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         if soft && Command::new("dunstctl").args(["reload", &format!("{r}/dunst/dunstrc")]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false) {
             rep.reloaded.push("dunst");
         } else {
-            sh("pkill -x dunst");
+            sh("pkill -u $(id -u) -x dunst");
             spawn(&format!("dunst -conf {r}/dunst/dunstrc"));
             rep.reloaded.push("dunst");
         }
@@ -157,11 +187,11 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         }
     }
     if touched("generated/kitty-colors.conf") {
-        sh("pkill -USR1 -x kitty");
+        sh("pkill -u $(id -u) -USR1 -x kitty");
         rep.reloaded.push("kitty");
     }
     if touched("generated/ghostty-colors") {
-        sh("pkill -USR2 -x ghostty");
+        sh("pkill -u $(id -u) -USR2 -x ghostty");
         rep.reloaded.push("ghostty");
     }
     Ok(rep)
@@ -325,7 +355,7 @@ pub fn random_wallpaper(s: &Settings) -> Result<PathBuf> {
 }
 
 pub fn slideshow_running() -> bool {
-    Command::new("pgrep").args(["-f", "serp wallpaper daemon"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-f", "serp wallpaper daemon"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 /// Inicia o slideshow em segundo plano (desacoplado), se ainda não estiver rodando.
@@ -339,7 +369,7 @@ pub fn start_slideshow() {
 }
 
 pub fn stop_slideshow() {
-    sh("pkill -f 'serp wallpaper daemon'");
+    sh("pkill -u $(id -u) -f 'serp wallpaper daemon'");
 }
 
 /// Laço do slideshow e da playlist: relê as configurações a cada 15 s e sai quando os dois estiverem desligados.
@@ -371,5 +401,42 @@ pub fn slideshow_loop() -> Result<()> {
                 let _ = change_wallpaper(&s, &f.display().to_string());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod portrait_tests {
+    use super::*;
+
+    fn mtimes(d: &std::path::Path) -> Vec<std::time::SystemTime> {
+        PORTRAITS.iter().chain(ICONS.iter()).map(|(f, _, _)| std::fs::metadata(d.join(f)).unwrap().modified().unwrap()).collect()
+    }
+
+    #[test]
+    fn retratos_so_sao_refeitos_quando_precisa() {
+        let d = std::env::temp_dir().join(format!("nori-portrait-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(d.join("generated")).unwrap();
+        unsafe { std::env::set_var("SERP_DIR", &d) };
+        let mut pal = palette::Palette::new();
+        pal.insert("primary".into(), "#dac66f".into());
+        pal.insert("bg".into(), "#222017".into());
+        render_portraits(&pal);
+        let g = d.join("generated");
+        let m1 = mtimes(&g);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        render_portraits(&pal);
+        assert_eq!(m1, mtimes(&g), "segunda aplicação idêntica: conteúdo e mtime iguais");
+        // arquivo ausente é recuperado
+        std::fs::remove_file(g.join("nori-sono.png")).unwrap();
+        render_portraits(&pal);
+        assert!(g.join("nori-sono.png").exists());
+        // mudança real de paleta atualiza
+        let m2 = mtimes(&g);
+        std::thread::sleep(std::time::Duration::from_millis(30));
+        pal.insert("primary".into(), "#112233".into());
+        render_portraits(&pal);
+        assert_ne!(m2, mtimes(&g));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

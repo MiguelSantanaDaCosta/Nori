@@ -32,7 +32,7 @@ gen_thumb() {
   case "${f,,}" in
     *.mp4|*.mkv|*.webm|*.mov|*.avi|*.gif)
       ffmpeg -loglevel error -y -ss 1 -i "$f" -frames:v 1 -f image2pipe -vcodec png - 2>/dev/null | round_to "$t" png:- ;;
-    *) round_to "$t" -define jpeg:size=720x720 "$f[0]" ;;
+    *) round_to "$t" -define jpeg:size=720x720 "${f}[0]" ;;
   esac
 }
 export -f gen_thumb thumb_path is_video round_to

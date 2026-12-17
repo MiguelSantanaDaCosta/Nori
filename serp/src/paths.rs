@@ -10,15 +10,31 @@ pub fn root() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".config/bspwm-serp")
 }
 
+/// UID do usuário atual, como texto (para `pgrep -u` / `pkill -u`: nunca sinalizar processos de OUTRO usuário).
+pub fn uid() -> String {
+    unsafe { libc::getuid() }.to_string()
+}
+
 pub fn settings_file() -> PathBuf {
     root().join("settings.toml")
 }
 
+/// `serp apply --generate-only`: estado e cache vão para dentro da raiz (nada em ~/.local/state nem ~/.cache).
+fn generate_only() -> bool {
+    std::env::var_os("SERP_GENERATE_ONLY").is_some()
+}
+
 pub fn state_dir() -> PathBuf {
+    if generate_only() {
+        return root().join(".generate-only/state");
+    }
     dirs::home_dir().unwrap_or_default().join(".local/state/bspwm-serp")
 }
 
 pub fn cache_dir() -> PathBuf {
+    if generate_only() {
+        return root().join(".generate-only/cache");
+    }
     dirs::home_dir().unwrap_or_default().join(".cache/bspwm-serp")
 }
 

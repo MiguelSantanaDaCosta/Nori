@@ -667,7 +667,7 @@ mod tests {
     #[test]
     fn o_logo_so_usa_letras_e_algarismos() {
         assert!(RAMP.chars().all(|c| c.is_ascii_alphanumeric()));
-        for yaw in [0.0, 0.7, 1.6, 3.14, 4.5] {
+        for yaw in [0.0, 0.7, 1.6, 3.2, 4.5] {
             let g = render(44, 21, 1.3, yaw);
             let mut n = 0;
             for row in &g {

@@ -54,16 +54,16 @@ pub fn render_conf(s: &Settings) -> String {
 }
 
 fn running() -> bool {
-    Command::new("pgrep").args(["-x", "redshift"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-x", "redshift"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 fn in_session() -> bool {
-    std::env::var_os("SERP_NO_RELOAD").is_none() && Command::new("pgrep").args(["-x", "bspwm"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    std::env::var_os("SERP_NO_RELOAD").is_none() && Command::new("pgrep").args(["-u", &crate::paths::uid(), "-x", "bspwm"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 pub fn stop() {
     set_manual(None);
-    let _ = Command::new("pkill").args(["-x", "redshift"]).status();
+    let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-x", "redshift"]).status();
     // devolve a cor normal (o redshift não restaura sozinho ao ser morto com SIGKILL)
     let _ = Command::new("redshift").args(["-x"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
@@ -71,7 +71,7 @@ pub fn stop() {
 pub fn start() -> Result<()> {
     set_manual(None);
     if running() {
-        let _ = Command::new("pkill").args(["-x", "redshift"]).status();
+        let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-x", "redshift"]).status();
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
     Command::new("setsid")
@@ -128,7 +128,7 @@ pub fn is_on(s: &Settings) -> bool {
 
 /// Aplica o filtro fixo (sem agenda), com a temperatura e o brilho configurados.
 fn force_on(s: &Settings) -> Result<()> {
-    let _ = Command::new("pkill").args(["-x", "redshift"]).status();
+    let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-x", "redshift"]).status();
     std::thread::sleep(std::time::Duration::from_millis(250));
     let n = &s.night;
     let st = Command::new("redshift")
@@ -191,7 +191,7 @@ pub fn toggle(s: &Settings) -> Result<()> {
 pub fn preview(s: &Settings, secs: u64) -> Result<()> {
     let was = running();
     if was {
-        let _ = Command::new("pkill").args(["-x", "redshift"]).status();
+        let _ = Command::new("pkill").args(["-u", &crate::paths::uid(), "-x", "redshift"]).status();
         std::thread::sleep(std::time::Duration::from_millis(300));
     }
     let n = &s.night;

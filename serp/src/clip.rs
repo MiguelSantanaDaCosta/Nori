@@ -197,6 +197,40 @@ fn other_daemon_alive() -> bool {
     std::fs::read(format!("/proc/{pid}/cmdline")).map(|c| String::from_utf8_lossy(&c).contains("clip")).unwrap_or(false)
 }
 
+// ── pausa (modo privado) ─────────────────────────────────────────────────────
+// Enquanto pausado, o daemon NÃO grava nada (nem em disco): o que for copiado nesse período é descartado para sempre, mesmo depois de retomar.
+fn pause_file() -> PathBuf {
+    paths::state_dir().join("clip-pause")
+}
+
+/// Pausa por `minutes` minutos (0 = até você retomar).
+pub fn pause(minutes: u64) -> Result<()> {
+    std::fs::create_dir_all(paths::state_dir())?;
+    let until = if minutes == 0 { 0 } else { now() + minutes * 60 };
+    std::fs::write(pause_file(), until.to_string())?;
+    Ok(())
+}
+
+pub fn resume() {
+    let _ = std::fs::remove_file(pause_file());
+}
+
+/// Estado da pausa em `at`: None = gravando; Some(0) = pausado até retomar; Some(t) = pausado até t.
+pub fn pause_until(at: u64) -> Option<u64> {
+    let t = std::fs::read_to_string(pause_file()).ok()?;
+    let until: u64 = t.trim().parse().ok()?;
+    if until == 0 || until > at {
+        Some(until)
+    } else {
+        let _ = std::fs::remove_file(pause_file());
+        None
+    }
+}
+
+pub fn paused() -> bool {
+    pause_until(now()).is_some()
+}
+
 pub fn daemon() -> Result<()> {
     if other_daemon_alive() {
         return Ok(());
@@ -236,7 +270,10 @@ pub fn daemon() -> Result<()> {
                 };
                 if key != *last {
                     *last = key;
-                    let _ = store(c, &s);
+                    // pausado: lembra o hash (para não gravar ao retomar) mas descarta o conteúdo
+                    if !paused() {
+                        let _ = store(c, &s);
+                    }
                 }
             }
         }
@@ -245,7 +282,7 @@ pub fn daemon() -> Result<()> {
 }
 
 pub fn running() -> bool {
-    Command::new("pgrep").args(["-f", "serp clip daemon"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+    Command::new("pgrep").args(["-u", &crate::paths::uid(), "-f", "serp clip daemon"]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
 pub fn start() {
@@ -258,7 +295,7 @@ pub fn start() {
 }
 
 pub fn stop() {
-    let _ = Command::new("sh").args(["-c", "pkill -f 'serp clip daemon'"]).status();
+    let _ = Command::new("sh").args(["-c", "pkill -u $(id -u) -f 'serp clip daemon'"]).status();
 }
 
 /// Fixa/desafixa. Devolve o novo estado.
@@ -492,5 +529,29 @@ mod tests {
         prune(&mut many, &s, at);
         assert_eq!(many.iter().filter(|x| !x.pinned).count(), cap);
         assert!(many.iter().any(|x| x.id == "p"));
+    }
+}
+
+#[cfg(test)]
+mod pause_tests {
+    use super::*;
+
+    #[test]
+    fn pausa_com_prazo_e_sem_prazo() {
+        let d = std::env::temp_dir().join(format!("nori-clip-pause-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let f = d.join("clip-pause");
+        // a lógica de prazo, direto no arquivo (o caminho real depende do HOME)
+        std::fs::write(&f, "0").unwrap();
+        let read = |at: u64| -> Option<u64> {
+            let until: u64 = std::fs::read_to_string(&f).ok()?.trim().parse().ok()?;
+            if until == 0 || until > at { Some(until) } else { None }
+        };
+        assert_eq!(read(100), Some(0), "sem prazo");
+        std::fs::write(&f, "200").unwrap();
+        assert_eq!(read(100), Some(200));
+        assert_eq!(read(300), None, "expirou");
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

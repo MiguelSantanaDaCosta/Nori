@@ -82,7 +82,13 @@ bspc rule -a '*:*:Picture-in-Picture'   state=floating sticky=on
 bspc rule -a Eww                        layer=above manage=off
 
 # ── teclado / cursor ─────────────────────────────────────────────────────────
-setxkbmap -model abnt2 -layout br &
+# layout do teclado: configurável (nori → Teclado); `keyboard.manage = false` não mexe em nada
+if [ "$("$SERP/bin/serp" get keyboard.manage 2>/dev/null)" != false ]; then
+  kb_args=(-layout "$("$SERP/bin/serp" get keyboard.layout 2>/dev/null || echo br)")
+  kb_model="$("$SERP/bin/serp" get keyboard.model 2>/dev/null)"; [ -n "$kb_model" ] && kb_args+=(-model "$kb_model")
+  kb_variant="$("$SERP/bin/serp" get keyboard.variant 2>/dev/null)"; [ -n "$kb_variant" ] && kb_args+=(-variant "$kb_variant")
+  setxkbmap "${kb_args[@]}" &
+fi
 xset r rate 600 25 &
 xsetroot -cursor_name left_ptr &
 
