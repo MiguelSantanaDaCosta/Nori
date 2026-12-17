@@ -130,12 +130,15 @@ Janela de 780 × 432 px: à esquerda, a saída atual (descrição do dispositivo
 
 ### 3.1 Módulo de áudio (`audio.rs`)
 
-- **Backend** (`detect`): usa `wpctl` se existir (`exists` tenta `--version`, depois `--help`); senão `pactl`; senão erro "nem wpctl nem pactl encontrados". Não usa `pamixer` nem `jq`.
-- **Leitura** (`get_state`): `wpctl get-volume @DEFAULT_AUDIO_SINK@` → `parse_wpctl` ("Volume: 0.45 [MUTED]" → 45 %, mudo); com pactl, `get-sink-volume`/`get-sink-mute` de `@DEFAULT_SINK@` (`parse_pactl_volume` pega o primeiro `NN%`; `parse_pactl_mute` aceita `yes`/`sim`).
-- **Escrita:** `change_volume` lê o volume, calcula `target_volume` (clamp 0–`MAX_VOL` = 100), tira o mudo e define o volume absoluto em `N%`. Não há sobreamplificação acima de 100 %.
-- **JSON da barra** (`format_json`): `{"v":VOL,"l":NIVEL,"m":MUDO}` com `l = min(v / 34, 2)` (escolhe o ícone entre 3). O `eww` consome via `deflisten vol … serp audio watch --json`.
-- **`watch`:** imprime o estado inicial, depois executa `pactl subscribe` e reemite quando a linha contém `sink` ou `server`, **só se o estado mudou**. Se o `pactl subscribe` terminar ou não existir, cai em consulta a cada 300 ms. (Mesmo com `wpctl` como backend, os eventos vêm do `pactl subscribe`, ou seja, da camada PulseAudio do PipeWire.)
-- `panel` e `eq` são despachados em `run_cmd` **antes** de `detect`, então funcionam sem backend de volume.
+Reescrito do zero (ver `NOTICE.md`); a interface é a mesma de antes.
+
+- **Backend** (`detect`): `wpctl` se estiver no `PATH`; senão `pactl`; senão erro "nem wpctl nem pactl encontrados".
+- **Leitura** (`get_state`): `wpctl get-volume @DEFAULT_AUDIO_SINK@` → `parse_wpctl` ("Volume: 0.45 [MUTED]" → 45 %, mudo); com `pactl`, `get-sink-volume` e `get-sink-mute` de `@DEFAULT_SINK@` (primeiro `NN%`; mudo = `yes`/`sim`). Acima de 100 % é limitado a 100.
+- **Escrita**: `change_volume` soma o passo ao volume atual (`target_volume`, limitado a 0–100), define o volume absoluto e, **se aumentou e estava mudo, tira o mudo**. `toggle` alterna o mudo.
+- **JSON da barra** (`format_json`): `{"v":VOL,"l":NIVEL,"m":MUDO}` com `l = min(v / 34, 2)` (qual dos 3 ícones usar). O `eww` consome via `deflisten vol … serp audio watch --json`.
+- **`watch`**: imprime o estado inicial e depois reemite a cada mudança real, acordando com `pactl subscribe` (linhas com `sink` ou `server`); sem `pactl`, ou se ele terminar, consulta a cada 300 ms. Termina quando a saída é fechada.
+- `panel` e `eq` são despachados antes de `detect`, então funcionam sem backend de volume.
+- Testes: unitários (parsers, limites, formatos) e `tests/audio_cli.sh` (backends falsos: up/down/toggle/status/watch, limites, "subir tira o mudo", sem backend).
 
 ### 3.2 Equalizador (`eq.rs`)
 
