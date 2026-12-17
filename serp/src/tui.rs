@@ -53,6 +53,8 @@ enum Mode {
     ConfirmClip,
     /// busca global de configurações (tecla /)
     Search { buf: String, idx: usize },
+    /// busca dentro da aba Atalhos (por descrição, grupo ou combinação)
+    KeyFind { buf: String, idx: usize },
     /// linha de comando estilo vim (tecla :)
     Cmd { buf: String },
     /// tela alterada: confirmar em N segundos ou reverte sozinho
@@ -589,6 +591,20 @@ impl App {
         }
     }
 
+    /// Índices de BINDS que casam com o texto (descrição, grupo ou combinação atual), até 12.
+    fn find_binds(&self, q: &str) -> Vec<usize> {
+        let q = q.trim().to_lowercase();
+        BINDS
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| {
+                q.is_empty() || b.desc.to_lowercase().contains(&q) || b.group.to_lowercase().contains(&q) || keybinds::key_of(&self.s, b).to_lowercase().contains(&q)
+            })
+            .map(|(i, _)| i)
+            .take(12)
+            .collect()
+    }
+
     fn start_capture(&mut self) {
         let b = &BINDS[self.sel[self.tab]];
         let key = keybinds::key_of(&self.s, b).to_string();
@@ -670,6 +686,34 @@ impl App {
                         self.mode = Mode::Search { buf, idx: 0 };
                     }
                     _ => self.mode = Mode::Search { buf, idx },
+                }
+            }
+            Mode::KeyFind { mut buf, mut idx } => {
+                let found = self.find_binds(&buf);
+                match k.code {
+                    KeyCode::Esc => {}
+                    KeyCode::Enter => {
+                        if let Some(&i) = found.get(idx) {
+                            self.sel[self.tab] = i;
+                        }
+                    }
+                    KeyCode::Up => {
+                        idx = idx.saturating_sub(1);
+                        self.mode = Mode::KeyFind { buf, idx };
+                    }
+                    KeyCode::Down => {
+                        idx = (idx + 1).min(found.len().saturating_sub(1));
+                        self.mode = Mode::KeyFind { buf, idx };
+                    }
+                    KeyCode::Backspace => {
+                        buf.pop();
+                        self.mode = Mode::KeyFind { buf, idx: 0 };
+                    }
+                    KeyCode::Char(c) => {
+                        buf.push(c);
+                        self.mode = Mode::KeyFind { buf, idx: 0 };
+                    }
+                    _ => self.mode = Mode::KeyFind { buf, idx },
                 }
             }
             Mode::Text { path, title, mut buf } => match k.code {
@@ -1277,6 +1321,7 @@ impl App {
             }
             KeyCode::Char('r') => self.reset(),
             KeyCode::Char('s') => self.save_apply(),
+            KeyCode::Char('/') if self.is_keys() => self.mode = Mode::KeyFind { buf: String::new(), idx: 0 },
             KeyCode::Char('/') => self.mode = Mode::Search { buf: String::new(), idx: 0 },
             KeyCode::Char('g') => {
                 let items: Vec<String> = (0..schema::tab_count()).map(|i| format!("{:>2}  {}", i + 1, schema::tab_name(i))).collect();
@@ -1406,6 +1451,21 @@ impl App {
                     lines.push(Line::from(vec![Span::styled(format!(" {:<34}", format!("{} {}", schema::tab_icon(schema::SECTIONS[*t].name), fld.label.trim())), st), Span::styled(format!(" {} ", schema::SECTIONS[*t].name), st.add_modifier(Modifier::DIM))]));
                 }
                 f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Buscar configuração · Enter vai até ela · Esc cancela ").border_style(acc)), r);
+            }
+            Mode::KeyFind { buf, idx } => {
+                let found = self.find_binds(buf);
+                let r = centered(area, 78, (found.len() as u16).clamp(1, 12) + 4);
+                f.render_widget(Clear, r);
+                let mut lines = vec![Line::from(vec![Span::styled(" 󰍉 ", acc), Span::raw(format!("{buf}█"))]), Line::raw("")];
+                if found.is_empty() {
+                    lines.push(Line::styled(" nada encontrado — tente o nome da ação ou a tecla (ex.: terminal, volume, super)", Style::new().add_modifier(Modifier::DIM)));
+                }
+                for (n, &i) in found.iter().enumerate() {
+                    let b = &BINDS[i];
+                    let st = if n == *idx { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
+                    lines.push(Line::styled(format!(" {} {}", pad(b.desc, 40), keybinds::key_of(&self.s, b)), st));
+                }
+                f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Buscar atalho · Enter vai até ele · Esc cancela ").border_style(acc)), r);
             }
             Mode::ConfirmClip => {
                 let r = centered(area, 58, 6);

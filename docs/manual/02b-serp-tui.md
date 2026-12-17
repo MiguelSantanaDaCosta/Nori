@@ -211,7 +211,7 @@ Buscas vazias não listam nada.
 
 | Aba | O que é | Teclas próprias |
 |---|---|---|
-| **Atalhos** | todos os atalhos do `keybinds::BINDS`, por grupo; mostra conflitos (`⚠ conflito`) e os que você alterou | `Enter` abre o diálogo de captura em **um passo só**: `1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla pressionada fecha o atalho (Ctrl/Alt/Shift informados pelo terminal entram sozinhos), `Backspace` limpa os modificadores, `Ctrl+E` digita a combinação à mão (sintaxe sxhkd). O diálogo mostra atual/padrão e o resultado; teclas comuns sem modificador são recusadas. O rodapé nomeia o atalho em conflito. `r` restaura o padrão |
+| **Atalhos** | todos os atalhos do `keybinds::BINDS`, por grupo; mostra conflitos (`⚠ conflito`) e os que você alterou | `Enter` abre o diálogo de captura em **um passo só**: `1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla pressionada fecha o atalho (Ctrl/Alt/Shift informados pelo terminal entram sozinhos), `Backspace` limpa os modificadores, `Ctrl+E` digita a combinação à mão (sintaxe sxhkd). O diálogo mostra atual/padrão e o resultado; teclas comuns sem modificador são recusadas. O rodapé nomeia o atalho em conflito. `/` busca atalhos por ação, grupo ou combinação (`Enter` vai até ele). `r` restaura o padrão |
 | **Presets** | presets de visual e perfis completos (embutidos + os seus) | `Enter` carrega (sem salvar), `n` salva o visual como preset, `N` salva TUDO como perfil, `d` apaga os seus |
 | **Autostart** | comandos que rodam no login do bspwm | `n` novo, `Enter` edita, `d` apaga, `Espaço` liga/desliga |
 | **Regras de apps** | opacidade/estado/workspace por classe de janela | `n` nova, `Enter` edita, `d` apaga (formato `Classe \| opacidade \| estado \| workspace`) |
