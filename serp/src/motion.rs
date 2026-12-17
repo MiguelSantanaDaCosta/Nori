@@ -120,7 +120,7 @@ fn appear_script(triggers: &str, style: &str, closing: bool, m: &Motion, ms: u32
     match style {
         "fade" => {}
         "slide-up" | "slide-down" | "slide-left" | "slide-right" => {
-            let dist = m.slide_px as f32;
+            let dist = m.slide_px.clamp(8, 200) as f32;
             let (axis, sign) = match style {
                 "slide-up" => ("y", 1.0),
                 "slide-down" => ("y", -1.0),
