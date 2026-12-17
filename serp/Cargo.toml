@@ -3,6 +3,7 @@ license = "MIT"
 name = "serp"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.90"
 description = "Nori: configurador (TUI/CLI) e motor do rice de bspwm — tema do wallpaper, bloqueio, seletor de wallpapers, clipboard e animações"
 
 [dependencies]

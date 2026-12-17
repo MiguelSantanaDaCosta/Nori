@@ -14,7 +14,7 @@
 #
 # Opções:
 #   --deps       instala as dependências: Arch (pacman + AUR via yay/paru), Debian/Ubuntu (apt) e Fedora (dnf);
-#                o que não existe nos repositórios (eww, matugen) é compilado com cargo, e o Rust ≥ 1.85 vem do rustup se faltar
+#                o que não existe nos repositórios (eww, matugen) é compilado com cargo, e o Rust ≥ 1.90 vem do rustup se faltar
 #   --check      só confere o que está instalado e o que falta (não altera nada)
 #   --dry-run    mostra o que seria feito, sem fazer
 #   --no-build   não compila (usa o bin/serp que já existe)
@@ -27,6 +27,7 @@
 # Componentes (--component):  nucleo barra bloqueio launcher central audio rede energia notificacoes capturas wallpaper noturno fetch
 #
 # Tudo é chamado por caminho absoluto pelo bspwmrc, então nada aqui mexe nas configs de outro WM (Hyprland, i3…).
+# shellcheck disable=SC2088,SC1090  # "~" aparece só em mensagens; os `source` são de caminhos dinâmicos
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,7 +37,7 @@ BK="$HOME/.config/bspwm-serp-backup-$TS"
 DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0 LIST=0
 MODULES=()
 
-if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' Z=$'\e[0m'; else B= G= Y= R= D= Z=; fi
+if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' Z=$'\e[0m'; else B='' G='' Y='' R='' D='' Z=''; fi
 say()  { printf '%s\n' "$*"; }
 ok()   { printf '%s✔%s %s\n' "$G" "$Z" "$*"; }
 warn() { printf '%s!%s %s\n' "$Y" "$Z" "$*"; }
@@ -109,13 +110,14 @@ DEPS_TABLE=(
   "brightnessctl|0|brightnessctl|brightnessctl|brightnessctl"
   "qalc|0|libqalculate|qalc|libqalculate"
   "mpv|0|mpv|mpv|mpv"
+  "tmux|0|tmux|tmux|tmux"
   "xwinwrap|0|xwinwrap|-|-"
   "gpu-screen-recorder|0|gpu-screen-recorder|-|-"
 )
 # bibliotecas e ferramentas para COMPILAR o serp (e o eww), por distribuição
-LIBS_arch=(rust cairo pango libxkbcommon pam fontconfig base-devel python python-gobject ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono)
-LIBS_debian=(build-essential pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 fonts-jetbrains-mono curl xz-utils git)
-LIBS_fedora=(gcc pkgconf-pkg-config cairo-devel pango-devel libxkbcommon-devel pam-devel fontconfig-devel python3 python3-gobject python3-cairo gtk3 jetbrains-mono-fonts curl xz git)
+LIBS_arch=(rust chafa cairo pango libxkbcommon pam fontconfig base-devel python python-gobject ttf-jetbrains-mono-nerd ttf-nerd-fonts-symbols-mono)
+LIBS_debian=(build-essential pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev libchafa-dev python3 python3-gi python3-gi-cairo gir1.2-gtk-3.0 fonts-jetbrains-mono curl xz-utils git)
+LIBS_fedora=(gcc pkgconf-pkg-config chafa-devel cairo-devel pango-devel libxkbcommon-devel pam-devel fontconfig-devel python3 python3-gobject python3-cairo gtk3 jetbrains-mono-fonts curl xz git)
 # extras só para compilar o eww (GTK3)
 EWW_LIBS_debian=(libgtk-3-dev libgdk-pixbuf-2.0-dev libglib2.0-dev)
 EWW_LIBS_fedora=(gtk3-devel gdk-pixbuf2-devel glib2-devel)
@@ -138,7 +140,8 @@ COMPONENTS=(
 )
 ONLY=()              # comandos do(s) componente(s) escolhido(s) com --component (vazio = tudo)
 ONLY_NAMES=()
-MIN_RUST="1.85"      # edição 2024
+MIN_RUST="1.90"      # edição 2024; 1.90 é o que as dependências (quantette, ordered-float) exigem (rust-version no Cargo.toml)
+MIN_CHAFA="1.8"      # ratatui-image (prévias da TUI) liga a libchafa por pkg-config
 EWW_TAG="v0.5.0"     # a versão para a qual a barra foi escrita
 
 pkg_of() {           # pkg_of "<linha da tabela>"  → pacote da família atual (ou "-")
@@ -178,6 +181,12 @@ rust_ok() {
   [ -n "$v" ] && [ "$(printf '%s\n%s\n' "$MIN_RUST" "$v" | sort -V | head -1)" = "$MIN_RUST" ]
 }
 
+chafa_ok() {
+  case " ${NORI_FORCE_MISSING:-} " in *" chafa "*) return 1 ;; esac
+  pkg-config --atleast-version="$MIN_CHAFA" chafa 2>/dev/null
+}
+chafa_pkg() { case "$FAMILY" in arch) echo chafa ;; debian) echo libchafa-dev ;; fedora) echo chafa-devel ;; *) echo "chafa (com cabeçalhos de desenvolvimento)" ;; esac; }
+
 check_deps() {
   step "Dependências  ($DISTRO_NAME → $FAMILY)"
   MISS_REQ=() MISS_SRC=() MISS_OPT=()
@@ -197,7 +206,8 @@ check_deps() {
   if [ "${#ONLY[@]}" -gt 0 ]; then
     say ""
     if [ "${#MISS_REQ[@]}" -eq 0 ] && [ "${#MISS_OPT[@]}" -eq 0 ]; then ok "componente(s) ${ONLY_NAMES[*]}: tudo instalado"; else warn "componente(s) ${ONLY_NAMES[*]}: faltam ${#MISS_OPT[@]} opcional(is) e ${#MISS_REQ[@]} obrigatório(s)"; fi
-    [ "${#MISS_REQ[@]}" -eq 0 ]
+    # quem pede UM módulo precisa de todos os comandos dele: faltar qualquer um (mesmo "opcional" no geral) é falha
+    [ "${#MISS_REQ[@]}" -eq 0 ] && [ "${#MISS_OPT[@]}" -eq 0 ]
     return
   fi
   if rust_ok; then ok "rust $(rustc --version | awk '{print $2}')"; else
@@ -206,10 +216,11 @@ check_deps() {
   for lib in cairo pangocairo xkbcommon; do
     if pkg-config --exists "$lib" 2>/dev/null; then ok "lib$lib"; else err "lib$lib  (obrigatória para compilar)"; MISS_REQ+=("lib$lib"); fi
   done
+  if chafa_ok; then ok "libchafa $(pkg-config --modversion chafa)"; else err "libchafa ≥ $MIN_CHAFA  (obrigatória para compilar as prévias da TUI · pacote: $(chafa_pkg))"; MISS_REQ+=(libchafa); fi
   [ -e /usr/include/security/pam_appl.h ] && ok "libpam (cabeçalhos)" || { err "libpam (cabeçalhos)  (obrigatória para compilar)"; MISS_REQ+=(libpam); }
   local fonts; fonts="$(fc-list 2>/dev/null || true)"
   grep -qi "Symbols Nerd Font\|Nerd Font" <<<"$fonts" && ok "Nerd Font" || warn "nenhuma Nerd Font encontrada (os ícones da barra dependem dela; --deps baixa a Symbols Nerd Font)"
-  if have i3lock && ! i3lock --version 2>&1 | grep -qi "\.c\.\|color"; then
+  if have i3lock && ! grep -qi "\.c\.\|color" <<<"$(i3lock --version 2>&1)"; then
     warn "i3lock simples (não é o -color): o bloqueio do Nori usa a tela própria, o i3lock só é o plano B (visual básico)"
   fi
   local pv; pv="$(picom --version 2>/dev/null | sed 's/^v//' | cut -d. -f1 | grep -o '^[0-9]*' || true)"
@@ -246,12 +257,12 @@ cargo_tool() {       # cargo_tool <comando> <args do cargo install…>
   step "Compilando $cmd (cargo — leva alguns minutos)"
   run cargo install --locked "$@" || { warn "não consegui compilar $cmd; veja a mensagem acima"; return 0; }
   run mkdir -p "$HOME/.local/bin"
-  [ -x "$HOME/.cargo/bin/$cmd" ] && run ln -sf "$HOME/.cargo/bin/$cmd" "$HOME/.local/bin/$cmd"
+  [ -x "$HOME/.cargo/bin/$cmd" ] && safe_link "$HOME/.cargo/bin/$cmd" "$HOME/.local/bin/$cmd"
   return 0
 }
 
 symbols_font() {     # Arch tem pacote; nas outras, baixa só a Symbols Nerd Font (~3 MB)
-  fc-list 2>/dev/null | grep -qi "Symbols Nerd Font" && return 0
+  grep -qi "Symbols Nerd Font" <<<"$(fc-list 2>/dev/null)" && return 0
   [ "$FAMILY" = arch ] && return 0
   step "Fonte de ícones (Symbols Nerd Font)"
   local d="$HOME/.local/share/fonts/nori"; run mkdir -p "$d"
@@ -291,7 +302,7 @@ install_component_deps() {
 
 install_deps() {
   step "Instalando dependências  ($DISTRO_NAME → $FAMILY)"
-  local libs=() pk=()
+  local pk=()
   case "$FAMILY" in
     arch)
       mapfile -t pk < <(distro_packages | grep -vx 'eww\|matugen\|i3lock-color\|satty\|xwinwrap\|gpu-screen-recorder')
@@ -324,17 +335,69 @@ install_deps() {
 }
 
 # ───────────────────────── etapas ─────────────────────────
-backup() {
-  [ -e "$1" ] || [ -L "$1" ] || return 0
-  run mkdir -p "$BK"
-  run mv "$1" "$BK/$(echo "$1" | tr / _)"
-  say "  backup: $1 → $BK"
+# ── instalação reversível ──────────────────────────────────────────────────────
+# Tudo o que o instalador cria fica registrado em ~/.local/state/bspwm-serp/install.manifest (tipo, caminho, destino, backup).
+# A remoção só desfaz o que o manifesto prova ser do Nori; o que mudou depois (link trocado, arquivo editado) é preservado e relatado.
+# Se uma etapa falha, as mudanças DESTA execução são desfeitas (JOURNAL), sem tocar no resto.
+STATE="${XDG_STATE_HOME:-$HOME/.local/state}/bspwm-serp"
+MAN="$STATE/install.manifest"
+JOURNAL=()
+MAN0="$(stat -c%s "$MAN" 2>/dev/null || echo 0)"
+TAB=$'\t'
+man_add() { [ "$DRY" = 1 ] && return 0; mkdir -p "$STATE"; printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >> "$MAN"; }
+man_has() { [ -f "$MAN" ] && awk -F'\t' -v k="$1" -v p="$2" '$1==k && $2==p {f=1} END {exit !f}' "$MAN"; }
+
+# tira UMA linha exata de um arquivo (e a linha em branco que a instalação pôs antes dela), preservando permissões
+remove_line() {
+  local f="$1" text="$2" t; [ -f "$f" ] || return 0
+  t="$(mktemp)"
+  awk -v text="$text" '{ if ($0 == text) { if (n>0 && buf[n]=="") n--; skip=1; next } n++; buf[n]=$0 } END { for (i=1;i<=n;i++) print buf[i] }' "$f" > "$t"
+  cat "$t" > "$f"; rm -f "$t"
 }
+
+# arquivo que o instalador CRIOU (não existia): se ficou vazio depois de tirar a linha, some (e a pasta, se vazia)
+drop_if_new() {
+  [ "$2" = "novo" ] && [ -f "$1" ] && ! grep -q '[^[:space:]]' "$1" && { rm -f "$1"; rmdir "$(dirname "$1")" 2>/dev/null; } || true
+}
+
+rollback() {
+  set +e
+  local i k a b c
+  for ((i=${#JOURNAL[@]}-1; i>=0; i--)); do
+    IFS="$TAB" read -r k a b c <<<"${JOURNAL[$i]}"
+    case "$k" in
+      link) [ -L "$a" ] && rm -f "$a" ;;
+      mv)   [ -e "$b" ] || [ -L "$b" ] || mv "$a" "$b" ;;
+      line) remove_line "$a" "$b"; drop_if_new "$a" "$c" ;;
+    esac
+  done
+  [ -f "$MAN" ] && truncate -s "$MAN0" "$MAN" 2>/dev/null || true
+}
+# shellcheck disable=SC2154  # rc é atribuído dentro do próprio trap
+trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "$DRY" = 0 ] && [ "${#JOURNAL[@]}" -gt 0 ]; then err "falhou (código $rc): desfazendo as mudanças desta execução"; rollback; fi' EXIT
+
+# cria o link CAMINHO → ALVO; se já existe outra coisa ali (arquivo, pasta, link de outro programa, link quebrado), guarda no backup ANTES
+safe_link() {
+  local target="$1" path="$2" bkp=""
+  if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then
+    say "  já está: $path"; man_has link "$path" || man_add link "$path" "$target" ""; return 0
+  fi
+  if [ -e "$path" ] || [ -L "$path" ]; then
+    bkp="$BK/$(echo "$path" | tr / _)"
+    run mkdir -p "$BK"; run mv "$path" "$bkp"; JOURNAL+=("mv${TAB}$bkp${TAB}$path")
+    say "  backup: $path → $bkp"
+  fi
+  run mkdir -p "$(dirname "$path")"
+  run ln -s "$target" "$path"; JOURNAL+=("link${TAB}$path")
+  man_add link "$path" "$target" "$bkp"
+}
+
 append_once() {
-  grep -qF "$2" "$1" 2>/dev/null && { say "  já está: $1"; return 0; }
+  grep -qxF "$2" "$1" 2>/dev/null && { say "  já está: $1"; return 0; }
   run mkdir -p "$(dirname "$1")" "$BK"
   [ -f "$1" ] && run cp -n "$1" "$BK/$(echo "$1" | tr / _)" || true
-  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s acrescentar em %s: %s\n' "$D" "$Z" "$1" "$2"; else printf '\n%s\n' "$2" >> "$1"; fi
+  local created=""; [ -e "$1" ] || created="novo"
+  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s acrescentar em %s: %s\n' "$D" "$Z" "$1" "$2"; else printf '\n%s\n' "$2" >> "$1"; JOURNAL+=("line${TAB}$1${TAB}$2${TAB}$created"); man_add line "$1" "$2" "$created"; fi
   ok "$1"
 }
 
@@ -358,12 +421,12 @@ do_build() {
   run chmod +x "$HERE/bspwm/bspwmrc" "$HERE/install.sh" "$HERE"/scripts/*.sh "$HERE"/eww/scripts/*.sh
   if [ "$BUILD" = 1 ]; then
     have cargo || { err "cargo não encontrado (instale o Rust: ./install.sh --deps  ou  https://rustup.rs)"; exit 1; }
-    ( cd "$HERE/serp" && run cargo build --release )
+    ( cd "$HERE/serp" && run cargo build --release --locked )
   fi
   run mkdir -p "$HERE/bin" "$HOME/.local/bin"
   run ln -sf "$HERE/serp/target/release/serp" "$HERE/bin/serp"
-  run ln -sf "$HERE/bin/serp" "$HOME/.local/bin/serp"
-  run ln -sf "$HERE/bin/serp" "$HOME/.local/bin/nori"
+  safe_link "$HERE/bin/serp" "$HOME/.local/bin/serp"
+  safe_link "$HERE/bin/serp" "$HOME/.local/bin/nori"
   ok "comandos: serp e nori (em ~/.local/bin)"
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin não está no seu PATH; acrescente ao seu shell:  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac
   [ -f "$HERE/settings.toml" ] || { run cp "$HERE/settings.example.toml" "$HERE/settings.toml"; ok "settings.toml criado a partir do exemplo"; }
@@ -374,8 +437,7 @@ do_bspwm() {
   do_build
   step "bspwm"
   if [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$HERE/bspwm" ]; then ok "~/.config/bspwm já aponta para o Nori"; else
-    backup "$HOME/.config/bspwm"
-    run ln -s "$HERE/bspwm" "$HOME/.config/bspwm"
+    safe_link "$HERE/bspwm" "$HOME/.config/bspwm"
     ok "~/.config/bspwm → $HERE/bspwm"
   fi
   if [ -e /usr/share/xsessions/bspwm.desktop ]; then ok "sessão bspwm disponível no login"; else warn "não achei /usr/share/xsessions/bspwm.desktop: o pacote bspwm cria; sem ele, inicie com  startx (exec bspwm no ~/.xinitrc)"; fi
@@ -399,7 +461,7 @@ do_gtk() {
   for v in 3.0 4.0; do
     f="$HOME/.config/gtk-$v/gtk.css"
     [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/gtk.css" ] && { say "  já está: $f"; continue; }
-    backup "$f"; run mkdir -p "$(dirname "$f")"; run ln -s "$HERE/generated/gtk.css" "$f"; ok "$f"
+    safe_link "$HERE/generated/gtk.css" "$f"; ok "$f"
   done
 }
 
@@ -407,18 +469,47 @@ do_fastfetch() {
   step "fastfetch"
   local f="$HOME/.config/fastfetch/config.jsonc"
   if [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/fastfetch.jsonc" ]; then say "  já está: $f"; return; fi
-  backup "$f"; run mkdir -p "$(dirname "$f")"; run ln -s "$HERE/generated/fastfetch.jsonc" "$f"; ok "$f → generated/fastfetch.jsonc"
+  safe_link "$HERE/generated/fastfetch.jsonc" "$f"; ok "$f → generated/fastfetch.jsonc"
   say "  dica: ${B}nori fetch${Z} mostra o mesmo, com o logo girando (coloque no .zshrc/.bashrc: nori fetch --once)"
 }
 
 do_uninstall() {
-  step "Removendo os links do Nori"
-  for l in "$HOME/.local/bin/serp" "$HOME/.local/bin/nori"; do [ -L "$l" ] && { run rm -f "$l"; ok "removido $l"; }; done
-  if [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$HERE/bspwm" ]; then
-    run rm -f "$HOME/.config/bspwm"; ok "removido ~/.config/bspwm"
+  step "Removendo o que o Nori instalou"
+  local kept=0
+  if [ -f "$MAN" ]; then
+    local lines=() l k p t b
+    mapfile -t lines < <(tac "$MAN")
+    for l in "${lines[@]}"; do
+      IFS=$'\t' read -r k p t b <<<"$l"
+      case "$k" in
+        link)
+          if [ -L "$p" ] && [ "$(readlink "$p")" = "$t" ]; then
+            run rm -f "$p"; ok "removido $p"
+            if [ -n "$b" ] && { [ -e "$b" ] || [ -L "$b" ]; }; then run mv "$b" "$p"; ok "restaurado o original em $p"; fi
+          elif [ -e "$p" ] || [ -L "$p" ]; then
+            warn "preservado: $p não aponta mais para o Nori (alterado depois); o backup, se houver, continua em ${b:-—}"; kept=1
+          fi ;;
+        line)
+          if grep -qxF "$t" "$p" 2>/dev/null; then run remove_line "$p" "$t"; [ "$DRY" = 1 ] || drop_if_new "$p" "$b"; ok "tirada a linha do Nori de $p"; fi ;;
+      esac
+    done
+    [ "$DRY" = 1 ] || mv "$MAN" "$MAN.removido-$TS"
+  else
+    # instalação antiga, sem manifesto: só remove o que COMPROVADAMENTE aponta para este projeto
+    warn "sem manifesto de instalação: removendo só links que apontam para $HERE"
+    local c f
+    for c in "$HOME/.local/bin/serp:$HERE/bin/serp" "$HOME/.local/bin/nori:$HERE/bin/serp" "$HOME/.config/bspwm:$HERE/bspwm" \
+             "$HOME/.config/gtk-3.0/gtk.css:$HERE/generated/gtk.css" "$HOME/.config/gtk-4.0/gtk.css:$HERE/generated/gtk.css" \
+             "$HOME/.config/fastfetch/config.jsonc:$HERE/generated/fastfetch.jsonc"; do
+      f="${c%%:*}"; t="${c#*:}"
+      if [ -L "$f" ] && [ "$(readlink "$f")" = "$t" ]; then run rm -f "$f"; ok "removido $f"
+      elif [ -e "$f" ] || [ -L "$f" ]; then say "  preservado (não é do Nori): $f"; fi
+    done
     local last; last="$(ls -dt "$HOME"/.config/bspwm-serp-backup-* 2>/dev/null | head -1 || true)"
-    [ -n "$last" ] && say "  o seu bspwm anterior está em $last (arquivo *_bspwm)"
+    [ -n "$last" ] && say "  os arquivos que você tinha antes estão em $last"
   fi
+  if [ -x "$HERE/bin/serp" ] && [ "$DRY" = 0 ]; then "$HERE/bin/serp" tmux restore 2>/dev/null || true; fi
+  [ "$kept" = 1 ] && say "Itens marcados como preservados foram mexidos por você depois da instalação: confira à mão."
   say "As configs (settings.toml, generated/) e os backups ficaram. Apague a pasta do projeto à mão se quiser."
 }
 
@@ -452,7 +543,7 @@ if [ "${#ONLY[@]}" -gt 0 ]; then
 fi
 if [ "$CHECK" = 1 ]; then check_deps && exit 0 || exit 1; fi
 if [ "$DEPS" = 1 ]; then install_deps; fi
-if ! check_deps; then
+if [ -z "${NORI_SKIP_DEPS:-}" ] && ! check_deps; then   # NORI_SKIP_DEPS: só para os testes (tests/installer.sh)
   say ""
   say "Instale o que falta (no Arch:  ./install.sh --deps) e rode de novo."
   [ "$DRY" = 1 ] || exit 1
