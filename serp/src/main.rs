@@ -419,6 +419,8 @@ enum DisplayCmd {
     /// Vigia a conexão/desconexão de monitores (iniciado automaticamente)
     Watch,
     /// Usado pelo bspwmrc no login
+    /// move workspaces e janelas de monitores que o X já desligou para o monitor principal
+    Consolidate,
     Boot,
 }
 
@@ -574,6 +576,7 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
         }
         DisplayCmd::Menu => d::menu()?,
         DisplayCmd::Watch => d::watch()?,
+        DisplayCmd::Consolidate => d::consolidate_orphans(),
         DisplayCmd::Boot => {
             // no login: aplica o layout salvo (o X volta ao padrão a cada sessão) e inicia o vigia
             if let Err(e) = d::apply(s, false) {

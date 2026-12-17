@@ -263,6 +263,13 @@ pub fn plan(s: &Settings, outs: &[Output]) -> Option<Plan> {
         }
         i += 1;
     }
+    // saída DESCONECTADA mas ainda ativa (o driver mantém o modo depois de puxar o cabo): desliga, senão o X e o bspwm continuam com um
+    // monitor fantasma e as janelas/workspaces dele não voltam para a tela principal
+    for o in outs.iter().filter(|o| !o.connected && o.geo.is_some()) {
+        final_args.push("--output".into());
+        final_args.push(o.name.clone());
+        final_args.push("--off".into());
+    }
     Some(Plan { args: final_args, layout })
 }
 
@@ -374,6 +381,38 @@ fn running(name: &str) -> bool {
     Command::new("pgrep").args(["-x", name]).stdout(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
 
+/// Nomes dos monitores que o X realmente tem ativos (`xrandr --listmonitors`).
+fn active_monitors() -> Vec<String> {
+    let out = Command::new("xrandr").arg("--listmonitors").output().map(|o| String::from_utf8_lossy(&o.stdout).to_string()).unwrap_or_default();
+    out.lines().skip(1).filter_map(|l| l.split_whitespace().last().map(String::from)).collect()
+}
+
+/// O bspwm às vezes mantém um monitor que o X já desligou (a saída continua "existindo" desconectada): move os workspaces e janelas dele
+/// para o monitor principal e o remove, para nada ficar preso numa tela que não existe mais.
+pub fn consolidate_orphans() {
+    let q = |args: &[&str]| Command::new("bspc").args(args).stderr(Stdio::null()).output().map(|o| String::from_utf8_lossy(&o.stdout).lines().map(String::from).collect::<Vec<_>>()).unwrap_or_default();
+    let active = active_monitors();
+    if active.is_empty() {
+        return;
+    }
+    let bsp = q(&["query", "-M", "--names"]);
+    let Some(target) = bsp.iter().find(|m| active.contains(m)).cloned() else { return };
+    let Some(dest) = q(&["query", "-D", "-m", &target, "-d"]).into_iter().next() else { return };
+    for m in bsp.iter().filter(|m| !active.contains(m)) {
+        // janelas primeiro (um `bspc monitor -r` com janelas dentro as deixa soltas, sem dono)
+        for n in q(&["query", "-N", "-m", m, "-n", ".window"]) {
+            let _ = Command::new("bspc").args(["node", &n, "-d", &dest]).stderr(Stdio::null()).status();
+        }
+        for d in q(&["query", "-D", "-m", m, "-d"]) {
+            let _ = Command::new("bspc").args(["desktop", &d, "-m", &target]).stderr(Stdio::null()).status();
+        }
+        // só remove se não sobrou nenhuma janela
+        if q(&["query", "-N", "-m", m, "-n", ".window"]).is_empty() {
+            let _ = Command::new("bspc").args(["monitor", m, "-r"]).stderr(Stdio::null()).status();
+        }
+    }
+}
+
 /// Depois de mudar monitores: reaplica o filtro noturno e reinicia o bspwm (relê os monitores,
 /// refaz os workspaces e reabre a barra). Não faz nada fora de uma sessão bspwm.
 pub fn refresh_session(s: &Settings) {
@@ -381,6 +420,7 @@ pub fn refresh_session(s: &Settings) {
         return;
     }
     crate::hooks::run("monitors", &[]);
+    consolidate_orphans();
     crate::night::restart(s);
     let _ = Command::new("bspc").args(["wm", "-r"]).stdout(Stdio::null()).stderr(Stdio::null()).status();
 }
@@ -506,6 +546,20 @@ HDMI-A-0 connected 1920x1080+1920+0 (normal left inverted right x axis y axis) 5
    1920x1080i    60.00  
 DP-1 disconnected (normal left inverted right x axis y axis)
 ";
+
+    #[test]
+    fn desconectado_mas_ativo_e_desligado() {
+        let txt = "Screen 0: minimum 320 x 200, current 3286 x 1080, maximum 16384 x 16384\neDP connected primary 1920x1080+0+0 (normal left inverted right x axis y axis) 344mm x 194mm\n   1920x1080     60.00*+\nHDMI-A-0 disconnected 1366x768+1920+0 (normal left inverted right x axis y axis) 0mm x 0mm\n";
+        let outs = parse(txt);
+        let mut s = Settings::default();
+        s.monitors = vec![cfg("eDP", "auto", true)];
+        let p = plan(&s, &outs).unwrap();
+        let l = cmdline(&p.args);
+        assert!(l.contains("--output HDMI-A-0 --off"), "{l}");
+        // sem geometria (realmente desligada): não precisa mexer
+        let outs2 = parse(&txt.replace(" 1366x768+1920+0", ""));
+        assert!(!cmdline(&plan(&s, &outs2).unwrap().args).contains("HDMI-A-0"));
+    }
 
     #[test]
     fn parse_saida_real() {
