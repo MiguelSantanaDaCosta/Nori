@@ -46,11 +46,11 @@ cd ~/.config/bspwm-serp
 
 | Opção | Efeito (código) |
 |---|---|
-| `--deps` | Instala dependências: Arch (`pacman` + AUR via `yay`/`paru`), Debian/Ubuntu (`apt-get`), Fedora (`dnf`). O que não existe nos repositórios (`eww`, `matugen`) é compilado com `cargo`; o Rust ≥ 1.85 vem do `rustup` se faltar. |
+| `--deps` | Instala dependências: Arch (`pacman` + AUR via `yay`/`paru`), Debian/Ubuntu (`apt-get`), Fedora (`dnf`). O que não existe nos repositórios (`eww`, `matugen`) é compilado com `cargo`; o Rust ≥ 1.90 vem do `rustup` se faltar. |
 | `--check` | Só confere o que está instalado/faltando; sai com código ≠ 0 se faltar algo **obrigatório**. |
 | `--dry-run`, `-n` | Mostra o que seria feito (`run()` imprime `[dry-run] …` em vez de executar). |
 | `--no-build` | Não roda `cargo build --release`; usa o `serp/target/release/serp` existente. |
-| `--uninstall` | Remove os links criados (ver §6). Configs e backups ficam. |
+| `--uninstall` | Desfaz **só o que o manifesto prova ser do Nori** (links, linhas acrescentadas, arquivos que o instalador criou) e devolve os originais do backup. O que você mudou depois é preservado e avisado. Configs e backups ficam. |
 | `--components` | Lista os componentes, com ✔/✘ e os comandos que faltam. |
 | `--component NOME` | Restringe `--check`/`--deps` a um componente. Repetível. |
 | `-y`, `--yes` | Não pergunta (afeta só a pergunta do `rustup`, função `ask`). |
@@ -119,11 +119,11 @@ Lê `ID` e `ID_LIKE` de `/etc/os-release` (ou do arquivo apontado por **`NORI_OS
 - **`COMPONENTS`**: linhas `nome|descrição|comandos` (os comandos referem a `DEPS_TABLE`).
 - **`LIBS_arch/debian/fedora`**: bibliotecas e ferramentas para **compilar** o `serp` (cairo, pango, xkbcommon, PAM, fontconfig, Python/GObject usados por `scripts/shot_overlay.py`…).
 - **`EWW_LIBS_debian/fedora`**: GTK3, gdk-pixbuf e glib para compilar o eww.
-- **`MIN_RUST="1.85"`** (edição 2024, ver `serp/Cargo.toml`), **`EWW_TAG="v0.5.0"`** (versão do eww para a qual a barra foi escrita).
+- **`MIN_RUST="1.90"`** (edição 2024, ver `serp/Cargo.toml`), **`EWW_TAG="v0.5.0"`** (versão do eww para a qual a barra foi escrita).
 
 ### 3.4 `check_deps`
 
-Para cada linha em escopo imprime ✔ ou, se faltar, `✘ obrigatório` / `! opcional` com o pacote da distro (ou "o instalador compila" quando o pacote é `-`). `cmd_ok` trata dois casos: `magick` aceita `convert` (ImageMagick 6) e `fd` aceita `fdfind` (Debian/Ubuntu). Sem `--component`, ainda confere: Rust ≥ 1.85 (`rust_ok`), `pkg-config` de `cairo`, `pangocairo`, `xkbcommon`, o cabeçalho `/usr/include/security/pam_appl.h`, presença de alguma Nerd Font (`fc-list`), aviso se o `i3lock` não for o `-color`, e aviso se o `picom` for < 12 (animações exigem ≥ 12).
+Para cada linha em escopo imprime ✔ ou, se faltar, `✘ obrigatório` / `! opcional` com o pacote da distro (ou "o instalador compila" quando o pacote é `-`). `cmd_ok` trata dois casos: `magick` aceita `convert` (ImageMagick 6) e `fd` aceita `fdfind` (Debian/Ubuntu). Sem `--component`, ainda confere: Rust ≥ 1.90 (`rust_ok`), `pkg-config` de `cairo`, `pangocairo`, `xkbcommon`, o cabeçalho `/usr/include/security/pam_appl.h`, presença de alguma Nerd Font (`fc-list`), aviso se o `i3lock` não for o `-color`, e aviso se o `picom` for < 12 (animações exigem ≥ 12).
 
 Com `--component`, as checagens de Rust/bibliotecas/fonte são puladas: só vale a tabela. O código de saída é 0 enquanto não faltar **obrigatório** do escopo.
 
@@ -266,8 +266,8 @@ Observações:
 | Módulo | Altera | Reverter à mão |
 |---|---|---|
 | `bspwm` | links `bin/serp`, `~/.local/bin/{serp,nori}`, `~/.config/bspwm`; cria `settings.toml`; gera arquivos | `./install.sh --uninstall`; o `bspwm` anterior fica em `~/.config/bspwm-serp-backup-*/…_bspwm` (o `--uninstall` informa o mais recente): `mv` de volta para `~/.config/bspwm` |
-| `terminals` | acrescenta `include <repo>/generated/kitty-colors.conf` e `config-file = <repo>/generated/ghostty-colors` | apague essas linhas; o original está copiado no backup. **O `--uninstall` NÃO faz isto.** |
-| `gtk` | `gtk.css` (3.0 e 4.0) viram links; o arquivo antigo vai para o backup | `rm` do link e `mv` do backup de volta. **O `--uninstall` NÃO faz isto.** |
+| `terminals` | acrescenta `include <repo>/generated/kitty-colors.conf` e `config-file = <repo>/generated/ghostty-colors` | `./install.sh --uninstall` tira exatamente essas linhas (e o arquivo, se foi o instalador que o criou) |
+| `gtk` | `gtk.css` (3.0 e 4.0) viram links; o arquivo antigo vai para o backup | `./install.sh --uninstall` remove o link e devolve o arquivo original do backup (se você trocou o link depois, ele é preservado) |
 | `fastfetch` | `config.jsonc` vira link; antigo vai para o backup | idem. **O `--uninstall` NÃO faz isto.** |
 | `--deps` | pacotes do sistema, `rustup`/`~/.cargo`, eww/matugen em `~/.cargo/bin`, fonte em `~/.local/share/fonts/nori` | desinstale pelo gerenciador; `rustup self uninstall`; apague a pasta de fontes e rode `fc-cache -f` |
 
@@ -324,7 +324,7 @@ mv ~/.config/bspwm ~/.config/bspwm.antigo 2>/dev/null
 ln -s ~/.config/bspwm-serp/bspwm ~/.config/bspwm
 ```
 
-Em Debian/Fedora (não testado), instale os pacotes da §5.2 e as `LIBS_*`, instale Rust ≥ 1.85 (rustup) e compile o eww e o matugen:
+Em Debian/Fedora (não testado), instale os pacotes da §5.2 e as `LIBS_*`, instale Rust ≥ 1.90 (rustup) e compile o eww e o matugen:
 
 ```bash
 cargo install --locked --git https://github.com/elkowar/eww --tag v0.5.0 \
@@ -340,7 +340,7 @@ Opcionais manuais: `echo 'include ~/.config/bspwm-serp/generated/kitty-colors.co
 | Sintoma | Causa provável | O que fazer |
 |---|---|---|
 | `✘ eww (obrigatório · não está nos repositórios…)` | eww não existe em apt/dnf; no Arch é AUR | `./install.sh --deps` (compila no Debian/Fedora; AUR com `yay`/`paru` no Arch) |
-| `rust ≥ 1.85 … antigo demais` | pacote da distro antigo | `./install.sh --deps` oferece o rustup; ou `rustup update` |
+| `rust ≥ 1.90 … antigo demais` | pacote da distro antigo | `./install.sh --deps` oferece o rustup; ou `rustup update` |
 | `lib cairo/pangocairo/xkbcommon` ✘ | cabeçalhos `-dev` ausentes | `./install.sh --deps` (instala `LIBS_*`) |
 | `libpam (cabeçalhos)` ✘ | `libpam0g-dev`/`pam-devel`/`pam` ausente | instalar o pacote; o teste olha `/usr/include/security/pam_appl.h` |
 | `cargo não encontrado` ao instalar | PATH sem `~/.cargo/bin` | `. ~/.cargo/env` e repita |
@@ -379,3 +379,17 @@ NORI_OS_RELEASE=/tmp/os-debian ./install.sh --components    # simula Debian (só
 - [06-sessao-bspwm.md](06-sessao-bspwm.md) — o que roda no login
 - [07-barra-eww.md](07-barra-eww.md) — barra e compilação do eww
 - [17-referencia-de-arquivos.md](17-referencia-de-arquivos.md) · [18-solucao-de-problemas.md](18-solucao-de-problemas.md)
+
+
+## Instalação reversível (manifesto)
+
+Desde esta versão o instalador registra tudo em `~/.local/state/bspwm-serp/install.manifest` (tipo, caminho, destino, backup):
+
+- **Links** (`~/.local/bin/{serp,nori}`, `~/.config/bspwm`, `gtk.css`, `fastfetch`): se já existe algo no caminho (arquivo, pasta, link de outro programa, link quebrado), o original vai para `~/.config/bspwm-serp-backup-<data>/` **antes** de o link ser criado. O primeiro backup nunca é sobrescrito ao reinstalar.
+- **Linhas** acrescentadas (Kitty, Ghostty): registradas; se o instalador criou o arquivo, ele some na remoção quando fica vazio.
+- **Falha no meio**: as mudanças daquela execução são desfeitas (rollback) e o instalador diz isso.
+- **`--uninstall`**: só remove o que o manifesto prova ser do Nori. Um link que você trocou depois, ou um arquivo editado, é **preservado** e listado. Sem manifesto (instalação antiga), remove apenas links que apontam para este projeto.
+- **`--dry-run` e `--check`** não criam arquivos nem instalam pacotes.
+- Requisitos de compilação verificados antes do build: **Rust ≥ 1.90** e **Chafa ≥ 1.8** (`libchafa-dev` no Debian/Ubuntu, `chafa-devel` no Fedora, `chafa` no Arch), usados pelas prévias de imagem da TUI.
+
+Testes: `tests/installer.sh` (8 cenários num HOME descartável: duas instalações, duas remoções, dois ciclos, arquivo/link preexistente, link trocado depois, falha no meio, `--dry-run`), `tests/deps_catalog.sh` (todo comando de componente tem pacote; `NORI_FORCE_MISSING`).

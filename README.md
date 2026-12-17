@@ -113,7 +113,7 @@ mudou na sua versão, ele avisa e você instala à mão — e **abra uma issue**
 ### 2. Requisitos
 
 **Obrigatórios:** `bspwm sxhkd picom eww rofi dunst feh xrandr xprop xset setxkbmap xclip xdotool jq imagemagick ffmpeg
-notify-send xss-lock i3lock`, **Rust ≥ 1.85** (`cargo`), as bibliotecas `cairo pango libxkbcommon pam` (com cabeçalhos de
+notify-send xss-lock i3lock`, **Rust ≥ 1.90** (`cargo`), as bibliotecas `cairo pango libxkbcommon pam chafa` (com cabeçalhos de
 desenvolvimento) e uma **Nerd Font**.
 
 **Opcionais:** `matugen` (cores do wallpaper — sem ele o Nori usa temas fixos), `redshift`, `maim satty zbar gpu-screen-recorder`

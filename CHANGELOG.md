@@ -1,0 +1,33 @@
+# Changelog
+
+Formato: mudanças em ordem cronológica inversa. Versão do `serp`: 0.1.0 (alpha).
+
+## [não lançado]
+
+### Instalação e build
+- **Rust ≥ 1.90** (`rust-version` no `Cargo.toml`; o instalador antes aceitava 1.85, que as dependências recusam) e **Chafa ≥ 1.8** verificados antes do build, com o pacote certo por distribuição. Build com `--locked`.
+- Instalador **reversível**: manifesto, backup antes de qualquer substituição, links de outros programas preservados, rollback se falhar, `--uninstall` só desfaz o que é do Nori.
+- `tmux` agora está no catálogo de dependências (`--component tmux --check` não aprova mais sem o tmux).
+
+### Segurança e integridade
+- `serp import` transacional (validação em área temporária, hooks importados inativos, publicação atômica com reversão). `settings.toml` e `safe-boot` gravam/recuperam sem declarar sucesso falso.
+- `Settings::validate()` (faixas, escolhas, horários, curvas) compartilhado.
+- Bloqueio: fundo opaco da tela inteira (monitor plugado e fade), descritor do `xss-lock` liberado quando a tela está protegida, sem core dump, senha zerada, variáveis de teste do PAM só em debug, `lock.fade`/`lock.media` desligados por padrão; `settings.example.toml` agora é gerado de `serp defaults` (teste de equivalência).
+- `pgrep`/`pkill` restritos ao usuário atual.
+
+### Interface
+- Central de controle cabe em 768p: apps e notificações rolam, o restante fica fixo; monitor configurável (`display.panel_monitor`) e reserva da barra por posição.
+- Monitores: saída desconectada que continuava ativa é desligada e janelas/workspaces órfãos voltam ao principal (`serp display consolidate`); o vigia reage também à troca de modo.
+- Configurador com navegação estilo vim e mouse; suporte ao tmux (tema, sessão por terminal, visão geral `Super+Alt+Tab`, instalação com backup); aba Teclado (layout configurável).
+- Animações: distância do deslize limitada a 8–200 px.
+
+### Ferramentas
+- **Módulo de áudio reescrito do zero** (`serp/src/audio.rs`): resolve a pendência de licença do arquivo (ver `NOTICE.md`). Mesmos comandos e mesmo JSON da barra; backends `wpctl` e `pactl` testados com versões falsas (`tests/audio_cli.sh`). Detalhe de comportamento: os ícones por terços de 34 % (como antes).
+- `tests/physical_sim.sh`: bloqueio com a tela crescendo, central em 1366×768 e 1920×1080 e monitor órfão, em Xvnc privado.
+- `serp apply --generate-only` (nada fora da raiz), `serp clip pause/resume/status`, licença **MIT** com `NOTICE.md` e `docs/third-party-licenses.md`, CI no GitHub Actions, testes de integração em `tests/`.
+- Retratos da Nori só são refeitos quando o tema muda.
+
+### Pendente
+- Histórico do clipboard apenas em memória; indicação do estado na barra.
+- Atribuição de processos e CPU em `doctor --perf`; XFixes/RandR no lugar de consultas periódicas.
+- Validação física: `docs/manual/20-validacao-manual.md`.

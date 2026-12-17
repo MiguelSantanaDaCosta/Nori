@@ -15,3 +15,4 @@ O índice do manual está em [`../README.md`](../README.md) (trilhas de leitura,
 | [14-tela-de-bloqueio.md](14-tela-de-bloqueio.md) · [15-notificacoes-e-launcher.md](15-notificacoes-e-launcher.md) · [16-wallpaper-clipboard-capturas-fetch.md](16-wallpaper-clipboard-capturas-fetch.md) | bloqueio, notificações, launcher, wallpaper… |
 | [17-referencia-de-arquivos.md](17-referencia-de-arquivos.md) · [18-solucao-de-problemas.md](18-solucao-de-problemas.md) | referência e problemas |
 - [19 · tmux](19-tmux.md): tema, sessão por terminal, visão geral, instalação segura com backup
+- [20 · Roteiro de validação manual](20-validacao-manual.md): o que os testes automáticos não provam (hardware, suspensão, dois monitores)

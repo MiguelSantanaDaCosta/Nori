@@ -317,3 +317,13 @@ Encontradas por `grep` no código e nos scripts:
 - [04-desenvolvimento.md](04-desenvolvimento.md) — guia do desenvolvedor
 - [05-instalacao.md](05-instalacao.md) — instalação e dependências
 - [17-referencia-de-arquivos.md](17-referencia-de-arquivos.md) · [18-solucao-de-problemas.md](18-solucao-de-problemas.md)
+
+
+## Adendos desta versão
+
+- **`serp import ARQUIVO`** é transacional: lista o pacote (só arquivos comuns e pastas; recusa links, caminhos fora do formato, excesso de entradas ou de tamanho), extrai para uma pasta temporária privada, valida `settings.toml` (interpretação, faixas do esquema por campo e renderização das saídas) e os presets, e só então publica (cópia temporária + `rename`, com reversão do conjunto). **Hooks do pacote não ficam ativos**: vão para `hooks-importados/` sem permissão de execução; revise e mova para `hooks/`. Qualquer rejeição deixa tudo como estava.
+- **`serp apply --generate-only`** gera os arquivos **só dentro da raiz** (`SERP_DIR`): não recarrega nada, não grava temas em Neovim/VS Code/Qt/GTK, não roda hooks e usa `<raiz>/.generate-only/` no lugar de `~/.cache` e `~/.local/state`. Já o `--no-reload` apenas não recarrega processos (os temas dos aplicativos ainda são gravados).
+- **`serp clip pause [MIN]` / `resume` / `status`**: modo privado do histórico (o que for copiado durante a pausa é descartado, não só escondido).
+- **`serp display consolidate`**: move janelas e workspaces de monitores que o X já desligou para o monitor principal.
+- **`display.panel_monitor`** (`primary` | `pointer` | `focused`): em que monitor abre a central de controle. A janela cabe na área útil (descontada a barra) e, se o conteúdo for maior, **apps e notificações rolam** (roda do mouse, ↑↓/jk, PgUp/PgDn, Home/End); energia, rede, volume e brilho ficam sempre visíveis.
+- **`[keyboard]`** (aba Teclado): layout/modelo/variante aplicados no login; `manage = false` não mexe no teclado.

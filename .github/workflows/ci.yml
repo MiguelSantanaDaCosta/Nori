@@ -1,0 +1,78 @@
+# Verificações a cada push e pull request. Permissões mínimas; dependências do sistema instaladas pelo apt (Ubuntu 24.04 tem Chafa ≥ 1.8).
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust:
+    name: rust ${{ matrix.rust }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        rust: ["1.90.0", "stable"]   # 1.90 = rust-version do Cargo.toml (mínimo exigido pelas dependências)
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências nativas
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev libchafa-dev imagemagick tmux tigervnc-standalone-server bspwm xdotool x11-xserver-utils x11-utils
+          pkg-config --atleast-version=1.8 chafa
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.rust }}
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: serp
+      - run: cargo check --manifest-path serp/Cargo.toml --locked
+      - run: cargo test --manifest-path serp/Cargo.toml --locked
+      - run: cargo test --manifest-path serp/Cargo.toml --release --locked
+      - run: cargo build --manifest-path serp/Cargo.toml --release --locked
+      # só correção/suspeita bloqueiam; o restante do clippy é estilo e fica como aviso
+      - run: cargo clippy --manifest-path serp/Cargo.toml --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
+      # o código ainda não foi passado pelo rustfmt (um diff enorme esconderia as mudanças reais): informativo por enquanto
+      - run: cargo fmt --manifest-path serp/Cargo.toml --all -- --check
+        continue-on-error: true
+      - name: Testes de integração (instalador, bloqueio, geração isolada, presets × picom, catálogo)
+        run: |
+          tests/installer.sh
+          tests/lock_fd.sh
+          tests/deps_catalog.sh
+          tests/generate_only.sh
+          tests/presets_matrix.sh
+          tests/audio_cli.sh
+          tests/physical_sim.sh
+      - name: Rust mínimo é recusado pelo instalador antes do build
+        run: |
+          NORI_FORCE_MISSING=rust ./install.sh --check && exit 1 || true
+
+  scripts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Sintaxe e ShellCheck
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends shellcheck
+          for f in install.sh scripts/*.sh eww/scripts/*.sh tests/*.sh bspwm/bspwmrc; do bash -n "$f"; done
+          shellcheck -S warning install.sh scripts/*.sh eww/scripts/*.sh tests/*.sh bspwm/bspwmrc
+      - name: Python e TOML
+        run: |
+          python3 -I -m py_compile scripts/shot_overlay.py
+          python3 -I - <<'PY'
+          import glob, tomllib
+          files = glob.glob("**/*.toml", recursive=True)
+          for f in files:
+              tomllib.load(open(f, "rb"))
+          print(len(files), "arquivos TOML válidos")
+          PY

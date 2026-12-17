@@ -46,7 +46,7 @@ Regra de ouro: **o `serp` é dono de todas as configurações e gera todos os ar
 
 | Item | Detalhe (fonte) |
 |---|---|
-| Rust ≥ 1.85 | `edition = "2024"` em `serp/Cargo.toml`; `MIN_RUST="1.85"` em `install.sh` |
+| Rust ≥ 1.90 | `edition = "2024"` em `serp/Cargo.toml`; `MIN_RUST="1.90"` em `install.sh` |
 | Bibliotecas de desenvolvimento | cairo, pango (+ pangocairo), libxkbcommon, PAM (cabeçalhos `security/pam_appl.h`), fontconfig; `pkg-config` |
 | Dependências do crate | `x11rb` (feature `randr`), `cairo-rs`, `pango`, `pangocairo`, `xkbcommon`, `libc`, `anyhow`, `clap` (derive), `dirs`, `image`, `ratatui`, `ratatui-image`, `serde`, `serde_json`, `toml`, `ureq` |
 | Para rodar de verdade | uma sessão X11 com bspwm; para testes de lógica pura, nada disso |
@@ -296,7 +296,7 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 | Sintoma | Causa | O que fazer |
 |---|---|---|
 | `cargo build` falha com `Package cairo was not found` / `pangocairo` / `xkbcommon` | falta pacote `-dev` | instale conforme §2.1 (`./install.sh --deps`) |
-| `error: edition 2024 is unstable` ou similar | Rust < 1.85 | `rustup update` (ou `./install.sh --deps`) |
+| `error: edition 2024 is unstable` ou similar | Rust < 1.90 | `rustup update` (ou `./install.sh --deps`) |
 | falha de link com `-lpam` | cabeçalhos/lib do PAM ausentes | `pam` (Arch), `libpam0g-dev` (Debian), `pam-devel` (Fedora) |
 | Recompilei e nada mudou na sessão | processo antigo ainda rodando, ou arquivo gerado não mudou | `serp apply`; reinicie o daemon/painel específico; Super+Shift+R recarrega barra e atalhos |
 | `variável desconhecida '…'` no `apply` | template usa `{{x}}` sem `put("x", …)` em `render::vars` | Receita A, passo 3 |
@@ -313,3 +313,19 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 - [05-instalacao.md](05-instalacao.md) — instalação e dependências
 - [06-sessao-bspwm.md](06-sessao-bspwm.md) · [07-barra-eww.md](07-barra-eww.md) — sessão e barra
 - [17-referencia-de-arquivos.md](17-referencia-de-arquivos.md) · [18-solucao-de-problemas.md](18-solucao-de-problemas.md)
+
+## Testes, CI e medições
+
+| O quê | Como |
+|---|---|
+| Unitários (187) | `cargo test --manifest-path serp/Cargo.toml --locked` (debug e `--release`) |
+| Instalador reversível (HOME descartável) | `tests/installer.sh` |
+| Descritor do xss-lock / bloqueio | `tests/lock_fd.sh` |
+| Catálogo de dependências | `tests/deps_catalog.sh` |
+| Geração isolada | `tests/generate_only.sh` (nada fora da raiz) |
+| 10 presets × picom Stock/FT-Labs | `tests/presets_matrix.sh` |
+| Licenças das dependências | `scripts/licenses.sh > docs/third-party-licenses.md` |
+
+CI (`.github/workflows/ci.yml`): Rust **1.90.0 (mínimo)** e **stable**, `--locked`, Clippy bloqueando só `correctness`/`suspicious`, ShellCheck (`-S warning`), sintaxe Bash/Python, todos os `.toml`. `cargo fmt --check` roda **informativo**: o código ainda não passou pelo rustfmt e um diff de ~1500 trechos esconderia as mudanças reais; formate em um commit separado quando for conveniente.
+
+**Medição de referência** (esta máquina, release, 1 aquecimento + 30 execuções, relógio monotônico, HOME temporário, temas e recargas desligados, picom Stock): `serp get bar.position` mediana 22,2 ms / P95 23,3 ms; `serp apply --no-reload` mediana 27,0 ms / P95 31,0 ms; segunda aplicação idêntica: 0 arquivos alterados e `nori.png` com o mesmo mtime. Valem só para o ambiente da medição (não comparar com outras máquinas).

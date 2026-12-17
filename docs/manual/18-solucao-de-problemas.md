@@ -132,7 +132,7 @@ Vale para a central (`Super+C`), o painel de mídia, os seletores de Wi-Fi/Bluet
 | Sintoma | O que fazer |
 |---|---|
 | `./install.sh --check` aponta falta de `eww` ou `matugen` | `./install.sh --deps` (compila com cargo fora do Arch; AUR no Arch) |
-| Rust antigo (`< 1.85`) | `./install.sh --deps` instala pelo `rustup` |
+| Rust antigo (`< 1.90`) | `./install.sh --deps` instala pelo `rustup` |
 | Quer só um componente | `./install.sh --components` (lista) e `./install.sh --component NOME --deps` |
 | Debian/Ubuntu/Fedora: nome de pacote diferente | **essas distribuições nunca foram testadas de verdade**; o instalador avisa e você instala à mão; abra uma issue com a saída do `--check` |
 | `picom` antigo no Debian | animações exigem picom ≥ 12; o resto funciona |

@@ -286,3 +286,14 @@ Armadilhas:
 - [11 — Menu de energia](11-menu-de-energia.md)
 - [15 — Notificações e launcher](15-notificacoes-e-launcher.md) (avatares gerados pelo mesmo mascote)
 - [18 — Solução de problemas](18-solucao-de-problemas.md)
+
+
+## Segurança: o que mudou
+
+- **Fundo opaco da tela inteira** por baixo das janelas dos monitores: o desktop some no primeiro instante (mesmo com `lock.fade`) e um monitor plugado durante o bloqueio também fica coberto (o tamanho é reajustado a cada 200 ms).
+- **Padrões**: `lock.fade = false` e `lock.media = false` (sem música na tela bloqueada). O `settings.example.toml` é gerado de `serp defaults` e um teste garante a equivalência.
+- **Descritor de suspensão do `xss-lock -l`** (`XSS_SLEEP_LOCK_FD`): o `lock.sh` não mantém uma cópia até o fim. O serp fecha a dele e cria `$NORI_LOCK_READY` quando a tela está protegida; só então o script solta a sua cópia. Se o serp falhar antes, o `i3lock` sobe (sem herdar o descritor) e só depois a suspensão é liberada. Sem serp e sem `i3lock`: erro explícito (código 127) e notificação. Teste: `tests/lock_fd.sh` (pipe + processos substitutos).
+- **Processo**: sem core dump e sem leitura da memória por outros processos (`PR_SET_DUMPABLE`), cópias da senha zeradas, e `SERP_PAM_SERVICE`/`SERP_PAM_CHILD` só valem em build de debug/teste.
+- **Aviso fora do código**: se você inicia o X com `startx` sem `exec`, o shell logado no TTY continua acessível por Ctrl+Alt+F1 sem senha. Use `exec startx`.
+
+Verificação física pendente: veja `docs/manual/20-validacao-manual.md`.
