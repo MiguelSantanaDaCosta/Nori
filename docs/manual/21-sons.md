@@ -13,8 +13,10 @@ O Nori toca sons em eventos do desktop: notificação, bloquear/desbloquear, sen
 | Sons de eventos | liga/desliga todos |
 | Volume dos sons | 0–100 %, multiplica o volume do sistema |
 | Mudo no "não perturbe" | com o dunst pausado nada toca |
-| *um campo por evento* | `Enter` abre a lista de sons; **ao navegar, o som toca** (prévia); `(desligado)` deixa aquele evento mudo |
+| *um campo por evento* | mostra **▶ nome-do-som**. **Clique no ▶** (ou `Espaço` na linha) **toca o som atual**; `Enter` abre a lista de sons |
 | Adicionar um som seu… | digite o caminho de um `.wav .ogg .oga .mp3 .flac .opus`: é copiado para `~/.config/bspwm-serp/sounds/` |
+
+**Ouvir antes de escolher**: na lista, `↑`/`↓` tocam cada som ao passar, `Tab` ou o botão **▶ Tocar** (clique) tocam o destacado, `Enter` escolhe e `(desligado)` deixa o evento mudo. A prévia toca mesmo com os sons desligados.
 
 Salvar (`s`) aplica. Ao ligar os sons, a configuração do dunst é regerada com `script =` apontando para `scripts/notify-sound.sh`.
 

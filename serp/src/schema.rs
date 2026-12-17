@@ -324,7 +324,7 @@ pub const SECTIONS: &[Section] = &[
         f!("sounds.enabled", "Sons de eventos", Bool, "", "Liga/desliga todos os sons abaixo. Começa desligado. Toca com pw-play/paplay, sem travar nada"),
         f!("sounds.volume", "Volume dos sons", Int { min: 0, max: 100, step: 5 }, "%", "Independente do volume geral do sistema (multiplica por ele)", ("sounds.enabled", "true")),
         f!("sounds.mute_on_dnd", "Mudo no \"não perturbe\"", Bool, "", "Com as notificações pausadas (dunst) nenhum som toca", ("sounds.enabled", "true")),
-        f!("sounds.notification", "Notificação", Sound, "", "Enter escolhe · ao navegar na lista o som toca (prévia) · \"(desligado)\" deixa o evento mudo", ("sounds.enabled", "true")),
+        f!("sounds.notification", "Notificação", Sound, "", "▶ (clique) ou Espaço toca o som atual · Enter abre a lista (↑↓ ouve, Tab ou o botão ▶ Tocar toca o destacado) · \"(desligado)\" deixa o evento mudo", ("sounds.enabled", "true")),
         f!("sounds.notification_critical", "Notificação crítica", Sound, "", "Urgência crítica do dunst", ("sounds.enabled", "true")),
         f!("sounds.lock", "Bloquear a tela", Sound, "", "Toca quando a tela de bloqueio assume", ("sounds.enabled", "true")),
         f!("sounds.unlock", "Desbloquear", Sound, "", "Senha aceita", ("sounds.enabled", "true")),

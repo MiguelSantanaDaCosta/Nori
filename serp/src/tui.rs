@@ -95,6 +95,8 @@ struct App {
     /// estado da lista de campos (para o clique do mouse achar a linha) e se a linha visual == índice do campo
     main_state: RefCell<ListState>,
     main_area: Cell<Rect>,
+    /// botão "▶ Tocar" do seletor de sons (para o clique do mouse)
+    play_btn: Cell<Rect>,
     main_direct: Cell<bool>,
     last_click: Option<(Instant, usize)>,
     presets: Vec<presets::Info>,
@@ -229,7 +231,7 @@ impl App {
     fn new(prev: Previews) -> Result<Self> {
         let s = Settings::load()?;
         let (accent, swatches, pal) = load_palette();
-        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), focus_side: false, count: 0, pending: None, main_state: RefCell::new(ListState::default()), main_area: Cell::new(Rect::default()), main_direct: Cell::new(false), last_click: None, presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
+        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), focus_side: false, count: 0, pending: None, main_state: RefCell::new(ListState::default()), main_area: Cell::new(Rect::default()), play_btn: Cell::new(Rect::default()), main_direct: Cell::new(false), last_click: None, presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
         a.reload_presets();
         a.refresh_accent();
         Ok(a)
@@ -547,6 +549,21 @@ impl App {
         }
     }
 
+    /// Toca o som associado ao campo selecionado (botão ▶ / Espaço), mesmo com os sons desligados: é uma prévia.
+    fn play_current_sound(&mut self) {
+        let Some(f) = self.field() else { return };
+        let name = self.s.get(f.path).unwrap_or_default();
+        sound::ensure_builtin();
+        if name.trim().is_empty() {
+            self.say("Este evento está sem som (desligado): Enter escolhe um", false);
+        } else if sound::resolve(&name).is_none() {
+            self.say(format!("Som '{name}' não encontrado (foi apagado? Enter escolhe outro)"), false);
+        } else {
+            sound::preview(&name, self.s.sounds.volume);
+            self.say(format!("▶ {name}"), true);
+        }
+    }
+
     fn commit_list_edit(&mut self, path: &str, text: &str) {
         let parts: Vec<&str> = path.split(':').collect();
         let idx = parts.get(2).and_then(|x| x.parse::<usize>().ok());
@@ -717,6 +734,12 @@ impl App {
                 let was = idx;
                 match k.code {
                     KeyCode::Esc => return,
+                    // seletor de sons: Tab toca o destacado (o mesmo que o botão ▶ Tocar)
+                    KeyCode::Tab if matches!(&target, Target::Path(p) if matches!(schema::find(p).map(|f| f.kind), Some(Kind::Sound))) => {
+                        if let Some(name) = filtered(&items, &filter).get(idx) {
+                            sound::preview(name, self.s.sounds.volume);
+                        }
+                    }
                     KeyCode::Up => idx = idx.saturating_sub(1),
                     KeyCode::Down => idx = (idx + 1).min(n.saturating_sub(1)),
                     KeyCode::PageUp => idx = idx.saturating_sub(10),
@@ -946,6 +969,15 @@ impl App {
     /// um duplo clique edita; a roda rola a lista (sobre a lateral, troca de seção).
     fn on_mouse(&mut self, m: MouseEvent) {
         self.last_input = Instant::now();
+        if let (Mode::Pick { items, filter, idx, .. }, MouseEventKind::Down(MouseButton::Left)) = (&self.mode, m.kind) {
+            let b = self.play_btn.get();
+            if b.width > 0 && m.column >= b.x && m.column < b.x + b.width && m.row == b.y {
+                if let Some(name) = filtered(items, filter).get(*idx) {
+                    sound::preview(name, self.s.sounds.volume);
+                }
+            }
+            return;
+        }
         if !matches!(self.mode, Mode::Browse) {
             return;
         }
@@ -986,6 +1018,14 @@ impl App {
                     let w = txt.chars().count() as u16;
                     match f.kind {
                         Kind::Bool => self.adjust(1),
+                        Kind::Sound => {
+                            // ▶ (as duas primeiras colunas do valor) toca; o resto abre a lista no 2º clique
+                            if m.column <= vx + 1 {
+                                self.play_current_sound();
+                            } else if double || was {
+                                self.activate();
+                            }
+                        }
                         Kind::Int { .. } | Kind::Choice(_) => {
                             if m.column == vx {
                                 self.adjust(-1);
@@ -1201,6 +1241,7 @@ impl App {
                     e.enabled = !e.enabled;
                 }
             }
+            KeyCode::Char(' ') if matches!(self.field().map(|f| f.kind), Some(Kind::Sound)) => self.play_current_sound(),
             KeyCode::Char(' ') => {
                 if matches!(self.field().map(|f| f.kind), Some(Kind::Bool)) { self.adjust(1) } else { self.activate() }
             }
@@ -1416,6 +1457,16 @@ impl App {
         let [fl, ll] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(lpane);
         let hint = if list.is_empty() && !filter.is_empty() { "  Enter usa o texto" } else { "" };
         f.render_widget(Paragraph::new(vec![Line::from(vec![Span::styled(" ❯ ", acc), Span::raw(format!("{filter}█")), Span::styled(hint, Style::new().add_modifier(Modifier::DIM))])]), fl);
+        // seletor de sons: botão ▶ Tocar (clique ou Tab) + dica
+        self.play_btn.set(Rect::default());
+        if matches!(kind, Some(Kind::Sound)) && fl.width > 24 {
+            let label = " ▶ Tocar ";
+            let bw = label.chars().count() as u16;
+            let br = Rect { x: fl.x + fl.width - bw - 1, y: fl.y, width: bw, height: 1 };
+            f.render_widget(Paragraph::new(Span::styled(label, Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD))), br);
+            self.play_btn.set(br);
+            f.render_widget(Paragraph::new(Span::styled(" ↑↓ ouve · Tab ou ▶ toca · Enter escolhe", Style::new().add_modifier(Modifier::DIM))), Rect { x: fl.x, y: fl.y + 1, width: fl.width, height: 1 });
+        }
         let rows: Vec<ListItem> = list.iter().map(|i| ListItem::new(if i == current { format!(" ✓ {i}") } else { format!("   {i}") })).collect();
         f.render_stateful_widget(List::new(rows).highlight_style(Style::new().fg(Color::Black).bg(self.accent)), ll, &mut ListState::default().with_selected(sel));
 
@@ -1717,7 +1768,7 @@ impl App {
             }
             Kind::InstallFonts => ("Enter para instalar".into(), Style::new().fg(self.accent)),
             Kind::AddSound => ("Enter para adicionar".into(), Style::new().fg(self.accent)),
-            Kind::Sound => (if v.trim().is_empty() { "(desligado)".to_string() } else { format!("♪ {v}") }, Style::new().fg(if v.trim().is_empty() { Color::DarkGray } else { self.accent })),
+            Kind::Sound => (if v.trim().is_empty() { "(desligado)".to_string() } else { format!("▶ {v}") }, Style::new().fg(if v.trim().is_empty() { Color::DarkGray } else { self.accent })),
             Kind::Wallpaper => {
                 let cur = std::fs::read_to_string(paths::wallpaper_state()).ok().and_then(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string()));
                 (cur.unwrap_or_else(|| "(nenhum)".into()), Style::new().fg(self.accent))
