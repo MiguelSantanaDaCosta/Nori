@@ -659,9 +659,10 @@ impl<'a> App<'a> {
             self.ui.wrong = 0.0;
             return;
         }
-        let pw = String::from_utf8_lossy(&self.ui.pw).to_string();
+        let mut pw = String::from_utf8_lossy(&self.ui.pw).to_string();
         match pam::spawn_check(&pw) {
             Ok(c) => {
+                pam::wipe(&mut pw);
                 self.auth = Some((c, Instant::now()));
                 self.ui.busy = true;
                 log_line("verificando a senha (processo filho)");
@@ -797,6 +798,19 @@ pub fn run(o: &Opts) -> Result<()> {
     let rh = geos.iter().map(|g| g.1 + g.3 as i32).max().unwrap() - ry0;
 
     let wall = o.bg.as_deref().and_then(load_png);
+    // fundo sólido do tamanho da tela inteira, por baixo das janelas dos monitores: cobre o desktop já no primeiro instante (mesmo com
+    // fade) e também um monitor plugado durante o bloqueio (o tamanho é reajustado no laço principal)
+    let backdrop = if o.demo {
+        None
+    } else {
+        let b = conn.generate_id()?;
+        let px = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        let col = (px(pal.bg[0]) << 16) | (px(pal.bg[1]) << 8) | px(pal.bg[2]);
+        conn.create_window(x11rb::COPY_DEPTH_FROM_PARENT, b, root, 0, 0, screen.width_in_pixels, screen.height_in_pixels, 0, WindowClass::INPUT_OUTPUT, 0, &CreateWindowAux::new().override_redirect(1).background_pixel(col))?;
+        conn.change_property8(PropMode::REPLACE, b, AtomEnum::WM_CLASS, AtomEnum::STRING, b"serp-lock-backdrop\0SerpLock\0")?;
+        conn.map_window(b)?;
+        Some(b)
+    };
     let mut mons = vec![];
     for (x, y, w, h, primary) in geos {
         let mut bgs = make_bg(wall.as_ref(), w as i32, h as i32, pal.bg);
@@ -928,6 +942,8 @@ pub fn run(o: &Opts) -> Result<()> {
         }
         // primeiro quadro completo ANTES de derrubar a cobertura (sem piscar)
         app.paint(app.full(), true, a0)?;
+        // com o teclado capturado e o primeiro quadro na tela, o sistema já pode suspender (xss-lock -l espera por este fd)
+        crate::lock::release_sleep_lock();
         if let Some(pid) = o.kill_pid {
             unsafe {
                 libc::kill(pid as i32, libc::SIGTERM);
@@ -938,6 +954,7 @@ pub fn run(o: &Opts) -> Result<()> {
     }
     app.paint(app.full(), true, a0)?;
     let fade_t0 = Instant::now();
+    let mut last_geo = Instant::now();
     let mut closing: Option<Instant> = None;
     let mut last_win_a = -1.0f64;
 
@@ -1150,6 +1167,15 @@ pub fn run(o: &Opts) -> Result<()> {
                 let _ = Command::new("xset").args(["dpms", "force", "off"]).stderr(Stdio::null()).spawn();
             }
         }
+        if let Some(b) = backdrop {
+            if last_geo.elapsed() > Duration::from_millis(200) {
+                last_geo = Instant::now();
+                if let Some(g) = app.conn.get_geometry(root).ok().and_then(|c| c.reply().ok()) {
+                    app.conn.configure_window(b, &ConfigureWindowAux::new().width(g.width as u32).height(g.height as u32))?;
+                    app.conn.flush()?;
+                }
+            }
+        }
         if !o.demo && last_raise.elapsed() > Duration::from_millis(700) {
             last_raise = Instant::now();
             for m in &app.mons {
@@ -1169,6 +1195,9 @@ pub fn run(o: &Opts) -> Result<()> {
     }
     for m in &app.mons {
         let _ = app.conn.destroy_window(m.win);
+    }
+    if let Some(b) = backdrop {
+        let _ = app.conn.destroy_window(b);
     }
     let _ = app.conn.flush();
     result

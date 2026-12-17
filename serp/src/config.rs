@@ -855,7 +855,7 @@ pub struct Lock {
 }
 impl Default for Lock {
     fn default() -> Self {
-        Self { source: "wallpaper".into(), blur: 0, dim: 20, clock: true, date: true, ring: true, ring_radius: 110, time_size: 42, engine: "serp".into(), mascot: true, mascot_scale: 125, mascot_colors: "albina".into(), screen_off: 60, fade: true, fade_ms: 900, moods: true, sleep_after: 25, media: true, notif_count: true }
+        Self { source: "wallpaper".into(), blur: 0, dim: 20, clock: true, date: true, ring: true, ring_radius: 110, time_size: 42, engine: "serp".into(), mascot: true, mascot_scale: 125, mascot_colors: "albina".into(), screen_off: 60, fade: false, fade_ms: 900, moods: true, sleep_after: 25, media: false, notif_count: true }
     }
 }
 

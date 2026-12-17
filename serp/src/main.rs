@@ -644,7 +644,10 @@ fn main() -> Result<()> {
         Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only }) => fetch::run(once, seconds, fps, !no_icons, logo_only)?,
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
-        Some(Cmd::LockPam) => std::process::exit(lockui::pam::cli_check()),
+        Some(Cmd::LockPam) => {
+            lock::harden();
+            std::process::exit(lockui::pam::cli_check())
+        }
         Some(Cmd::LockDemo { seconds, typed, mood }) => {
             let (pal, _) = palette::resolve(&s)?;
             let img = lock::background(&s, lock::screen_size());

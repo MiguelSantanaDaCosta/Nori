@@ -169,8 +169,41 @@ pub fn ui_opts(s: &Settings, pal: &Palette, img: Option<&Path>, kill_pid: Option
 /// Tela própria (módulo `lockui`, tudo em Rust): o i3lock "de cobertura" aparece na hora e segura o bloqueio; a tela própria
 /// sobe por cima, captura o teclado e só então derruba a cobertura. Se algo falhar (erro OU pânico), o bloqueio NUNCA fica
 /// aberto: a cobertura continua, ou um i3lock novo é aberto (plano B).
+/// `xss-lock -l` entrega um fd (XSS_SLEEP_LOCK_FD) que segura a suspensão até o bloqueio estar de pé: fecha-se depois da captura do teclado.
+pub fn release_sleep_lock() {
+    if let Some(fd) = std::env::var("XSS_SLEEP_LOCK_FD").ok().and_then(|v| v.parse::<i32>().ok()).filter(|f| *f > 2) {
+        unsafe {
+            libc::close(fd);
+        }
+        unsafe { std::env::remove_var("XSS_SLEEP_LOCK_FD") };
+    }
+}
+
+/// Impede que os filhos (i3lock, lock-pam) herdem o fd do xss-lock.
+fn sleep_lock_cloexec() {
+    if let Some(fd) = std::env::var("XSS_SLEEP_LOCK_FD").ok().and_then(|v| v.parse::<i32>().ok()).filter(|f| *f > 2) {
+        unsafe {
+            let fl = libc::fcntl(fd, libc::F_GETFD);
+            if fl >= 0 {
+                libc::fcntl(fd, libc::F_SETFD, fl | libc::FD_CLOEXEC);
+            }
+        }
+    }
+}
+
+/// Sem core dump nem leitura da memória por outros processos (a senha digitada passa por aqui).
+pub fn harden() {
+    unsafe {
+        libc::prctl(libc::PR_SET_DUMPABLE, 0, 0, 0, 0);
+        let z = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+        libc::setrlimit(libc::RLIMIT_CORE, &z);
+    }
+}
+
 fn run_serp(s: &Settings, pal: &Palette, img: Option<&Path>) -> Result<()> {
     // cobertura: só o fundo, sem relógio nem anel (a tela própria desenha tudo)
+    harden();
+    sleep_lock_cloexec();
     let mut plain = s.clone();
     plain.lock.clock = false;
     plain.lock.ring = false;

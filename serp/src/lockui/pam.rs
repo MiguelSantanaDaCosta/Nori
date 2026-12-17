@@ -60,8 +60,26 @@ extern "C" fn conv(n: c_int, msgs: *mut *const PamMessage, resp: *mut *mut PamRe
 }
 
 /// Serviço PAM a usar: o mesmo do i3lock quando existe (SERP_PAM_SERVICE força outro, para testes).
+/// Zera um buffer de senha de forma que o compilador não possa descartar a escrita.
+pub fn wipe_bytes(b: &mut [u8]) {
+    for x in b.iter_mut() {
+        unsafe { std::ptr::write_volatile(x, 0) };
+    }
+    std::sync::atomic::compiler_fence(std::sync::atomic::Ordering::SeqCst);
+}
+
+pub fn wipe(s: &mut String) {
+    unsafe { wipe_bytes(s.as_bytes_mut()) };
+    s.clear();
+}
+
+/// Variáveis de teste só valem em build de debug ou de teste: no binário de produção ninguém troca quem confere a senha pelo ambiente.
+fn test_env(name: &str) -> Option<String> {
+    if cfg!(any(debug_assertions, test)) { std::env::var(name).ok() } else { None }
+}
+
 pub fn service() -> String {
-    if let Ok(s) = std::env::var("SERP_PAM_SERVICE") {
+    if let Some(s) = test_env("SERP_PAM_SERVICE") {
         if !s.is_empty() {
             return s;
         }
@@ -91,6 +109,8 @@ pub fn check(user: &str, password: &str) -> bool {
         }
         let rc = pam_authenticate(h, 0);
         pam_end(h, rc);
+        let mut raw = pw.into_bytes_with_nul();
+        wipe_bytes(&mut raw);
         rc == 0
     }
 }
@@ -116,7 +136,9 @@ pub fn ready() -> bool {
 pub fn cli_check() -> i32 {
     let mut pw = String::new();
     let _ = std::io::Read::read_to_string(&mut std::io::stdin(), &mut pw);
-    if check(&current_user(), &pw) { 0 } else { 1 }
+    let ok = check(&current_user(), &pw);
+    wipe(&mut pw);
+    if ok { 0 } else { 1 }
 }
 
 /// Dispara a conferência em um processo filho (esta mesma binária) e devolve o filho; acompanhe com `try_wait`.
@@ -125,7 +147,7 @@ pub fn spawn_check(password: &str) -> std::io::Result<Child> {
     // ou apagado depois (recompilar o serp com o bloqueio aberto deixava `current_exe()` como "…/serp (deleted)" e nenhuma
     // senha, nem a certa, era aceita)
     // SERP_PAM_CHILD troca o programa do filho (só para testar o plano B)
-    let prog = std::env::var("SERP_PAM_CHILD").unwrap_or_else(|_| "/proc/self/exe".into());
+    let prog = test_env("SERP_PAM_CHILD").unwrap_or_else(|| "/proc/self/exe".into());
     let mut child = Command::new(prog).arg("lock-pam").stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;
     if let Some(mut si) = child.stdin.take() {
         let _ = si.write_all(password.as_bytes());
@@ -137,7 +159,9 @@ pub fn spawn_check(password: &str) -> std::io::Result<Child> {
 pub fn spawn_thread_check(password: String) -> std::sync::mpsc::Receiver<bool> {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
+        let mut password = password;
         let ok = check(&current_user(), &password);
+        wipe(&mut password);
         let _ = tx.send(ok);
     });
     rx
