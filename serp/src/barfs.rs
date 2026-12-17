@@ -110,7 +110,17 @@ pub fn stop() {
 }
 
 /// Daemon: roda até o bspwm encerrar.
+/// Uma instância só: o `bspwmrc` roda `serp barfs &` a cada reinício do bspwm, e as antigas continuavam vivas (≈14 MB cada).
+/// A trava (`flock`) some sozinha quando o processo morre, mesmo que seja morto à força. Devolve o arquivo, que deve ficar aberto.
+fn single_instance() -> Option<std::fs::File> {
+    use std::os::unix::io::AsRawFd;
+    let _ = std::fs::create_dir_all(crate::paths::state_dir());
+    let f = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(crate::paths::state_dir().join("barfs.lock")).ok()?;
+    (unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0).then_some(f)
+}
+
 pub fn run() -> Result<()> {
+    let Some(_lock) = single_instance() else { return Ok(()) };
     let (conn, sn) = RustConnection::connect(None).context("sem conexão com o X")?;
     let root = conn.setup().roots[sn].root;
     let mut child = Command::new("bspc").args(["subscribe", "node_state", "node_focus", "node_add", "node_remove", "node_transfer", "desktop_focus", "monitor_focus", "monitor_geometry"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().context("bspc subscribe")?;
