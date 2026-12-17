@@ -5,6 +5,7 @@ mod apply;
 mod barfs;
 mod fetch;
 mod logo_mask;
+mod logos;
 mod clippick;
 mod controlcenter;
 mod clip;
@@ -143,7 +144,7 @@ enum Cmd {
         #[arg(long)]
         reverse: bool,
     },
-    /// Informações do sistema com o logo do Arch girando em 3D (letras e algarismos, nas cores do tema)
+    /// Informações do sistema com um logo girando em 3D (a iguana Nori, ou arch, linux, ou uma imagem sua), em letras e algarismos nas cores do tema
     Fetch {
         /// imprime um quadro só (para o .zshrc/.bashrc) em vez de girar
         #[arg(long)]
@@ -159,6 +160,9 @@ enum Cmd {
         /// só o logo, sem as informações
         #[arg(long)]
         logo_only: bool,
+        /// qual logo gira: nori (padrão) | arch | linux | o caminho de uma imagem (PNG com fundo transparente ou liso)
+        #[arg(long)]
+        logo: Option<String>,
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
@@ -671,7 +675,7 @@ fn main() -> Result<()> {
         Some(Cmd::Center) => controlcenter::run()?,
         Some(Cmd::Switcher { reverse }) => switcher::run(reverse)?,
         Some(Cmd::Launch { modo, arg }) => launch::run(&modo, arg.as_deref())?,
-        Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only }) => fetch::run(once, seconds, fps, !no_icons, logo_only)?,
+        Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only, logo }) => fetch::run(once, seconds, fps, !no_icons, logo_only, logo.as_deref())?,
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
         Some(Cmd::LockPam) => {

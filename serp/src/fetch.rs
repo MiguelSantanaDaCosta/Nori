@@ -6,9 +6,9 @@
 //! rasterizada com z-buffer em células de terminal; cada célula recebe uma letra ou um algarismo mais "pesado" quanto mais clara
 //! a luz naquele ponto. As cores vêm da paleta do tema (generated/palette.json), então o logo muda com o wallpaper.
 //! `--once` (ou saída que não é terminal) imprime um quadro só; sem isso gira até uma tecla ser apertada.
-use crate::logo_mask;
+use crate::logos::Mask;
 use crate::paths;
-use anyhow::Result;
+use anyhow::{Context as _, Result};
 use std::io::{IsTerminal, Write};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -94,19 +94,29 @@ struct P {
 
 const THICK: f64 = 0.20;
 
-fn points() -> &'static Vec<P> {
-    static PTS: OnceLock<Vec<P>> = OnceLock::new();
-    PTS.get_or_init(|| {
-        let (w, h) = (logo_mask::W as i32, logo_mask::H as i32);
-        let on = |x: i32, y: i32| x >= 0 && y >= 0 && x < w && y < h && logo_mask::ROWS[y as usize].as_bytes()[x as usize] == b'1';
-        let half = h as f64 / 2.0;
+/// Um logo pronto para girar: a nuvem de pontos extrudada a partir de uma máscara (`logos.rs`).
+pub struct Logo {
+    pts: Vec<P>,
+    pub name: String,
+}
+
+impl Logo {
+    /// `inflate`: superfície arredondada (como um balão) em vez de um recorte chapado; ganha volume, brilho e covinhas nos buracos.
+    pub fn from_mask(m: &Mask, name: &str) -> Self {
+        if name != "arch" {
+            return Logo::inflated(m, name);
+        }
+        let (w, h) = (m.w as i32, m.h as i32);
+        let on = |x: i32, y: i32| m.at(x, y);
+        // 1 unidade do modelo = metade da maior dimensão efetiva (formas largas encolhem para caber na grade)
+        let half = (m.h as f64).max(m.w as f64 * 0.85) / 2.0;
         let mut v = Vec::new();
         for y in 0..h {
             for x in 0..w {
                 if !on(x, y) {
                     continue;
                 }
-                let (fx, fy) = ((x as f64 + 0.5 - w as f64 / 2.0) / half, -(y as f64 + 0.5 - half) / half);
+                let (fx, fy) = ((x as f64 + 0.5 - w as f64 / 2.0) / half, -(y as f64 + 0.5 - h as f64 / 2.0) / half);
                 v.push(P { x: fx, y: fy, z: THICK, nx: 0.0, ny: 0.0, nz: 1.0 });
                 v.push(P { x: fx, y: fy, z: -THICK, nx: 0.0, ny: 0.0, nz: -1.0 });
                 // parede lateral: só nos pixels de borda, com a normal apontando para fora
@@ -127,8 +137,109 @@ fn points() -> &'static Vec<P> {
                 }
             }
         }
-        v
-    })
+        Logo { pts: v, name: name.to_string() }
+    }
+
+    /// Logo "inflado": a altura de cada ponto cresce com a distância até a borda (perfil circular), e a normal vem do relevo.
+    fn inflated(m: &Mask, name: &str) -> Self {
+        let (w, h) = (m.w as i32, m.h as i32);
+        // distância (em pixels) até o pixel vazio mais próximo: duas passadas de chamfer 3-4
+        let big = 1.0e6f64;
+        let mut d = vec![big; (w * h) as usize];
+        let idx = |x: i32, y: i32| (y * w + x) as usize;
+        for y in 0..h {
+            for x in 0..w {
+                if !m.at(x, y) {
+                    d[idx(x, y)] = 0.0;
+                }
+            }
+        }
+        let relax = |d: &mut Vec<f64>, x: i32, y: i32, dx: i32, dy: i32, c: f64| {
+            let (nx, ny) = (x + dx, y + dy);
+            // fora da imagem conta como vazio (a forma encosta na borda)
+            let nd = if nx < 0 || ny < 0 || nx >= w || ny >= h { 0.0 } else { d[idx(nx, ny)] };
+            if nd + c < d[idx(x, y)] {
+                d[idx(x, y)] = nd + c;
+            }
+        };
+        for y in 0..h {
+            for x in 0..w {
+                for (dx, dy, c) in [(-1, 0, 1.0), (0, -1, 1.0), (-1, -1, 1.414), (1, -1, 1.414)] {
+                    relax(&mut d, x, y, dx, dy, c);
+                }
+            }
+        }
+        for y in (0..h).rev() {
+            for x in (0..w).rev() {
+                for (dx, dy, c) in [(1, 0, 1.0), (0, 1, 1.0), (1, 1, 1.414), (-1, 1, 1.414)] {
+                    relax(&mut d, x, y, dx, dy, c);
+                }
+            }
+        }
+        const R: f64 = 4.0; // raio do arredondamento, em pixels da máscara
+        const T: f64 = 0.27; // espessura máxima (unidades do modelo)
+        let half = (m.h as f64).max(m.w as f64 * 0.85) / 2.0;
+        let px = 1.0 / half;
+        let height = |x: i32, y: i32| -> f64 {
+            if !m.at(x, y) {
+                return 0.0;
+            }
+            let u = (d[idx(x, y)] / R).clamp(0.0, 1.0);
+            T * (1.0 - (1.0 - u) * (1.0 - u)).max(0.0).sqrt().max(0.06)
+        };
+        let mut v = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                if !m.at(x, y) {
+                    continue;
+                }
+                let z = height(x, y);
+                let zx = (height(x + 1, y) - height(x - 1, y)) / (2.0 * px);
+                let zy = -(height(x, y + 1) - height(x, y - 1)) / (2.0 * px); // o eixo y do modelo aponta para cima
+                let l = (zx * zx + zy * zy + 1.0).sqrt();
+                let (fx, fy) = ((x as f64 + 0.5 - w as f64 / 2.0) * px, -(y as f64 + 0.5 - h as f64 / 2.0) * px);
+                v.push(P { x: fx, y: fy, z, nx: -zx / l, ny: -zy / l, nz: 1.0 / l });
+                v.push(P { x: fx, y: fy, z: -z, nx: -zx / l, ny: -zy / l, nz: -1.0 / l });
+            }
+        }
+        Logo { pts: v, name: name.to_string() }
+    }
+
+    /// `spec`: nori | arch | linux | arquivo | caminho de uma imagem. Se falhar, devolve o erro (quem chama decide se cai no Nori).
+    pub fn load(spec: &str, file: &str) -> anyhow::Result<Self> {
+        let m = Mask::from_spec(spec, file)?;
+        let name = match spec.trim() {
+            "" => "nori",
+            "tux" => "linux",
+            "custom" => "arquivo",
+            o if ["nori", "arch", "linux", "arquivo"].contains(&o) => o,
+            _ => "arquivo",
+        };
+        Ok(Logo::from_mask(&m, name))
+    }
+
+    /// O logo da Nori (o padrão), guardado depois da primeira vez.
+    pub fn nori() -> &'static Logo {
+        static L: OnceLock<Logo> = OnceLock::new();
+        L.get_or_init(|| Logo::from_mask(&Mask::nori(), "nori"))
+    }
+
+    /// Escolha do usuário (`fetch.logo` / `--logo`); qualquer problema com a imagem cai no logo da Nori (e fica registrado em `note`).
+    pub fn choose(spec: &str, file: &str) -> (Logo, Option<String>) {
+        match Logo::load(spec, file) {
+            Ok(l) => (l, None),
+            Err(e) => (Logo::from_mask(&Mask::nori(), "nori"), Some(format!("{e:#}"))),
+        }
+    }
+
+    /// Ângulo do quadro parado (e do começo do giro): a Nori é um ícone chapado e lê melhor quase de frente; os demais ficam em 3/4.
+    pub fn rest_yaw(&self) -> f64 {
+        if self.name == "nori" { 0.2 } else { 0.62 }
+    }
+
+    pub fn points(&self) -> usize {
+        self.pts.len()
+    }
 }
 
 // ───────────────────────── rasterização ─────────────────────────
@@ -137,11 +248,15 @@ pub struct Cell {
     pub ch: char,
     pub b: f64,
     z: f64,
-    set: bool,
+    pub set: bool,
 }
 
 /// Um quadro do logo girando: `cols` x `rows` células. `t` em segundos (anima o brilho das letras), `yaw` em radianos.
 pub fn render(cols: usize, rows: usize, t: f64, yaw: f64) -> Vec<Vec<Cell>> {
+    render_with(Logo::nori(), cols, rows, t, yaw)
+}
+
+pub fn render_with(logo: &Logo, cols: usize, rows: usize, t: f64, yaw: f64) -> Vec<Vec<Cell>> {
     let mut grid = vec![vec![Cell::default(); cols]; rows];
     let pitch = 0.32 + 0.10 * (t * 0.9).sin();
     let (sy, cy) = yaw.sin_cos();
@@ -151,7 +266,7 @@ pub fn render(cols: usize, rows: usize, t: f64, yaw: f64) -> Vec<Vec<Cell>> {
     let unit_rows = rows as f64 / 2.0 * 0.76; // 1 unidade do modelo = tantas linhas
     let unit_cols = unit_rows * 2.0; // a célula é ~2x mais alta que larga
     let (ccx, ccy) = (cols as f64 / 2.0, rows as f64 / 2.0);
-    for p in points() {
+    for p in &logo.pts {
         // gira em Y (o giro) e inclina em X
         let x1 = p.x * cy + p.z * sy;
         let z1 = -p.x * sy + p.z * cy;
@@ -528,7 +643,7 @@ fn term_size() -> (usize, usize) {
 /// Tamanho do logo (colunas, linhas) conforme o terminal: o logo tem a proporção ~2:1 das células.
 fn logo_size(info: bool) -> (usize, usize) {
     let (tc, tr) = term_size();
-    let mut rows = tr.saturating_sub(2).clamp(10, 22);
+    let mut rows = tr.saturating_sub(2).clamp(10, 30);
     let need = |r: usize| (r as f64 * 2.1).round() as usize + if info { 4 + 52 } else { 0 };
     while rows > 10 && need(rows) > tc {
         rows -= 1;
@@ -536,8 +651,8 @@ fn logo_size(info: bool) -> (usize, usize) {
     ((rows as f64 * 2.1).round() as usize, rows)
 }
 
-fn compose(th: &Theme, info: &Info, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool, show_info: bool) -> Vec<String> {
-    let grid = render(cols, rows, t, yaw);
+fn compose(logo: &Logo, th: &Theme, info: &Info, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool, show_info: bool) -> Vec<String> {
+    let grid = render_with(logo, cols, rows, t, yaw);
     let lines = if show_info { info_lines(info, th, tc) } else { vec![] };
     let top = rows.saturating_sub(lines.len()) / 2;
     (0..rows)
@@ -553,8 +668,8 @@ fn compose(th: &Theme, info: &Info, t: f64, yaw: f64, cols: usize, rows: usize, 
 }
 
 /// Um quadro estático do logo (sem as informações), para o fastfetch usar como logo (`generated/nori-logo.ans`).
-pub fn static_logo(th: &Theme) -> String {
-    let grid = render(40, 19, 0.0, 0.62);
+pub fn static_logo(th: &Theme, logo: &Logo) -> String {
+    let grid = render_with(logo, 40, 19, 0.0, logo.rest_yaw());
     let mut s = String::new();
     // linhas vazias do topo e da base não entram: o fastfetch alinha pelo texto que sobra
     let used: Vec<&Vec<Cell>> = grid.iter().filter(|r| r.iter().any(|c| c.set)).collect();
@@ -565,8 +680,14 @@ pub fn static_logo(th: &Theme) -> String {
     s
 }
 
-pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> Result<()> {
+pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool, logo_arg: Option<&str>) -> Result<()> {
     let mut th = Theme::load();
+    // logo: --logo na linha de comando, senão fetch.logo / fetch.logo_file das configurações
+    let cfg = crate::config::Settings::load().map(|s| s.fetch).unwrap_or_default();
+    let logo = match logo_arg {
+        Some(spec) => Logo::load(spec, &cfg.logo_file).with_context(|| format!("--logo {spec}"))?,
+        None => Logo::choose(&cfg.logo, &cfg.logo_file).0, // problema com a imagem: cai no logo da Nori, sem barulho (isto roda no .zshrc)
+    };
     let (cap, charging) = battery_numbers().map(|(c, ch)| (Some(c), ch)).unwrap_or((None, true));
     th.alarm = battery_alarm(cap, charging);
     let tc = truecolor();
@@ -576,7 +697,7 @@ pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> 
     let mut out = std::io::stdout().lock();
     if !interactive {
         let plain = !std::io::stdout().is_terminal(); // redirecionado para arquivo/pipe: sem códigos de cor
-        for l in compose(&th, &info, 0.0, 0.62, cols, rows, tc, !logo_only) {
+        for l in compose(&logo, &th, &info, 0.0, logo.rest_yaw(), cols, rows, tc, !logo_only) {
             writeln!(out, "{}", if plain { strip_ansi(&l) } else { l })?;
         }
         return Ok(());
@@ -599,7 +720,7 @@ pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> 
     let start = Instant::now();
     let frame_dt = Duration::from_secs_f64(1.0 / fps.clamp(5, 60) as f64);
     let mut first = true;
-    let mut yaw = 0.62;
+    let mut yaw = logo.rest_yaw();
     let mut last = Instant::now();
     let mut prev_cpu = cpu_times(&read("/proc/stat"));
     let mut usage = 0.0;
@@ -614,7 +735,7 @@ pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool) -> 
         let dt = last.elapsed().as_secs_f64();
         last = Instant::now();
         yaw += dt * 1.15 * spin_speed(usage, th.alarm);
-        let frame = compose(&th, &info, t, yaw, cols, rows, tc, !logo_only);
+        let frame = compose(&logo, &th, &info, t, yaw, cols, rows, tc, !logo_only);
         if !first {
             write!(out, "\x1b[{rows}A")?;
         }
@@ -657,11 +778,40 @@ mod tests {
 
     #[test]
     fn a_forma_do_logo_tem_o_tamanho_declarado() {
-        assert_eq!(logo_mask::ROWS.len(), logo_mask::H);
-        assert!(logo_mask::ROWS.iter().all(|r| r.len() == logo_mask::W && r.bytes().all(|b| b == b'0' || b == b'1')));
-        let ink = logo_mask::ROWS.iter().map(|r| r.bytes().filter(|&b| b == b'1').count()).sum::<usize>();
-        assert!(ink > 1500 && ink < 4500, "tinta = {ink}");
-        assert!(points().len() > ink * 2);
+        let arch = crate::logo_mask::ROWS;
+        assert_eq!(arch.len(), crate::logo_mask::H);
+        assert!(arch.iter().all(|r| r.len() == crate::logo_mask::W && r.bytes().all(|b| b == b'0' || b == b'1')));
+        let m = Mask::arch();
+        assert!(m.ink() > 1500 && m.ink() < 4500, "tinta = {}", m.ink());
+        assert!(Logo::from_mask(&m, "arch").points() > m.ink() * 2);
+        assert!(Logo::nori().points() >= Mask::nori().ink() * 2, "dois pontos por pixel (frente e verso)");
+    }
+
+    #[test]
+    fn cada_logo_gira_e_cabe_na_grade() {
+        for spec in ["nori", "arch", "linux"] {
+            let logo = Logo::load(spec, "").unwrap();
+            for yaw in [0.0, 0.9, 1.6, 3.2] {
+                let g = render_with(&logo, 44, 21, 0.4, yaw);
+                let n = g.iter().flatten().filter(|c| c.set).count();
+                assert!(n > 60, "{spec} yaw {yaw}: só {n} células");
+                assert!(g.iter().all(|r| !r[0].set && !r[43].set), "{spec} yaw {yaw}: encostou nas laterais");
+                if yaw == 0.0 {
+                    assert!(g[0].iter().all(|c| !c.set) && g[20].iter().all(|c| !c.set), "{spec}: encostou em cima/embaixo");
+                }
+            }
+        }
+        // os três desenhos são diferentes entre si
+        let f = |s: &str| render_with(&Logo::load(s, "").unwrap(), 44, 21, 0.0, 0.0).iter().flatten().map(|c| c.set).collect::<Vec<_>>();
+        assert!(f("nori") != f("arch") && f("arch") != f("linux") && f("nori") != f("linux"));
+    }
+
+    #[test]
+    fn logo_com_problema_cai_no_da_nori() {
+        let (l, note) = Logo::choose("/nao/existe.png", "");
+        assert_eq!(l.name, "nori");
+        assert!(note.is_some());
+        assert!(Logo::choose("", "").1.is_none());
     }
 
     #[test]
@@ -677,7 +827,7 @@ mod tests {
                     n += 1;
                 }
             }
-            assert!(n > 120, "yaw {yaw}: só {n} células");
+            assert!(n > 90, "yaw {yaw}: só {n} células");
         }
     }
 
@@ -686,10 +836,10 @@ mod tests {
         let a = render(44, 21, 0.0, 0.0);
         let b = render(44, 21, 0.0, 1.2);
         let diff = a.iter().flatten().zip(b.iter().flatten()).filter(|(x, y)| x.set != y.set || x.ch != y.ch).count();
-        assert!(diff > 150, "quase não mudou: {diff}");
+        assert!(diff > 100, "quase não mudou: {diff}");
         // de lado (90°) o logo é fino; de frente é largo
         let width = |g: &Vec<Vec<Cell>>| (0..44).filter(|&c| g.iter().any(|r| r[c].set)).count();
-        assert!(width(&render(44, 21, 0.0, std::f64::consts::FRAC_PI_2)) + 12 < width(&render(44, 21, 0.0, 0.0)));
+        assert!(width(&render(44, 21, 0.0, std::f64::consts::FRAC_PI_2)) + 12 < width(&render(44, 21, 0.0, 0.0)), "de lado deveria ser bem mais fino");
     }
 
     #[test]
@@ -713,11 +863,11 @@ mod tests {
     #[test]
     fn linhas_tem_a_mesma_altura_do_logo_e_cores() {
         let info = Info { title: "eu@pc".into(), rows: vec![("".into(), "SO".into(), "Arch".into())] };
-        let lines = compose(&th(), &info, 0.0, 0.6, 40, 19, true, true);
+        let lines = compose(Logo::nori(), &th(), &info, 0.0, 0.6, 40, 19, true, true);
         assert_eq!(lines.len(), 19);
         assert!(lines.iter().any(|l| l.contains("Arch")));
         assert!(lines.iter().any(|l| l.contains("\x1b[38;2;")));
-        assert!(!static_logo(&th()).is_empty());
+        assert!(!static_logo(&th(), Logo::nori()).is_empty());
     }
 
     #[test]

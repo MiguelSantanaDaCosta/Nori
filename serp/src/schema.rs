@@ -363,6 +363,8 @@ pub const SECTIONS: &[Section] = &[
         f!("terminal.padding", "Margem interna", Int { min: 0, max: 40, step: 1 }, "px", ""),
         f!("apps.file_manager", "Gerenciador de arquivos", Program(FILES), "", ""),
         f!("apps.browser", "Navegador", Program(BROWSERS), "", ""),
+        f!("fetch.logo", "Logo do `nori fetch`", Choice(&["nori", "arch", "linux", "arquivo"]), "", "O logo que gira em 3D (e o do fastfetch): nori = a iguana · arch · linux = pinguim · arquivo = a sua imagem (campo abaixo). Também: nori fetch --logo ~/logo.png"),
+        f!("fetch.logo_file", "  imagem do seu logo", Text, "", "PNG com fundo transparente (ou de cor lisa), de qualquer distribuição ou projeto. Vale com o logo = arquivo", ("fetch.logo", "arquivo")),
     ]},
     Section { name: "Bloqueio", fields: &[
         f!("lock.engine", "Tela de bloqueio", Choice(&["serp", "i3lock"]), "", "serp = relógio grande, campo de senha com pontos e a iguana Nori · i3lock = i3lock-color com anel (mais simples)"),

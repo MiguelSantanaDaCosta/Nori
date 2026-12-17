@@ -475,7 +475,7 @@ pub fn render_all(s: &Settings, pal: &Palette) -> Result<Vec<(PathBuf, String)>>
         };
         out.push((path, text));
     }
-    out.push((paths::root().join("generated/nori-logo.ans"), crate::fetch::static_logo(&crate::fetch::Theme::from_map(pal, ""))));
+    out.push((paths::root().join("generated/nori-logo.ans"), crate::fetch::static_logo(&crate::fetch::Theme::from_map(pal, ""), &crate::fetch::Logo::choose(&s.fetch.logo, &s.fetch.logo_file).0)));
     out.push((paths::root().join("sxhkd/sxhkdrc"), keybinds::render_sxhkdrc(s)));
     out.push((crate::night::conf_path(), crate::night::render_conf(s)));
     out.push((crate::tmuxcfg::generated_path(), if s.tmux.enabled { crate::tmuxcfg::render_conf(s, pal) } else { "# tema do tmux desligado (nori → Tmux)\n".to_string() }));

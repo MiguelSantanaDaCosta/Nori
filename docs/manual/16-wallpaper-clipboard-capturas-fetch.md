@@ -1,6 +1,6 @@
 # 16 — Wallpaper, clipboard, capturas, terminal suspenso e `nori fetch`
 
-> **Resumo.** Cinco utilitários do dia a dia: o **seletor de wallpapers** (`Super+W`) com troca por dissolução e cores geradas pelo matugen; o **wallpaper em vídeo** (xwinwrap + mpv); o **histórico do clipboard** (`Super+V`); as **capturas de tela** (overlay GTK em Python, OCR, QR, gravação); o **terminal suspenso** (`Super+\``); e o **`nori fetch`**, um fastfetch com o logo do Arch girando em 3D.
+> **Resumo.** Cinco utilitários do dia a dia: o **seletor de wallpapers** (`Super+W`) com troca por dissolução e cores geradas pelo matugen; o **wallpaper em vídeo** (xwinwrap + mpv); o **histórico do clipboard** (`Super+V`); as **capturas de tela** (overlay GTK em Python, OCR, QR, gravação); o **terminal suspenso** (`Super+\``); e o **`nori fetch`**, um fastfetch com um logo girando em 3D (a iguana Nori por padrão; também `arch`, `linux` ou uma imagem sua).
 
 **Índice**
 
@@ -30,7 +30,7 @@
 | Histórico do clipboard | `Super+V` | `serp/src/clip.rs` (daemon) e `serp/src/clippick.rs` (janela) |
 | Capturas | `Print`, `Super+Shift+S`... | `scripts/shot.sh` + `scripts/shot_overlay.py` |
 | Terminal suspenso | `Super+\`` (tecla `grave`) | `scripts/dropdown.sh` |
-| `nori fetch` | comando | `serp/src/fetch.rs`, `serp/src/logo_mask.rs`, `serp/templates/fastfetch.jsonc.tpl` |
+| `nori fetch` | comando | `serp/src/fetch.rs`, `serp/src/logos.rs`, `serp/src/logo_mask.rs`, `serp/templates/fastfetch.jsonc.tpl` |
 
 Todos os atalhos vêm de `serp/src/keybinds.rs` (o `sxhkdrc` é gerado).
 
@@ -98,6 +98,7 @@ No overlay: arraste a região (alças para mover/redimensionar; `Shift` move de 
 nori fetch                 # gira até apertar uma tecla
 nori fetch --once          # um quadro só (para o .zshrc / .bashrc)
 nori fetch --seconds 5 --fps 30 --no-icons --logo-only
+nori fetch --logo arch|linux|nori|~/seu-logo.png
 ```
 
 (`nori` é um alias/link de `serp`, criado pelo `install.sh`.) Flags: `--once`, `--seconds N` (0 = até tecla), `--fps` (padrão 24; limitado a 5–60), `--no-icons`, `--logo-only`.
@@ -310,3 +311,13 @@ Armadilhas:
 - [14 — Tela de bloqueio](14-tela-de-bloqueio.md) (usa o quadro do wallpaper)
 - [15 — Notificações e launcher](15-notificacoes-e-launcher.md)
 - [18 — Solução de problemas](18-solucao-de-problemas.md)
+
+### 2.5.1 Logos do `nori fetch` (`logos.rs`)
+
+Escolha: `fetch.logo` (`nori` | `arch` | `linux` | `arquivo`) e `fetch.logo_file` (aba *Terminal / Apps*), ou `--logo` na linha de comando (aceita também o caminho direto de uma imagem). Cada logo é uma **máscara de bits** (`Mask`) que o `fetch.rs` transforma em nuvem de pontos:
+
+- **nori**: desenhada com o cairo direto na resolução do terminal (56×56 "pixels" ≈ 46×22 letras): corpo na vertical, quatro patas abertas com dedos, cauda em S, olhos e três manchas como **buracos**. Formas grossas de propósito: detalhe fino some numa grade de letras (a versão com o desenho detalhado da mascote virava uma mancha).
+- **arch**: `logo_mask.rs` (extrusão chapada, como sempre foi). **linux**: pinguim procedural.
+- **imagem sua** (`Mask::from_image`): usa o canal alfa se houver transparência; senão, tudo que difere da cor do canto. Recorta na forma, ajusta a ~96 px de altura mantendo a proporção e vira bits. Erros (arquivo ausente, vazio, formato) caem no logo da Nori sem derrubar o `.zshrc`.
+
+Os logos que não são o `arch` são **"inflados"** (`Logo::inflated`): a altura de cada ponto cresce com a distância até a borda (perfil circular) e as normais vêm desse relevo, então corpo e patas ficam arredondados, com brilho e sombra, e os buracos viram covinhas. O quadro parado (`--once`, fastfetch) e o começo do giro usam `rest_yaw()` (quase de frente para a Nori; 3/4 para os demais). Em terminais grandes o logo cresce (até 30 linhas). Testes: máscara, rotação, margem na grade, imagem própria (transparente, fundo liso, vazia, inválida).

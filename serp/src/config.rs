@@ -406,6 +406,21 @@ impl Sounds {
     }
 }
 
+/// `nori fetch` (e o logo do fastfetch): qual logo gira.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Fetch {
+    /// nori (padrão, a iguana) | arch | linux | arquivo (usa `logo_file`) | ou direto o caminho de uma imagem
+    pub logo: String,
+    /// imagem do seu logo (PNG com fundo transparente, ou fundo liso): vale com `logo = "arquivo"`
+    pub logo_file: String,
+}
+impl Default for Fetch {
+    fn default() -> Self {
+        Self { logo: "nori".into(), logo_file: String::new() }
+    }
+}
+
 /// Teclado: o bspwmrc só aplica o layout quando `manage` está ligado (desligue se você já configura o teclado por outro meio).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1209,6 +1224,7 @@ pub struct Settings {
     pub power: PowerMenu,
     pub tmux: Tmux,
     pub keyboard: Keyboard,
+    pub fetch: Fetch,
     pub sounds: Sounds,
     pub dev: Dev,
     pub apps_theme: AppsTheme,

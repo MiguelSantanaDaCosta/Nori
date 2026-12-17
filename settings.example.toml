@@ -307,6 +307,10 @@ layout = "br"
 model = "abnt2"
 variant = ""
 
+[fetch]
+logo = "nori"
+logo_file = ""
+
 [sounds]
 enabled = false
 volume = 70
