@@ -37,17 +37,9 @@ enum Target {
     MonField(String, &'static str),
 }
 
-#[derive(PartialEq)]
-enum Step {
-    Mods,
-    Key,
-}
-
 struct Capture {
     id: &'static str,
-    step: Step,
     mods: [bool; 4],
-    cur: usize,
     pattern: bool,
     suffix: String,
 }
@@ -609,7 +601,7 @@ impl App {
         }
         let pattern = keybinds::is_pattern(b);
         let suffix = parts.last().map(|s| s.to_string()).unwrap_or_default();
-        self.mode = Mode::Capture(Capture { id: b.id, step: Step::Mods, mods, cur: 0, pattern, suffix });
+        self.mode = Mode::Capture(Capture { id: b.id, mods, pattern, suffix });
     }
 
     fn set_keybind(&mut self, id: &'static str, combo: String) {
@@ -917,44 +909,50 @@ impl App {
     }
 
     fn key_capture(&mut self, mut c: Capture, k: KeyEvent) {
-        match c.step {
-            Step::Mods => match k.code {
-                KeyCode::Esc => return,
-                KeyCode::Left => c.cur = (c.cur + 3) % 4,
-                KeyCode::Right | KeyCode::Tab => c.cur = (c.cur + 1) % 4,
-                KeyCode::Char(' ') => c.mods[c.cur] = !c.mods[c.cur],
-                KeyCode::Char('e') => {
-                    let cur = BINDS.iter().find(|b| b.id == c.id).map(|b| keybinds::key_of(&self.s, b).to_string()).unwrap_or_default();
-                    self.mode = Mode::Text { path: format!("keybinds.{}", c.id), title: "Atalho (sintaxe sxhkd)".into(), buf: cur };
-                    return;
-                }
-                KeyCode::Enter => {
-                    if c.mods.iter().all(|m| !m) && c.pattern {
-                        self.say("Esse atalho precisa de pelo menos um modificador", false);
-                    } else if c.pattern {
-                        let combo = combine(&c.mods, &c.suffix);
-                        self.set_keybind(c.id, combo);
-                        return;
-                    } else {
-                        c.step = Step::Key;
-                    }
-                }
-                _ => {}
-            },
-            Step::Key => match k.code {
-                KeyCode::Esc => return,
-                code => {
-                    if let Some(sym) = keysym(code) {
-                        let mut mods = c.mods;
-                        if code == KeyCode::BackTab {
-                            mods[3] = true;
+        // Um passo só: 1-4 ligam/desligam Super/Ctrl/Alt/Shift; a primeira tecla “normal” fecha o atalho.
+        // Ctrl/Alt/Shift que o terminal informar junto com a tecla também entram.
+        match k.code {
+            KeyCode::Esc => return,
+            KeyCode::Char('e') if k.modifiers.contains(KeyModifiers::CONTROL) => {
+                let cur = BINDS.iter().find(|b| b.id == c.id).map(|b| keybinds::key_of(&self.s, b).to_string()).unwrap_or_default();
+                self.mode = Mode::Text { path: format!("keybinds.{}", c.id), title: "Atalho (sintaxe sxhkd)".into(), buf: cur };
+                return;
+            }
+            KeyCode::Char(d @ '1'..='4') if k.modifiers.is_empty() => c.mods[d as usize - '1' as usize] ^= true,
+            KeyCode::Backspace if c.mods.iter().any(|m| *m) => c.mods = [false; 4],
+            code => {
+                if c.pattern {
+                    // atalhos do tipo Super+{1-9}: só os modificadores mudam
+                    if code == KeyCode::Enter {
+                        if c.mods.iter().all(|m| !m) {
+                            self.say("Esse atalho precisa de pelo menos um modificador", false);
+                        } else {
+                            let combo = combine(&c.mods, &c.suffix);
+                            self.set_keybind(c.id, combo);
+                            return;
                         }
+                    }
+                } else if let Some(sym) = keysym(code) {
+                    let mut mods = c.mods;
+                    if k.modifiers.contains(KeyModifiers::CONTROL) {
+                        mods[1] = true;
+                    }
+                    if k.modifiers.contains(KeyModifiers::ALT) {
+                        mods[2] = true;
+                    }
+                    if k.modifiers.contains(KeyModifiers::SHIFT) || code == KeyCode::BackTab || matches!(code, KeyCode::Char(ch) if ch.is_uppercase()) {
+                        mods[3] = true;
+                    }
+                    if mods.iter().all(|m| !m) && !sym.starts_with('F') && !sym.starts_with("XF86") && sym != "Print" {
+                        self.say("Sem modificador a tecla ficaria roubada do sistema inteiro — marque Super/Ctrl/Alt (1-3) antes", false);
+                    } else {
                         self.set_keybind(c.id, combine(&mods, &sym));
                         return;
                     }
-                    self.say("Tecla não reconhecida — use 'e' para digitar a combinação", false);
+                } else {
+                    self.say("Tecla não reconhecida — use Ctrl+E para digitar a combinação", false);
                 }
-            },
+            }
         }
         self.mode = Mode::Capture(c);
     }
@@ -1547,18 +1545,21 @@ impl App {
         let acc = Style::new().fg(self.accent);
         let mut mods = vec![Span::raw(" ")];
         for (i, m) in MODS.iter().enumerate() {
-            let on = if c.mods[i] { "[x]" } else { "[ ]" };
-            let st = if c.step == Step::Mods && c.cur == i { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
-            mods.push(Span::styled(format!(" {on} {m} "), st));
+            let on = c.mods[i];
+            let st = if on { Style::new().fg(Color::Black).bg(self.accent).add_modifier(Modifier::BOLD) } else { Style::new().add_modifier(Modifier::DIM) };
+            mods.push(Span::styled(format!(" {} {m} ", i + 1), st));
             mods.push(Span::raw(" "));
         }
-        let hint: Vec<Line> = if c.step == Step::Mods {
-            vec![Line::styled(" ←/→ escolhe · Espaço liga/desliga · Enter segue", Style::new().add_modifier(Modifier::DIM)), Line::styled(" e = digitar a combinação à mão (teclas XF86, Esc…) · Esc cancela", Style::new().add_modifier(Modifier::DIM))]
+        let dim = Style::new().add_modifier(Modifier::DIM);
+        let hint: Vec<Line> = if c.pattern {
+            vec![Line::styled(" 1-4 ligam/desligam os modificadores · Enter confirma · Esc cancela", dim), Line::styled(format!(" (a tecla final “{}” é fixa neste atalho)", c.suffix), dim)]
         } else {
-            vec![Line::styled(" Agora pressione a tecla principal…", acc.add_modifier(Modifier::BOLD)), Line::styled(" (Esc cancela)", Style::new().add_modifier(Modifier::DIM))]
+            vec![Line::styled(" 1-4 ligam/desligam os modificadores · depois pressione a tecla principal", dim), Line::styled(" Backspace limpa os modificadores · Ctrl+E digita à mão · Esc cancela", dim)]
         };
         let preview = if c.pattern { combine(&c.mods, &c.suffix) } else { combine(&c.mods, "…") };
-        let mut lines = vec![Line::raw(format!(" {desc}")), Line::raw(""), Line::from(mods), Line::raw(""), Line::from(vec![Span::raw(" Resultado: "), Span::styled(preview, acc.add_modifier(Modifier::BOLD))]), Line::raw("")];
+        let now = BINDS.iter().find(|b| b.id == c.id).map(|b| keybinds::key_of(&self.s, b).to_string()).unwrap_or_default();
+        let def = BINDS.iter().find(|b| b.id == c.id).map(|b| b.key).unwrap_or("");
+        let mut lines = vec![Line::raw(format!(" {desc}")), Line::styled(format!(" atual: {now}   ·   padrão: {def}"), dim), Line::from(mods), Line::raw(""), Line::from(vec![Span::raw(" Resultado: "), Span::styled(preview, acc.add_modifier(Modifier::BOLD))]), Line::raw("")];
         lines.extend(hint);
         f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Remapear atalho ").border_style(acc)), r);
     }
@@ -1789,7 +1790,12 @@ impl App {
             " Enter carrega (sem salvar) · n salva o VISUAL como preset · N salva TUDO como perfil completo · d apaga (só os seus)".to_string()
         } else if self.is_keys() {
             let b = &BINDS[self.sel[self.tab]];
-            format!(" Padrão: {}   ·   Enter remapeia, r restaura", b.key)
+            let c = keybinds::conflicts(&self.s, b.id);
+            if c.is_empty() {
+                format!(" Padrão: {}   ·   Enter muda o atalho (marque os modificadores e aperte a tecla) · r volta ao padrão", b.key)
+            } else {
+                format!(" ⚠ Mesma combinação de: {}   ·   Enter muda o atalho · r volta ao padrão ({})", c.join(", "), b.key)
+            }
         } else {
             self.field().map(|x| format!(" {}", x.help)).unwrap_or_default()
         };
