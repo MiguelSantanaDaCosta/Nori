@@ -46,6 +46,19 @@ pub fn user_conf() -> PathBuf {
     }
 }
 
+/// Shell do usuário: `$SHELL`, a menos que seja vazio ou `/bin/sh` (sessões gráficas costumam ter isso); aí vale o do `passwd` (ex.: zsh).
+pub fn user_shell() -> Option<String> {
+    let env = std::env::var("SHELL").ok().filter(|s| !s.is_empty());
+    if let Some(e) = env.as_ref().filter(|e| !matches!(e.as_str(), "/bin/sh" | "/usr/bin/sh")) {
+        return Some(e.clone());
+    }
+    let user = std::env::var("USER").unwrap_or_default();
+    let out = Command::new("getent").args(["passwd", &user]).output().ok()?;
+    let line = String::from_utf8_lossy(&out.stdout).to_string();
+    let sh = line.trim().rsplit(':').next()?.to_string();
+    if sh.starts_with('/') && !sh.ends_with("nologin") && !sh.ends_with("/false") { Some(sh) } else { env }
+}
+
 pub fn tmux_present() -> bool {
     Command::new("tmux").arg("-V").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
 }
@@ -64,6 +77,9 @@ pub fn render_conf(s: &Settings, pal: &Palette) -> String {
     let (pri, onpri, sec, err, out) = (c("primary", "#cba6f7"), c("on_primary", "#181825"), c("secondary", "#89b4fa"), c("error", "#f38ba8"), c("outline", "#6c7086"));
     let (pc, onpc) = (c("primary_container", "#45475a"), c("on_primary_container", "#cdd6f4"));
     let mut o = String::from("# GERADO pelo serp/Nori — não edite: mude em `nori` → Tmux\n");
+    if let Some(sh) = user_shell().filter(|s| s != "/bin/sh" && s != "/usr/bin/sh") {
+        o += &format!("set -g default-shell {sh}\n");
+    }
     if t.titles {
         o += "set -g set-titles on\nset -g set-titles-string \"[#S] #I:#W\"\n";
     }
@@ -270,7 +286,7 @@ pub fn is_installed() -> bool {
 /// Sem tmux (ou já dentro de um), cai no shell normal: nunca deixa o terminal sem shell.
 pub fn shell() -> Result<()> {
     use std::os::unix::process::CommandExt;
-    let sh = std::env::var("SHELL").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| "/bin/sh".into());
+    let sh = user_shell().unwrap_or_else(|| "/bin/sh".into());
     if std::env::var_os("TMUX").is_some() || !tmux_present() {
         let e = Command::new(&sh).arg("-l").exec();
         bail!("não consegui abrir o shell {sh}: {e}");
