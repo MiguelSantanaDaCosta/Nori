@@ -14,8 +14,8 @@ use std::path::Path;
 
 pub const LOGOS: &[&str] = &["nori", "arch", "linux", "arquivo"];
 
-/// Estilos de desenho: `auto` (a Nori e imagens suas em cores; Arch e pinguim em letras 3D), `cores` (sprite colorido que gira) e `letras` (letras 3D).
-pub const STYLES: &[&str] = &["auto", "cores", "letras"];
+/// Estilos de desenho: `auto` (= `ascii` para a Nori e imagens suas; Arch e pinguim em letras 3D), `ascii` (a imagem em letras e algarismos, girando como moeda), `cores` (blocos coloridos) e `letras` (nuvem 3D de letras).
+pub const STYLES: &[&str] = &["auto", "ascii", "cores", "letras"];
 
 /// Imagem em cores (RGBA "direto", não pré-multiplicada) para o `nori fetch` desenhar com blocos de meia altura.
 #[derive(Clone)]

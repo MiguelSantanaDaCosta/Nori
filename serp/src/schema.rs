@@ -364,7 +364,7 @@ pub const SECTIONS: &[Section] = &[
         f!("apps.file_manager", "Gerenciador de arquivos", Program(FILES), "", ""),
         f!("apps.browser", "Navegador", Program(BROWSERS), "", ""),
         f!("fetch.logo", "Logo do `nori fetch`", Choice(&["nori", "arch", "linux", "arquivo"]), "", "O logo que gira em 3D (e o do fastfetch): nori = a iguana · arch · linux = pinguim · arquivo = a sua imagem (campo abaixo). Também: nori fetch --logo ~/logo.png"),
-        f!("fetch.style", "  estilo do logo", Choice(&["auto", "cores", "letras"]), "", "cores = a imagem em cores, girando como uma moeda (blocos de meia altura, precisa de terminal 24 bits) · letras = nuvem 3D de letras e algarismos · auto = a Nori e imagens suas em cores, Arch e pinguim em letras"),
+        f!("fetch.style", "  estilo do logo", Choice(&["auto", "ascii", "cores", "letras"]), "", "ascii = a imagem em letras e algarismos nas cores do tema, girando como moeda (padrão) · cores = blocos coloridos (terminal 24 bits) · letras = nuvem 3D de letras e algarismos · auto = ascii para a Nori e imagens suas, letras 3D para Arch e pinguim"),
         f!("fetch.logo_file", "  imagem do seu logo", Text, "", "PNG com fundo transparente (ou de cor lisa), de qualquer distribuição ou projeto. Vale com o logo = arquivo", ("fetch.logo", "arquivo")),
     ]},
     Section { name: "Bloqueio", fields: &[

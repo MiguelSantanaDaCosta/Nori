@@ -99,6 +99,8 @@ pub struct Logo {
     pts: Vec<P>,
     /// versão em cores (blocos de meia altura) que gira como uma moeda; as letras 3D (`pts`) ficam de reserva (terminal sem 24 bits)
     sprite: Option<Sprite>,
+    /// o sprite sai em ASCII (letras e algarismos, cores do tema) em vez de blocos coloridos
+    ascii: bool,
     fitted: std::sync::Mutex<Option<(usize, Vec<[u8; 4]>)>>,
     pub name: String,
 }
@@ -140,7 +142,7 @@ impl Logo {
                 }
             }
         }
-        Logo { pts: v, sprite: None, fitted: Default::default(), name: name.to_string() }
+        Logo { pts: v, sprite: None, ascii: false, fitted: Default::default(), name: name.to_string() }
     }
 
     /// Logo "inflado": a altura de cada ponto cresce com a distância até a borda (perfil circular), e a normal vem do relevo.
@@ -205,7 +207,7 @@ impl Logo {
                 v.push(P { x: fx, y: fy, z: -z, nx: -zx / l, ny: -zy / l, nz: -1.0 / l });
             }
         }
-        Logo { pts: v, sprite: None, fitted: Default::default(), name: name.to_string() }
+        Logo { pts: v, sprite: None, ascii: false, fitted: Default::default(), name: name.to_string() }
     }
 
     /// `spec`: nori | arch | linux | arquivo | caminho de uma imagem. `style`: auto | cores | letras (veja `logos::STYLES`).
@@ -219,7 +221,9 @@ impl Logo {
             _ => "arquivo",
         };
         let colorable = name == "nori" || name == "arquivo";
-        let cores = colorable && matches!(style.trim(), "cores" | "" | "auto");
+        // auto: a Nori e imagens suas viram ASCII (letras e algarismos); `cores` = blocos coloridos; `letras` = nuvem 3D
+        let ascii = colorable && matches!(style.trim(), "" | "auto" | "ascii");
+        let cores = colorable && (ascii || style.trim() == "cores");
         let img_path = || -> anyhow::Result<std::path::PathBuf> {
             let raw = if spec.trim() == "arquivo" || spec.trim() == "custom" { file.trim() } else { spec.trim() };
             if raw.is_empty() {
@@ -237,9 +241,10 @@ impl Logo {
         let mut logo = match (mask, &sprite) {
             (Ok(m), _) => Logo::from_mask(&m, name),
             (Err(e), None) => return Err(e),
-            (Err(_), Some(_)) => Logo { pts: vec![], sprite: None, fitted: Default::default(), name: name.to_string() },
+            (Err(_), Some(_)) => Logo { pts: vec![], sprite: None, ascii: false, fitted: Default::default(), name: name.to_string() },
         };
         logo.sprite = sprite;
+        logo.ascii = ascii;
         Ok(logo)
     }
 
@@ -260,9 +265,73 @@ impl Logo {
     /// As linhas do logo (cada uma com exatamente `cols` colunas visíveis): sprite em cores, ou letras 3D.
     pub fn rows(&self, th: &Theme, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool) -> Vec<String> {
         match &self.sprite {
+            Some(sp) if self.ascii => self.ascii_rows(sp, th, t, yaw, cols, rows, tc),
             Some(sp) if tc => self.sprite_rows(sp, t, yaw, cols, rows),
             _ => render_with(self, cols, rows, t, yaw).iter().map(|r| logo_line(r, th, tc)).collect(),
         }
+    }
+
+    /// ASCII: a mesma imagem girando como moeda, mas cada célula (1 px de largura x 2 de altura) vira uma letra ou algarismo, mais "pesado" quanto
+    /// mais claro o ponto, nas cores do tema. Só letras e algarismos, como o logo sempre foi.
+    fn ascii_rows(&self, sp: &Sprite, th: &Theme, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool) -> Vec<String> {
+        let size = cols.min(rows * 2).max(8);
+        let img = {
+            let mut c = self.fitted.lock().unwrap_or_else(|e| e.into_inner());
+            if c.as_ref().map(|x| x.0) != Some(size) {
+                *c = Some((size, sp.fit(size)));
+            }
+            c.as_ref().map(|x| x.1.clone()).unwrap_or_default()
+        };
+        let c = yaw.cos();
+        let k = c.abs().max(0.06);
+        let shade = (0.55 + 0.45 * k) * if c < 0.0 { 0.78 } else { 1.0 };
+        let (ox, oy) = (cols.saturating_sub(size) / 2, (rows * 2).saturating_sub(size) / 2);
+        // luminância (0..1) do ponto na tela, ou None se vazio
+        let sample = |x: usize, y: usize| -> Option<f64> {
+            if x < ox || x >= ox + size || y < oy || y >= oy + size {
+                return None;
+            }
+            let u = ((x - ox) as f64 + 0.5 - size as f64 / 2.0) / k;
+            let u = if c < 0.0 { -u } else { u };
+            let sx = (u + size as f64 / 2.0).floor();
+            if sx < 0.0 || sx >= size as f64 {
+                return None;
+            }
+            let p = img[(y - oy) * size + sx as usize];
+            (p[3] >= 110).then(|| (0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64) / 255.0)
+        };
+        let ramp: Vec<char> = RAMP.chars().collect();
+        let tick = (t * 6.0).floor() as u64;
+        (0..rows)
+            .map(|r| {
+                let mut line = String::new();
+                let mut last: Option<Rgb> = None;
+                for x in 0..cols {
+                    let (a, b) = (sample(x, 2 * r), sample(x, 2 * r + 1));
+                    let (lum, cover) = match (a, b) {
+                        (None, None) => {
+                            line.push(' ');
+                            continue;
+                        }
+                        (Some(a), Some(b)) => ((a + b) / 2.0, 1.0),
+                        (Some(a), None) | (None, Some(a)) => (a, 0.5), // célula só metade preenchida: borda, letra mais leve
+                    };
+                    // estica o contraste (o desenho é claro com contorno escuro) e aplica o sombreamento do giro
+                    let br = (((lum - 0.18) / 0.72).clamp(0.0, 1.0).powf(0.8) * shade * (0.55 + 0.45 * cover)).clamp(0.0, 1.0);
+                    let h = hash(r as u64 * 7919 + x as u64 * 104_729 + tick * 1_299_709);
+                    let jitter = (h % 3) as i64 - 1;
+                    let idx = (br * (ramp.len() as f64 - 1.0)).round() as i64 + if br > 0.12 { jitter } else { 0 };
+                    let col = th.ramp(0.12 + 0.88 * br);
+                    if last != Some(col) {
+                        line.push_str(&fg(col, tc));
+                        last = Some(col);
+                    }
+                    line.push(ramp[idx.clamp(0, ramp.len() as i64 - 1) as usize]);
+                }
+                line.push_str(RESET);
+                line
+            })
+            .collect()
     }
 
     /// Giro "de moeda": o sprite se estreita com cos(yaw), vira ao passar de lado (aparece o verso, mais escuro) e volta. Blocos de meia
@@ -326,7 +395,7 @@ impl Logo {
 
     /// Altura máxima do logo em linhas: o sprite em cores já é nítido com 24; as letras 3D ganham detalhe até 30.
     pub fn max_rows(&self) -> usize {
-        if self.sprite.is_some() { 24 } else { 30 }
+        if self.sprite.is_some() { if self.ascii { 28 } else { 24 } } else { 30 }
     }
 
     pub fn points(&self) -> usize {
@@ -903,8 +972,9 @@ mod tests {
 
     #[test]
     fn sprite_da_nori_tem_cores_e_a_largura_certa() {
-        let logo = Logo::nori();
-        assert!(logo.sprite.is_some(), "o padrão é o sprite em cores");
+        let logo = Logo::load("nori", "", "cores").unwrap();
+        let logo = &logo;
+        assert!(logo.sprite.is_some() && !logo.ascii, "cores = blocos coloridos");
         assert_eq!(logo.rest_yaw(), 0.0);
         let rows = logo.rows(&th(), 0.0, 0.0, 50, 24, true);
         assert_eq!(rows.len(), 24);
@@ -916,7 +986,8 @@ mod tests {
 
     #[test]
     fn sprite_gira_como_moeda_e_o_verso_e_mais_escuro() {
-        let logo = Logo::nori();
+        let logo = Logo::load("nori", "", "cores").unwrap();
+        let logo = &logo;
         let width = |yaw: f64| {
             let rows = logo.rows(&th(), 0.0, yaw, 50, 24, true);
             (0..50).filter(|&c| rows.iter().any(|r| strip_ansi(r).chars().nth(c).is_some_and(|x| x != ' '))).count()
@@ -934,9 +1005,31 @@ mod tests {
 
     #[test]
     fn sem_24_bits_cai_nas_letras_3d() {
-        let rows = Logo::nori().rows(&th(), 0.0, 0.3, 46, 22, false);
+        let rows = Logo::load("nori", "", "cores").unwrap().rows(&th(), 0.0, 0.3, 46, 22, false);
         assert!(rows.iter().all(|r| !r.contains('▀')), "sem 24 bits não usa os blocos coloridos");
         assert!(rows.iter().any(|r| strip_ansi(r).chars().any(|c| c.is_ascii_alphanumeric())));
+    }
+
+    #[test]
+    fn nori_padrao_e_ascii_so_com_letras_e_algarismos() {
+        let logo = Logo::nori();
+        assert!(logo.sprite.is_some() && logo.ascii, "o padrão é a Nori em ASCII");
+        for tc in [true, false] {
+            let rows = logo.rows(&th(), 0.3, 0.0, 50, 26, tc);
+            assert_eq!(rows.len(), 26);
+            assert!(rows.iter().all(|r| vis(r) == 50), "toda linha tem exatamente 50 colunas");
+            let chars: String = rows.iter().map(|r| strip_ansi(r)).collect();
+            assert!(chars.chars().all(|c| c == ' ' || c.is_ascii_alphanumeric()), "só letras e algarismos");
+            assert!(!chars.contains('▀') && !chars.contains('▄'));
+            assert!(chars.chars().filter(|c| *c != ' ').count() > 200, "a Nori quase não aparece");
+        }
+        // gira como moeda também em ASCII: de lado fica fino, e o verso (cos < 0) é mais escuro
+        let width = |yaw: f64| {
+            let rows = logo.rows(&th(), 0.0, yaw, 50, 26, true);
+            (0..50).filter(|&c| rows.iter().any(|r| strip_ansi(r).chars().nth(c).is_some_and(|x| x != ' '))).count()
+        };
+        assert!(width(0.0) > width(1.0) && width(1.0) > width(std::f64::consts::FRAC_PI_2), "estreita ao girar");
+        assert!(width(std::f64::consts::FRAC_PI_2) <= 4);
     }
 
     #[test]
@@ -944,6 +1037,7 @@ mod tests {
         assert!(Logo::load("nori", "", "letras").unwrap().sprite.is_none());
         assert!(Logo::load("arch", "", "auto").unwrap().sprite.is_none(), "arch é só letras");
         assert!(Logo::load("arch", "", "cores").unwrap().sprite.is_none());
+        assert!(Logo::load("arch", "", "ascii").unwrap().sprite.is_none(), "arch segue em letras 3D");
         let d = std::env::temp_dir().join(format!("nori-sprite-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let mut img = image::RgbaImage::from_pixel(120, 90, image::Rgba([0, 0, 0, 0]));
@@ -956,7 +1050,9 @@ mod tests {
         img.save(&p).unwrap();
         let l = Logo::load(p.to_str().unwrap(), "", "auto").unwrap();
         let rows = l.rows(&th(), 0.0, 0.0, 40, 20, true);
-        assert!(rows.iter().any(|r| r.contains("200;40;40")), "a cor da imagem aparece");
+        assert!(!rows.iter().any(|r| r.contains("200;40;40")), "imagem própria em ASCII usa as cores do tema, não as da imagem");
+        let cl = Logo::load(p.to_str().unwrap(), "", "cores").unwrap();
+        assert!(cl.rows(&th(), 0.0, 0.0, 40, 20, true).iter().any(|r| r.contains("200;40;40")), "com estilo cores a cor da imagem aparece");
         assert!(Logo::load(p.to_str().unwrap(), "", "letras").unwrap().sprite.is_none());
         let _ = std::fs::remove_dir_all(&d);
     }

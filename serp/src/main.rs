@@ -152,7 +152,7 @@ enum Cmd {
         /// para sozinho depois de N segundos (0 = gira até apertar uma tecla)
         #[arg(long, default_value_t = 0.0)]
         seconds: f64,
-        #[arg(long, default_value_t = 24)]
+        #[arg(long, default_value_t = 15)]
         fps: u32,
         /// sem os ícones da Nerd Font
         #[arg(long)]
@@ -163,7 +163,7 @@ enum Cmd {
         /// qual logo gira: nori (padrão) | arch | linux | o caminho de uma imagem (PNG com fundo transparente ou liso)
         #[arg(long)]
         logo: Option<String>,
-        /// auto | cores | letras (cores = sprite colorido que gira como moeda; letras = nuvem 3D)
+        /// auto | ascii | cores | letras (ascii = a imagem em letras e algarismos girando como moeda; cores = blocos coloridos; letras = nuvem 3D)
         #[arg(long)]
         style: Option<String>,
     },

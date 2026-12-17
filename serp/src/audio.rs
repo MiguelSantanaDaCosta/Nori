@@ -175,6 +175,10 @@ fn emit(out: &mut impl Write, text: &str) -> bool {
 /// Imprime o estado atual e uma nova linha a cada mudança. Usa `pactl subscribe` (eventos); sem ele, ou se ele terminar, consulta a cada segundo.
 /// Termina quando a saída fecha (a barra foi encerrada). Sem eventos, a consulta é a cada 300 ms.
 pub fn watch(b: Backend, json: bool) -> Result<()> {
+    // se quem me iniciou morrer (a barra, um script), eu também: nunca fico órfão consumindo CPU
+    unsafe {
+        libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+    }
     let mut out = std::io::stdout();
     let mut last: Option<State> = None;
     let mut refresh = |out: &mut std::io::Stdout| -> bool {
@@ -190,7 +194,21 @@ pub fn watch(b: Backend, json: bool) -> Result<()> {
         return Ok(());
     }
     loop {
-        let sub = if in_path("pactl") { Command::new("pactl").arg("subscribe").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok() } else { None };
+        let sub = if in_path("pactl") {
+            use std::os::unix::process::CommandExt;
+            let mut c = Command::new("pactl");
+            c.arg("subscribe").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null());
+            // o `pactl subscribe` também morre junto comigo
+            unsafe {
+                c.pre_exec(|| {
+                    libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
+                    Ok(())
+                });
+            }
+            c.spawn().ok()
+        } else {
+            None
+        };
         match sub {
             Some(mut child) => {
                 if let Some(stdout) = child.stdout.take() {

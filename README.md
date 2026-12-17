@@ -48,8 +48,9 @@ O GitHub passa a exibir o player direto no README.
 - **Perfis de desempenho (`Super+Ctrl+P`)**: estiloso, rápido, bateria (automático ao tirar o carregador) e apresentação.
 - **Seletor de wallpapers (`Super+W`)** em grade, com busca, comandos (`:setfolder`, `:random`…), favoritos, playlist e vídeos/GIFs
   como wallpaper animado; **histórico do clipboard (`Super+V`)** com fixados, imagens e busca; **OCR** na captura de tela.
-- **`nori fetch`**: informações do sistema com a **própria Nori** (a iguana albina, em cores, em pixel art) girando como uma moeda; também há
-  logos em **letras e algarismos 3D** (`arch`, `linux`) e **qualquer logo seu** (uma imagem PNG): serve para qualquer distribuição.
+- **`nori fetch`**: informações do sistema com a **própria Nori** (a iguana, em **ASCII**: só letras e algarismos, nas cores do tema) girando
+  como uma moeda; também há os logos `arch` e `linux` (nuvem 3D de letras), a Nori em **cores** (`--style cores`) e **qualquer logo seu**
+  (uma imagem PNG): serve para qualquer distribuição. Leve: ~1 % de um núcleo e ~16 MB de RAM, 15 quadros por segundo.
 - **Animações do picom** (curvas de Bézier, abrir/fechar/mover, deslize de workspace, tela cheia estilo Hyprland) e **barra em
   ilhas** (eww) com 6 estilos prontos que some em tela cheia.
 - **Sons de eventos** (tudo desligado até você ligar): notificação, bloquear/desbloquear, launcher, captura e mais, com sons
@@ -96,11 +97,11 @@ O GitHub passa a exibir o player direto no README.
 | **clássico** | **spotlight** | **grade** |
 | ![classico](docs/screenshots/launcher-classico.jpg) | ![spotlight](docs/screenshots/launcher-spotlight.jpg) | ![grade](docs/screenshots/launcher-grade.jpg) |
 
-**`nori fetch` — a Nori de verdade, em cores, gira ao lado das informações do sistema**
+**`nori fetch` — a Nori em ASCII gira ao lado das informações do sistema (letras e algarismos, nas cores do tema)**
 
 ![nori fetch](docs/screenshots/fetch.gif)
 
-Em letras e algarismos 3D (`--logo arch`, `--logo linux`, `--style letras`): ![fetch com o logo do Arch](docs/screenshots/fetch-arch.gif)
+Outros logos e estilos (`--logo arch`, `--logo linux`, `--style letras`): ![fetch com o logo do Arch](docs/screenshots/fetch-arch.gif)
 
 **O configurador (`serp` / `nori`)** — abas agrupadas, busca global com `/` e interruptores
 
@@ -330,22 +331,24 @@ meio da dissolução: bordas das janelas animadas, barra e notificações recarr
 
 ### Informações do sistema — `nori fetch`
 
-O padrão é a **Nori de verdade**: o mesmo desenho da mascote, em **cores**, feito de blocos de meia altura (`▀`, que dobram a resolução
-vertical do terminal) e girando como uma **moeda**: o corpo se estreita, vira e mostra o verso, mais escuro. Precisa de terminal de 24
-bits (ghostty, kitty, alacritty, foot…); em outros cai sozinho nas letras. Os logos `arch` e `linux` (e `--style letras`) são uma nuvem de
-pontos extrudada, girada em 3D com perspectiva e rasterizada com z-buffer, em que cada célula vira uma **letra ou algarismo** mais
-"pesado" quanto mais clara a luz, nas cores do wallpaper. Ao lado, SO, kernel, uptime, pacotes (pacman/dpkg/flatpak), shell, WM, terminal,
-CPU, GPU, memória e disco (com barras), bateria e o tema em uso. O SO mostrado é o da **sua** distribuição: o Nori não é só para Arch.
+O padrão é a **Nori** em **ASCII**: o desenho real da mascote, convertido em **letras e algarismos** (mais "pesados" onde o ponto é mais claro,
+com um leve cintilar), nas **cores do tema/wallpaper**, e girando como uma **moeda**: o corpo se estreita, vira e mostra o verso, mais
+escuro. Os logos `arch` e `linux` (e `--style letras`) são uma nuvem de pontos extrudada, girada em 3D com perspectiva e rasterizada com
+z-buffer, também em letras e algarismos. Para quem tem terminal de 24 bits, `--style cores` troca as letras por blocos de meia altura
+(`▀`) com as cores reais da Nori. Ao lado, SO, kernel, uptime, pacotes (pacman/dpkg/flatpak), shell, WM, terminal, CPU, GPU, memória e disco
+(com barras), bateria e o tema em uso. O SO mostrado é o da **sua** distribuição: o Nori não é só para Arch.
+
+**Leve**: ~1 % de um núcleo e ~16 MB de RAM girando (15 quadros por segundo por padrão; `--fps 8` é ainda mais leve) e **zero** depois que você aperta uma tecla ou usa `--once`.
 
 **Escolha o logo** (aba *Terminal / Apps* → *Logo do `nori fetch`*, ou na hora com `--logo`):
 
 | Logo | Como |
 |---|---|
-| **nori** (padrão) | a iguana da mascote, em cores |
+| **nori** (padrão) | a iguana da mascote, em ASCII (ou em cores com `--style cores`) |
 | `arch` · `linux` | o símbolo do Arch · um pinguim genérico (letras 3D) |
-| **o seu** | `nori fetch --logo ~/logos/debian.png`, ou `fetch.logo = "arquivo"` + `fetch.logo_file = "~/logos/debian.png"`. PNG/JPEG com **fundo transparente** (vale o alfa) ou **fundo liso** (vale tudo que difere da cor do canto); é recortado e ajustado sozinho, e **sai em cores** |
+| **o seu** | `nori fetch --logo ~/logos/debian.png`, ou `fetch.logo = "arquivo"` + `fetch.logo_file = "~/logos/debian.png"`. PNG/JPEG com **fundo transparente** (vale o alfa) ou **fundo liso** (vale tudo que difere da cor do canto); é recortado e ajustado sozinho e vira ASCII, como a Nori |
 
-**Estilo** (`fetch.style` ou `--style`): `auto` (Nori e imagens suas em cores; Arch e pinguim em letras), `cores` ou `letras` (por exemplo `nori fetch --style letras` mostra a Nori como nuvem 3D de letras).
+**Estilo** (`fetch.style` ou `--style`): `auto`/`ascii` (a Nori e imagens suas em ASCII girando como moeda; Arch e pinguim em letras 3D), `cores` (blocos coloridos, terminal 24 bits) ou `letras` (nuvem 3D: `nori fetch --style letras` mostra a Nori assim).
 
 O mesmo logo vai para o `fastfetch` (`generated/nori-logo.ans`). Se a imagem não abrir, o Nori cai no logo da Nori em vez de falhar (isto roda no `.zshrc`).
 
@@ -354,7 +357,7 @@ nori fetch                  # gira até você apertar uma tecla (o último quadr
 nori fetch --once           # um quadro só: ponha no ~/.zshrc ou ~/.bashrc
 nori fetch --seconds 5      # gira 5 s e para
 nori fetch --no-icons       # sem ícones da Nerd Font · --logo-only: só o logo
-nori fetch --logo arch      # nori (padrão) | arch | linux | ~/caminho/do/seu-logo.png  ·  --style cores|letras
+nori fetch --logo arch      # nori (padrão) | arch | linux | ~/caminho/do/seu-logo.png  ·  --style ascii|cores|letras
 ```
 
 **Para personalizar sem perder as edições:** copie `generated/fastfetch.jsonc` para `fastfetch.user.jsonc` (na raiz do projeto) e edite à

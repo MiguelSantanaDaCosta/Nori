@@ -65,10 +65,12 @@ c6() { p up 10 && [ "$(cat $ST)" = "60 0" ] && S "$T/pa" toggle && [ "$(cat $ST)
 t "pactl: up, toggle, status e desmudar ao subir" c6
 
 # watch com eventos (pactl subscribe) e com sondagem (só wpctl)
-c7() { echo "30 0" > "$ST"; S "$T/pa" watch --json > "$T/w.out" & local pid=$!; sleep 0.6; S "$T/pa" up 10 >/dev/null; sleep 0.8; kill $pid 2>/dev/null; [ "$(head -1 "$T/w.out")" = '{"v":30,"l":0,"m":false}' ] && grep -q '"v":40' "$T/w.out"; }
+c7() { echo "30 0" > "$ST"; ( exec env PATH="$T/pa:$BASE" "$SERP" audio watch --json ) > "$T/w.out" & local pid=$!; sleep 0.6; S "$T/pa" up 10 >/dev/null; sleep 0.8; kill $pid 2>/dev/null; wait $pid 2>/dev/null; [ "$(head -1 "$T/w.out")" = '{"v":30,"l":0,"m":false}' ] && grep -q '"v":40' "$T/w.out"; }
 t "watch (pactl subscribe): estado inicial e atualização" c7
-c8() { echo "30 0" > "$ST"; S "$T/wp" watch --json > "$T/w2.out" & local pid=$!; sleep 0.5; S "$T/wp" up 20 >/dev/null; sleep 1.6; kill $pid 2>/dev/null; [ "$(head -1 "$T/w2.out")" = '{"v":30,"l":0,"m":false}' ] && grep -q '"v":50' "$T/w2.out"; }
+c8() { echo "30 0" > "$ST"; ( exec env PATH="$T/wp:$BASE" "$SERP" audio watch --json ) > "$T/w2.out" & local pid=$!; sleep 0.5; S "$T/wp" up 20 >/dev/null; sleep 1.6; kill $pid 2>/dev/null; wait $pid 2>/dev/null; [ "$(head -1 "$T/w2.out")" = '{"v":30,"l":0,"m":false}' ] && grep -q '"v":50' "$T/w2.out"; }
 t "watch (só wpctl): sondagem detecta a mudança" c8
 c9() { local o; o="$(env PATH="$T/none" "$SERP" audio status 2>&1)"; grep -q "nem wpctl nem pactl" <<<"$o"; }
 t "sem backend: erro explícito" c9
+c10() { sleep 0.5; local left; left="$(ps -eo args | grep -c "[/]tmp/tmp[^ ]*/\(pa\|wp\)/\(pactl\|wpctl\)")"; [ "$left" = 0 ]; }
+t "nenhum processo falso fica para trás (watch e pactl subscribe morrem juntos)" c10
 exit $FAIL
