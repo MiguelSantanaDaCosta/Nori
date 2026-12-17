@@ -18,7 +18,15 @@
 #   --check      só confere o que está instalado e o que falta (não altera nada)
 #   --dry-run    mostra o que seria feito, sem fazer
 #   --no-build   não compila (usa o bin/serp que já existe)
-#   --uninstall  remove os links criados por este instalador (as configs e os backups ficam)
+#   --uninstall  desfaz só o que este instalador criou (links, linhas); suas configs e os backups ficam
+#   --menu       interface de texto (é o padrão quando você roda ./install.sh sem argumentos num terminal)
+#   --update     atualiza pelo GitHub SEM perder as suas edições: mostra o que muda, instala só módulos novos e, se precisar
+#                sobrescrever um arquivo seu, guarda a sua versão + um diff (como git) em ~/.config/bspwm-serp-backup-update-*
+#   --plan       só mostra o que a atualização faria (consulta o GitHub; não altera nada)
+#   --reinstall  refaz links e configs dos módulos já instalados (com --no-build não recompila)
+#   --restore-changes [--all] [PASTA]   traz as suas mudanças de volta em cima da versão nova (git apply --3way)
+#   --diff       mostra as suas edições no código (como git diff)    --show-incoming-diff   o que o GitHub traz
+#   --make-patch gera um .patch com as suas mudanças para enviar ao projeto     --contribute   como colaborar
 #   --components        lista os componentes (cada parte do Nori) e o que cada um precisa, com o estado de cada dependência
 #   --component NOME    restringe --check/--deps a UM componente (repita para vários): instala só o que ele precisa
 #   -y, --yes    não pergunta nada
@@ -27,7 +35,7 @@
 # Componentes (--component):  nucleo barra bloqueio launcher central audio rede energia notificacoes capturas wallpaper noturno fetch
 #
 # Tudo é chamado por caminho absoluto pelo bspwmrc, então nada aqui mexe nas configs de outro WM (Hyprland, i3…).
-# shellcheck disable=SC2088,SC1090  # "~" aparece só em mensagens; os `source` são de caminhos dinâmicos
+# shellcheck disable=SC2088,SC1090,SC2034  # (SC2034: ALL_MODULES/RESTORE_* são lidas pelos scripts carregados)  # "~" aparece só em mensagens; os `source` são de caminhos dinâmicos
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -36,6 +44,10 @@ TS="$(date +%Y%m%d-%H%M%S)"
 BK="$HOME/.config/bspwm-serp-backup-$TS"
 DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0 LIST=0
 MODULES=()
+# todos os módulos que este instalador sabe instalar (o --update compara esta lista com a da versão nova para achar os novos)
+ALL_MODULES=(bspwm terminals tmux gtk fastfetch)
+ACTION=""
+
 
 if [ -t 1 ]; then B=$'\e[1m' G=$'\e[32m' Y=$'\e[33m' R=$'\e[31m' D=$'\e[2m' Z=$'\e[0m'; else B='' G='' Y='' R='' D='' Z=''; fi
 say()  { printf '%s\n' "$*"; }
@@ -47,7 +59,7 @@ step() { printf '\n%s%s%s\n' "$B" "$*" "$Z"; }
 run()  { if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s %s\n' "$D" "$Z" "$*"; else "$@"; fi; }
 ask()  { [ "$YES" = 1 ] && return 0; read -r -p "$1 [s/N] " a; [[ "$a" =~ ^[sSyY] ]]; }
 
-usage() { sed -n '2,27p' "$0" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; }
 
 # ───────────────────────── distribuição ─────────────────────────
 # FAMILY = arch | debian | fedora | unknown  (lê o /etc/os-release; NORI_OS_RELEASE aponta outro arquivo, para testes)
@@ -513,6 +525,25 @@ do_uninstall() {
   say "As configs (settings.toml, generated/) e os backups ficaram. Apague a pasta do projeto à mão se quiser."
 }
 
+# atualização, menu de texto e colaboração moram em scripts/ (o instalador continua funcionando mesmo sem eles, só sem essas opções)
+for lib in update menu; do [ -f "$HERE/scripts/$lib.sh" ] && source "$HERE/scripts/$lib.sh"; done
+
+ORIG_ARGC=$#
+# módulos já instalados (do manifesto); sem registro (instalação antiga), só o bspwm
+installed_modules() {
+  local m out=()
+  if [ -f "$MAN" ]; then while IFS=$'\t' read -r k m _; do [ "$k" = module ] && out+=("$m"); done < "$MAN"; fi
+  [ "${#out[@]}" -gt 0 ] || out=(bspwm)
+  printf '%s\n' "${out[@]}" | sort -u | tr '\n' ' '
+}
+do_reinstall() {
+  local mods; read -ra mods <<<"$(installed_modules)"
+  step "Reinstalando: ${mods[*]}"
+  ensure_home
+  local m; for m in "${mods[@]}"; do "do_$m"; done
+  ok "pronto"
+}
+
 # ───────────────────────── principal ─────────────────────────
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -521,12 +552,18 @@ while [ $# -gt 0 ]; do
     --component) shift; [ $# -gt 0 ] || { err "--component precisa de um nome"; exit 1; }
       cs="$(component_cmds "$1")" || { err "componente desconhecido: $1 (veja ./install.sh --components)"; exit 1; }
       ONLY_NAMES+=("$1"); for c in $cs; do ONLY+=("$c"); done ;;
+    --menu) ACTION="menu" ;; --update) ACTION="update" ;; --plan) ACTION="plan" ;; --reinstall) ACTION="reinstall" ;;
+    --restore-changes) ACTION="restore" ;; --all) RESTORE_ALL=1 ;; --make-patch) ACTION="patch" ;;
+    --diff) ACTION="diff" ;; --show-incoming-diff) ACTION="incoming" ;; --contribute) ACTION="contribute" ;;
     -y|--yes) YES=1 ;; -h|--help) usage; exit 0 ;;
     bspwm|terminals|tmux|gtk|fastfetch) MODULES+=("$1") ;;
+    /*|~/*|./*) RESTORE_DIR="$1" ;;    # pasta de backup (só vale com --restore-changes)
     *) err "opção desconhecida: $1"; usage; exit 1 ;;
   esac
   shift
 done
+# sem argumentos, num terminal: abre o menu
+[ -z "$ACTION" ] && [ "$ORIG_ARGC" -eq 0 ] && [ -t 0 ] && [ -t 1 ] && ACTION="menu"
 [ "${#MODULES[@]}" -gt 0 ] || MODULES=(bspwm)
 
 detect_family
@@ -534,6 +571,17 @@ export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
 say "${B}Nori${Z} — instalador"
 [ "$DRY" = 1 ] && warn "modo --dry-run: nada será alterado"
 
+case "$ACTION" in
+  menu) menu_main; exit $? ;;
+  update) do_update; exit $? ;;
+  plan) upd_need_git && upd_analyze && upd_report; exit $? ;;
+  reinstall) do_reinstall; exit $? ;;
+  restore) do_restore_changes; exit $? ;;
+  patch) do_make_patch; exit $? ;;
+  diff) do_show_diff; exit $? ;;
+  incoming) upd_need_git && upd_analyze && upd_show_incoming_diff; exit $? ;;
+  contribute) do_contribute; exit 0 ;;
+esac
 if [ "$UNINSTALL" = 1 ]; then do_uninstall; exit 0; fi
 if [ "$LIST" = 1 ]; then list_components; exit 0; fi
 # --component: só confere/instala as dependências daquele componente e termina
@@ -549,7 +597,7 @@ if [ -z "${NORI_SKIP_DEPS:-}" ] && ! check_deps; then   # NORI_SKIP_DEPS: só pa
   [ "$DRY" = 1 ] || exit 1
 fi
 ensure_home
-for m in "${MODULES[@]}"; do "do_$m"; done
+for m in "${MODULES[@]}"; do "do_$m"; [ "$DRY" = 1 ] || man_has module "$m" || man_add module "$m" "" ""; done
 step "Pronto"
 say "  • Abra o configurador:      ${B}nori${Z}   (ou serp)   — ${B}s${Z} salva e aplica"
 say "  • Escolha um wallpaper:     ${B}Super+W${Z}   (as cores do tema vêm dele)"

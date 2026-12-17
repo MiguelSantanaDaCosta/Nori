@@ -17,3 +17,4 @@ O índice do manual está em [`../README.md`](../README.md) (trilhas de leitura,
 - [19 · tmux](19-tmux.md): tema, sessão por terminal, visão geral, instalação segura com backup
 - [20 · Roteiro de validação manual](20-validacao-manual.md): o que os testes automáticos não provam (hardware, suspensão, dois monitores)
 - [21 · Sons de eventos](21-sons.md): notificação, bloqueio, launcher e outros; adicionar e trocar sons
+- [22 · Instalador: menu, atualização e suas mudanças](22-instalador.md): atualizar sem perder o que é seu, diff, patch, colaborar
