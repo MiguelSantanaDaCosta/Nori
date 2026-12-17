@@ -314,6 +314,14 @@ Armadilhas:
 
 ### 2.5.1 Logos do `nori fetch` (`logos.rs`, `fetch.rs`)
 
+![a Nori girando em ASCII](../screenshots/fetch.gif)
+
+![estilos e logos](../screenshots/fetch-estilos.jpg)
+
+Em cores, em letras 3D e o Arch: [`fetch-cores.gif`](../screenshots/fetch-cores.gif), [`fetch-letras.gif`](../screenshots/fetch-letras.gif), [`fetch-arch.gif`](../screenshots/fetch-arch.gif). Um logo seu a partir de uma imagem (`--logo ~/logo.png`, exemplo em [`logo-exemplo.png`](../screenshots/logo-exemplo.png)):
+
+![logo próprio](../screenshots/fetch-custom.jpg)
+
 Escolha: `fetch.logo` (`nori` | `arch` | `linux` | `arquivo`), `fetch.logo_file` e `fetch.style` (`auto` | `ascii` | `cores` | `letras`) na aba *Terminal / Apps*, ou `--logo` / `--style` na linha de comando (`--logo` aceita também o caminho direto de uma imagem). Há três jeitos de desenhar:
 
 - **ASCII (padrão da Nori e de imagens suas)**: um `Sprite` (imagem RGBA: o retrato da mascote, ou a sua imagem) é reduzido ao tamanho do terminal e cada célula (1 px de largura × 2 de altura) vira uma **letra ou algarismo** da rampa `RAMP`, mais "pesado" onde o ponto é mais claro (contraste esticado; célula só meio preenchida = letra mais leve; cintilar de ±1 posição ~6×/s), na cor `Theme::ramp` do tema. O giro é de **moeda**: a largura vai com `|cos(yaw)|`; com `cos < 0` a imagem aparece espelhada e mais escura (o verso); de lado vira uma linha fina. Altura máxima 28 linhas. Funciona em 256 cores.

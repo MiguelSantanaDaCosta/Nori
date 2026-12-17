@@ -160,6 +160,7 @@ que você muda qualquer valor coberto pelo preset, o campo mostra `(personalizad
 - `SECTIONS` é a lista de abas de configuração, **na ordem em que aparecem** (as abas de um mesmo grupo ficam juntas).
 - `GROUPS: &[(nome, ícone)]` são os quatro grupos; `group_of(nome_da_aba)` diz a qual grupo cada aba pertence (as abas especiais caem em
   *Gerenciar*); `tab_icon(nome)` devolve o ícone.
+- **Abas por grupo hoje**: *Aparência* (Aparência, Tema, Tema por horário, Fontes, Ícones, Temas dos apps, Movimento, Tela cheia) · *Desktop* (Barra, Canvas, Launcher, Notificações, Painel de mídia, Visão geral, Menu de energia, **Sons**, **Teclado**, **Tmux**, **Terminal / Apps**) · *Sistema* (Bloqueio, Perfis, Bateria, Modo noturno, Clipboard, Capturas, Telas, Clima, Dev) · *Gerenciar* (Atalhos, Presets, Autostart, Regras de apps, Monitores). Campos de cada aba: [03 §5](03-configuracao.md).
 - `tab_count()` = `SECTIONS.len() + 5`; `tab_name(i)` resolve as 5 abas especiais finais (Atalhos, Presets, Autostart, Regras de apps, Monitores).
 
 `App::draw` percorre `0..tab_count()`, insere uma linha de **cabeçalho** (`ÍCONE GRUPO`) cada vez que o grupo muda, e registra em

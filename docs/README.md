@@ -37,7 +37,7 @@ configurar e como modificar) e a galeria de capturas de tela.
 | 06 | [Sessão bspwm](manual/06-sessao-bspwm.md) | `bspwmrc`, sxhkd e atalhos, picom e animações, regras, autostart, monitores |
 | 07 | [Barra (eww)](manual/07-barra-eww.md) | a barra em ilhas, módulos, estilos, como criar um módulo |
 | 15 | [Notificações e launcher](manual/15-notificacoes-e-launcher.md) | dunst, rofi, estilos prontos, modos extras, calculadora |
-| 16 | [Wallpaper, clipboard, capturas, fetch](manual/16-wallpaper-clipboard-capturas-fetch.md) | seletor de wallpapers, vídeo animado, histórico do clipboard, capturas e OCR, `nori fetch` |
+| 16 | [Wallpaper, clipboard, capturas, fetch](manual/16-wallpaper-clipboard-capturas-fetch.md) | seletor de wallpapers, vídeo animado, histórico do clipboard, capturas e OCR, `nori fetch` (a Nori em ASCII, outros logos e imagens suas) |
 
 ### Painéis próprios (Rust)
 
@@ -55,6 +55,10 @@ configurar e como modificar) e a galeria de capturas de tela.
 
 | # | Manual |
 |---|---|
+| 19 | [tmux](manual/19-tmux.md) | tema gerado, sessão por terminal, visão geral, instalação segura com backup |
+| 20 | [Validação manual](manual/20-validacao-manual.md) | o que os testes automáticos não provam (hardware, suspensão, dois monitores) |
+| 21 | [Sons de eventos](manual/21-sons.md) | notificação, bloqueio, launcher…; adicionar e trocar sons |
+| 22 | [Instalador](manual/22-instalador.md) | menu de texto, atualização que preserva as suas edições, diff, patch |
 | 17 | [Referência de arquivos](manual/17-referencia-de-arquivos.md) — todos os arquivos de estado, cache, runtime e gerados |
 | 18 | [Solução de problemas](manual/18-solucao-de-problemas.md) |
 

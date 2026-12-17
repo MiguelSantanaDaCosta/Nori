@@ -711,7 +711,9 @@ fn collect(th: &Theme, icons: bool, tc: bool) -> Info {
     if !th.name.is_empty() {
         rows.push((i("󰏘"), "Tema".into(), th.name.clone()));
     }
-    Info { title: format!("{}@{}", crate::lockui::pam::current_user(), hostname()), rows }
+    // modo de demonstração (capturas para a documentação): não mostra o seu usuário nem o nome da máquina
+    let title = if std::env::var_os("NORI_DEMO").is_some() { "nori@desktop".to_string() } else { format!("{}@{}", crate::lockui::pam::current_user(), hostname()) };
+    Info { title, rows }
 }
 
 fn info_lines(info: &Info, th: &Theme, tc: bool) -> Vec<String> {

@@ -425,6 +425,9 @@ Observações:
 | `terminal.padding` | Margem interna | inteiro | `12` | 0–40 (passo 1) px |  |  |
 | `apps.file_manager` | Gerenciador de arquivos | programa | `nemo` | sugere: nemo · thunar · dolphin · nautilus · pcmanfm · caja · yazi (texto livre) |  |  |
 | `apps.browser` | Navegador | programa | `brave` | sugere: brave · firefox · chromium · google-chrome-stable · zen-browser · qutebrowser · librewolf (texto livre) |  |  |
+| `fetch.logo` | Logo do `nori fetch` | escolha | `nori` | nori · arch · linux · arquivo |  | O logo que gira (e o do fastfetch): nori = a iguana · arch · linux = pinguim · arquivo = a sua imagem (campo abaixo). Também: nori fetch --logo ~/logo.png |
+| `fetch.style` | estilo do logo | escolha | `auto` | auto · ascii · cores · letras |  | ascii = a imagem em letras e algarismos nas cores do tema, girando como moeda (padrão) · cores = blocos coloridos (terminal 24 bits) · letras = nuvem 3D de letras e algarismos · auto = ascii para a Nori e imagens suas, letras 3D para Arch e pinguim |
+| `fetch.logo_file` | imagem do seu logo | texto | `""` | livre | `fetch.logo` = `arquivo` | PNG com fundo transparente (ou de cor lisa), de qualquer distribuição ou projeto. Vale com o logo = arquivo |
 
 ### 5.17 Aba «Bloqueio»
 
@@ -519,6 +522,7 @@ Observações:
 | `display.hotplug` | Vigiar conexão de monitores | bool | `true` | true/false |  | Detecta quando um monitor/projetor é ligado ou desligado |
 | `display.on_connect` | Ao conectar um novo | escolha | `extend` | extend · mirror · nothing | `display.hotplug` = `true` | extend = estende; mirror = duplica (projetor); nothing = não faz nada |
 | `display.workspaces` | Workspaces | escolha | `primary` | primary · split |  | primary = os 10 no principal; split = divide entre os monitores (vale após reiniciar o bspwm) |
+| `display.panel_monitor` | Painéis abrem no monitor | escolha | `primary` | primary · pointer · focused |  | primary = o principal; pointer = onde está o mouse; focused = o da janela em foco (central de controle e demais painéis) |
 
 ### 5.24 Aba «Clima»
 
@@ -543,6 +547,57 @@ Observações:
 | `dev.icon_vpn` | Ícone: VPN | texto | `󰖂` | — |  |  |
 | `dev.icon_disks` | Ícone: discos | texto | `󰋊` | — |  |  |
 | `dev.icon_resources` | Ícone: recursos | texto | `󰓅` | — |  |  |
+
+### 5.26 Aba «Sons»
+
+Sons de eventos (veja [21-sons.md](21-sons.md)). Tudo começa desligado (`sounds.enabled = false`). Os campos de evento guardam o **nome** de um som (embutido, seu ou do sistema), o **caminho** de um arquivo `.wav .ogg .oga .mp3 .flac .opus`, ou vazio (mudo). Na TUI: clique no ▶ ou `Espaço` toca o som atual; `Enter` abre a lista (↑↓ tocam, `Tab`/▶ Tocar toca o destacado).
+
+| Chave | Rótulo na aba | Tipo | Padrão | Faixa / valores | Requer | Descrição |
+|---|---|---|---|---|---|---|
+| `sounds.enabled` | Sons de eventos | bool | `true` | true/false |  | Liga/desliga todos os sons abaixo. Começa desligado. Toca com pw-play/paplay, sem travar nada |
+| `sounds.volume` | Volume dos sons | inteiro | `100` | 0–100 (passo 5) % | `sounds.enabled` = `true` | Independente do volume geral do sistema (multiplica por ele) |
+| `sounds.mute_on_dnd` | Mudo no \"não perturbe\" | bool | `false` | true/false | `sounds.enabled` = `true` | Com as notificações pausadas (dunst) nenhum som toca |
+| `sounds.notification` | Notificação | som | `nori-notify` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | ▶ (clique) ou Espaço toca o som atual · Enter abre a lista (↑↓ ouve, Tab ou o botão ▶ Tocar toca o destacado) · "(desligado)" deixa o evento mudo |
+| `sounds.notification_critical` | Notificação crítica | som | `nori-alert` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Urgência crítica do dunst |
+| `sounds.lock` | Bloquear a tela | som | `nori-lock` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Toca quando a tela de bloqueio assume |
+| `sounds.unlock` | Desbloquear | som | `nori-unlock` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Senha aceita |
+| `sounds.wrong_password` | Senha errada | som | `nori-error` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Na tela de bloqueio |
+| `sounds.launcher` | Abrir o launcher | som | `message` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Alt+Espaço e os modos extras |
+| `sounds.power_menu` | Menu de energia | som | `bell` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Super+Shift+E |
+| `sounds.control_center` | Central de controle | som | `nori-pop` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Super+C |
+| `sounds.screenshot` | Captura de tela | som | `camera-shutter` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Depois de uma captura |
+| `sounds.battery_low` | Bateria baixa | som | `nori-alert` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Os avisos de bateria (em vez do som de notificação) |
+| `sounds.monitor` | Monitor conectado/alterado | som | `nori-chime` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | Quando a configuração de monitores muda |
+| `sounds.session_start` | Início da sessão | som | `nori-chime` | nome de um som, caminho de um arquivo de áudio, ou vazio (mudo) | `sounds.enabled` = `true` | No login do bspwm |
+| *(ação)* | Adicionar um som seu… | ação |  |  |  | Digite o caminho de um .wav/.ogg/.mp3/.flac: é copiado para ~/.config/bspwm-serp/sounds/ e aparece nos seletores |
+
+### 5.27 Aba «Teclado»
+
+O `bspwmrc` lê estes campos no login e roda o `setxkbmap`; `keyboard.manage = false` não mexe no teclado.
+
+| Chave | Rótulo na aba | Tipo | Padrão | Faixa / valores | Requer | Descrição |
+|---|---|---|---|---|---|---|
+| `keyboard.manage` | O Nori configura o teclado | bool | `true` | true/false |  | Ligado: o bspwmrc roda o setxkbmap no login com o layout abaixo. Desligue se o seu layout já vem do sistema/Xorg |
+| `keyboard.layout` | Layout | texto | `br` | livre | `keyboard.manage` = `true` | br, us, pt, de, fr… (setxkbmap -layout) |
+| `keyboard.model` | Modelo | texto | `abnt2` | livre | `keyboard.manage` = `true` | abnt2, pc105… (vazio = padrão do sistema) |
+| `keyboard.variant` | Variante | texto | `""` | livre | `keyboard.manage` = `true` | intl, dvorak, colemak… (vazio = nenhuma) |
+
+### 5.28 Aba «Tmux»
+
+Tema gerado, sessão por terminal e opções acrescentadas ao tmux (veja [19-tmux.md](19-tmux.md)). Só valem depois de `nori tmux install`.
+
+| Chave | Rótulo na aba | Tipo | Padrão | Faixa / valores | Requer | Descrição |
+|---|---|---|---|---|---|---|
+| `tmux.enabled` | Tema do tmux | bool | `true` | true/false |  | Gera generated/tmux.conf com as cores do wallpaper (barra de status, bordas, seleção) e o recarrega nos tmux abertos. Só vale depois de `./install.sh tmux` (ou `nori tmux install`), que acrescenta UMA linha no fim do seu tmux.conf |
+| `tmux.auto_session` | Uma sessão por terminal | bool | `false` | true/false |  | Cada terminal novo abre uma sessão nova do tmux, e ela some (com as janelas) quando o terminal fecha. Vale para o ghostty e o kitty (pelo arquivo de cores gerado); `nori tmux shell` faz o mesmo à mão |
+| `tmux.style` | Estilo da barra de status | escolha | `pilulas` | pilulas · classico · minimalista | `tmux.enabled` = `true` |  |
+| `tmux.status_position` | posição da barra | escolha | `bottom` | bottom · top | `tmux.enabled` = `true` |  |
+| `tmux.titles` | Título do terminal com a sessão | bool | `true` | true/false | `tmux.enabled` = `true` | O título vira "[sessão] janela": a visão geral do tmux (Super+Alt+Tab) usa isso para achar o terminal de cada sessão |
+| `tmux.mouse` | Mouse | bool | `false` | true/false | `tmux.enabled` = `true` | Clique para escolher painel/janela, arraste para redimensionar, roda para rolar |
+| `tmux.vi_keys` | Teclas do vim no modo de cópia | bool | `false` | true/false | `tmux.enabled` = `true` | mode-keys vi |
+| `tmux.clipboard` | Copiar para o clipboard do sistema | bool | `true` | true/false | `tmux.enabled` = `true` | set-clipboard on: o que você copia no tmux vai também para o clipboard (e para o histórico do Nori) |
+| `tmux.passthrough` | Passar imagens e escapes | bool | `true` | true/false | `tmux.enabled` = `true` | allow-passthrough on: o `nori` e o `nori fetch` mostram a Nori em alta resolução dentro do tmux (ghostty/kitty) |
+| `tmux.history` | Histórico (linhas) | inteiro | `0` | 0–200000 (passo 5000) | `tmux.enabled` = `true` | 0 = não mexe no valor do seu tmux.conf |
 
 ## 6. Campos fora do schema (listas e tabelas)
 

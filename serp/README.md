@@ -31,8 +31,12 @@ Manual: [`docs/manual/04-desenvolvimento.md`](../docs/manual/04-desenvolvimento.
 | `src/powerpanel.rs`, `overview.rs`, `switcher.rs`, `ws.rs` | energia, visão geral, Alt+Tab, troca de workspace |
 | `src/perf.rs`, `schedule.rs`, `night.rs`, `battery.rs` | perfis, tema por horário, luz noturna, bateria |
 | `src/lock.rs`, `lockui/` | bloqueio (UI própria, mascote, PAM) |
-| `src/clip.rs`, `clippick.rs`, `launch.rs`, `calc.rs`, `notif.rs`, `fetch.rs` | clipboard, launcher, notificações, `nori fetch` |
-| `src/display.rs`, `keybinds.rs`, `hooks.rs`, `backup.rs`, `presets.rs`, `doctor.rs` | monitores, atalhos, ganchos, backups, presets, diagnóstico |
+| `src/clip.rs`, `clippick.rs`, `launch.rs`, `calc.rs`, `notif.rs`, `fetch.rs` | clipboard, launcher, notificações, `nori fetch` (o logo gira em ASCII/cores/letras 3D) |
+| `src/display.rs`, `keybinds.rs`, `hooks.rs`, `backup.rs`, `presets.rs`, `doctor.rs` | monitores (hotplug, autoconfiguração), atalhos, ganchos, backups, presets, diagnóstico |
+| `src/importer.rs`, `panelmon.rs` | importação transacional (`serp import`); monitor e área útil dos painéis |
+| `src/sound.rs` | sons de eventos (`serp sound`) |
+| `src/tmuxcfg.rs`, `tmuxview.rs` | integração com o tmux (tema, instalação com backup, visão geral) |
+| `src/logos.rs`, `logo_mask.rs` | logos do `nori fetch` (a Nori, arch, linux, imagens) |
 | `templates/` | modelos dos arquivos gerados + `presets/*.toml` |
 | `data/emoji.tsv` | 1923 emojis embutidos (modo emoji do launcher) |
 

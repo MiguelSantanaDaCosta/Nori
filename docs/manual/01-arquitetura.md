@@ -95,7 +95,10 @@ bspwm-serp/
 | `netpick.rs`, `controlcenter.rs`, `powerpanel.rs`, `overview.rs`, `switcher.rs`, `picker.rs` | Painéis gráficos. |
 | `lock.rs`, `lockui/` (`mod.rs`, `pam.rs`, `mascot.rs`) | Tela de bloqueio, PAM, mascote Nori. |
 | `display.rs`, `ws.rs`, `barfs.rs`, `menutag.rs`, `battery.rs`, `notif.rs`, `launch.rs`, `calc.rs` | Monitores, workspaces, barra×tela cheia, menus de contexto, bateria, DND/caffeine, launcher, calculadora. |
-| `vidwall.rs`, `wallfx.rs`, `fetch.rs`, `logo_mask.rs` | Wallpaper animado, dissolução, `nori fetch`. |
+| `vidwall.rs`, `wallfx.rs`, `fetch.rs`, `logos.rs`, `logo_mask.rs` | Wallpaper animado, dissolução, `nori fetch` e os logos que ele gira (a Nori, `arch`, `linux`, imagens). |
+| `sound.rs` | Sons de eventos (`serp sound`, aba *Sons*): síntese dos sons embutidos, player, decisão de quando tocar. |
+| `tmuxcfg.rs`, `tmuxview.rs` | Tema e instalação segura no `tmux.conf`; sessão por terminal; visão geral do tmux. |
+| `importer.rs`, `panelmon.rs` | Importação transacional de pacotes; política de monitor dos painéis e área útil. |
 | `backup.rs`, `hooks.rs`, `presets.rs`, `doctor.rs` | Backups (mantém 40), ganchos, presets, diagnóstico/export/import. |
 | `tui.rs`, `preview.rs`, `mock.rs` | Configurador interativo (ver [02b-serp-tui.md](02b-serp-tui.md)). |
 

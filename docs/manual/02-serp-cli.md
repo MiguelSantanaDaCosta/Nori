@@ -212,7 +212,10 @@ serp mode bateria
 |---|---|
 | `serp dev bar` | JSON do estado dos módulos de dev (consumido pela barra). |
 | `serp dev menu git \| containers \| ports \| vpn \| disks \| resources` | Abre o menu correspondente (atalhos Super+Ctrl+G/D/O/V/U/M). |
-| `serp fetch [--once] [--seconds N] [--fps N] [--no-icons] [--logo-only]` | Info do sistema com o logo girando em 3D. `--once` imprime um quadro (para `.zshrc`). Padrões: `--seconds 0` (até uma tecla), `--fps 24`. |
+| `serp fetch [--once] [--seconds N] [--fps N] [--no-icons] [--logo-only] [--logo L] [--style E]` | Info do sistema com um logo girando. `--logo`: `nori` (padrão, a iguana) \| `arch` \| `linux` \| caminho de uma imagem; `--style`: `auto`/`ascii` (a Nori e imagens suas em letras e algarismos, girando como moeda) \| `cores` (blocos coloridos, 24 bits) \| `letras` (nuvem 3D). `--once` imprime um quadro (para `.zshrc`). Padrões: `--seconds 0` (até uma tecla), `--fps 15` (~1 % de um núcleo). `NORI_DEMO=1` troca `usuário@host` por `nori@desktop`. Veja [16 §2.5.1](16-wallpaper-clipboard-capturas-fetch.md). |
+| `serp sound play EVENTO\|ARQUIVO` · `list` · `set EVENTO ARQUIVO\|off` · `add ARQUIVO [NOME]` · `remove NOME` · `on` · `off` · `notify …` | Sons de eventos (`notify` é chamado pelo dunst). Veja [21](21-sons.md). |
+| `serp tmux install \| restore \| status \| reload \| shell \| overview` | Integração com o tmux: instala um bloco no fim do `tmux.conf` (com backup), restaura, sessão por terminal e a visão geral (`Super+Alt+Tab`). Veja [19](19-tmux.md). |
+| `serp defaults` | Imprime **todas** as configurações com os valores padrão (a base do `settings.example.toml`, conferido por um teste). |
 | `serp calc eval <expressão…>` | Avalia uma conta (`serp calc eval 2*(3+4)`). |
 | `serp calc rofi` | *(interno)* modo script do rofi. |
 | `serp clip daemon \| pick \| list \| clear \| copy <N> \| stats` | Histórico do clipboard. `copy 1` recopia o item mais recente. |

@@ -101,18 +101,29 @@ O GitHub passa a exibir o player direto no README.
 
 ![nori fetch](docs/screenshots/fetch.gif)
 
-Outros logos e estilos (`--logo arch`, `--logo linux`, `--style letras`): ![fetch com o logo do Arch](docs/screenshots/fetch-arch.gif)
+Os estilos e logos (`--style`, `--logo`): a Nori em ASCII (padrão) · em **cores** (blocos de meia altura) · em **letras 3D** · o logo do **Arch**; e o seu próprio logo a partir de uma imagem:
 
-**O configurador (`serp` / `nori`)** — abas agrupadas, busca global com `/` e interruptores
+![Estilos do nori fetch](docs/screenshots/fetch-estilos.jpg)
+
+| Em cores (`--style cores`) | Letras 3D (`--style letras`) | Arch (`--logo arch`) |
+|:--:|:--:|:--:|
+| ![cores](docs/screenshots/fetch-cores.gif) | ![letras](docs/screenshots/fetch-letras.gif) | ![arch](docs/screenshots/fetch-arch.gif) |
+
+Um logo seu (`nori fetch --logo ~/logo.png`; o exemplo está em `docs/screenshots/logo-exemplo.png`):
+
+![fetch com logo próprio](docs/screenshots/fetch-custom.jpg)
+
+**O configurador (`serp` / `nori`)** — abas agrupadas, busca global com `/`, interruptores, navegação estilo vim e mouse
 
 ![Configurador](docs/screenshots/tui-barra.jpg)
 ![Busca no configurador](docs/screenshots/tui-busca.jpg)
+![Os campos do logo do fetch](docs/screenshots/tui-fetch.jpg)
 
 **Sons de eventos e instalador**
 
 | Aba *Sons* do configurador | Menu do instalador (`./install.sh`) |
 |:--:|:--:|
-| ![Sons](docs/screenshots/sons.png) | ![Instalador](docs/screenshots/instalador-menu.png) |
+| ![Sons](docs/screenshots/sons.jpg) | ![Instalador](docs/screenshots/instalador-menu.png) |
 
 > As capturas dos painéis usam o modo de demonstração (`NORI_DEMO=1`): redes, dispositivos e músicas são de exemplo.
 

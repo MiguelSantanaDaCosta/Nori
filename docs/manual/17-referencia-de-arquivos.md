@@ -68,7 +68,16 @@ Todos são reescritos **apenas se o conteúdo mudou** (`render::write_all`). Edi
 | `ROOT/generated/gtk.css` | `gtk.css.tpl` | GTK (se você o importar) | CSS |
 | `ROOT/generated/lock-color` | `lock-color.tpl` | `lock.rs` (fallback i3lock) | texto (cor) |
 | `ROOT/generated/fastfetch.jsonc` | `fastfetch.jsonc.tpl` ou `fastfetch.user.jsonc` | fastfetch | JSONC |
-| `ROOT/generated/nori-logo.ans` | `fetch::static_logo` | shell/fastfetch | ANSI |
+| `ROOT/generated/nori-logo.ans` | `fetch::static_logo` (logo de `fetch.logo`/`fetch.style`) | shell/fastfetch | ANSI |
+| `ROOT/generated/tmux.conf` | `tmuxcfg::render_conf` | tmux (`source-file` no bloco do Nori) | tmux.conf |
+| `ROOT/sounds/` · `ROOT/sounds/nori/` | você (`serp sound add`) · `sound::ensure_builtin` (8 sons sintetizados) | `serp sound`, aba *Sons* | wav/ogg/mp3/flac |
+| `ROOT/hooks-importados/` | `serp import` (hooks do pacote, **sem** permissão de execução) | você revisa e move para `hooks/` | scripts |
+| `ROOT/.generate-only/` | `serp apply --generate-only` (estado e cache isolados) | — | pastas |
+| `~/.local/state/bspwm-serp/install.manifest` | `install.sh` | `--uninstall`, `--reinstall`, `--update` | TSV: tipo, caminho, destino, backup |
+| `~/.local/state/bspwm-serp/tmux-backup/` | `serp tmux install` | `serp tmux restore` | cópia do tmux.conf original + manifest |
+| `~/.local/state/bspwm-serp/clip-pause` | `serp clip pause` | o daemon do clipboard | segundos (0 = até retomar) |
+| `~/.local/state/bspwm-serp/barfs.lock` | `serp barfs` | ele mesmo (uma instância só, `flock`) | trava |
+| `~/.config/bspwm-serp-backup-update-*/` | `install.sh --update` | `--restore-changes` | suas versões, `conflitos.patch`, `LEIA-ME.txt` |
 | `ROOT/generated/redshift.conf` | `night::render_conf` | redshift (`night.rs`) | INI |
 | `ROOT/generated/palette.json` | `apply::run_with` | `fetch.rs`, `scripts/shot.sh`/`shot_overlay.py`, `apply::old_palette` | JSON `{name, colors}` |
 | `ROOT/generated/nori.png`, `nori-sono.png`, `nori-brava.png` (128 px) e `nori-grande.png` (320 px) | `lockui::mascot::Iguana` (a cada apply) | dunst (ícones), painéis (`controlcenter`, `powerpanel`) | PNG |

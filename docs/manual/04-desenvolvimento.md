@@ -78,7 +78,7 @@ Para reinstalar sem recompilar: `./install.sh --no-build`.
 cd serp && cargo test --release
 ```
 
-Atualmente (`cargo test --release -- --list`) são cerca de 160 testes unitários, todos dentro dos módulos (`#[cfg(test)]`); **não há** pasta `tests/` de integração nem testes que abram janelas X11. Módulos com testes (contagem de `#[test]`):
+Atualmente (`cargo test --release -- --list`) são cerca de **206 testes unitários**, dentro dos módulos (`#[cfg(test)]`), mais os **testes de integração** em `tests/*.sh` (tabela abaixo), que rodam em HOME temporário e, quando precisam de tela, num Xvnc privado. Módulos com testes unitários (contagem aproximada de `#[test]`; os números exatos mudam a cada versão, rode `cargo test --release -- --list`):
 
 | Área | Módulos (nº de testes) |
 |---|---|
@@ -320,6 +320,10 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 |---|---|
 | Unitários (187) | `cargo test --manifest-path serp/Cargo.toml --locked` (debug e `--release`) |
 | Instalador reversível (HOME descartável) | `tests/installer.sh` |
+| Atualização que preserva edições, `--restore-changes`, `--make-patch`, menu de texto | `tests/update.sh` |
+| `serp audio` contra `wpctl`/`pactl` falsos (sem processos sobrando) | `tests/audio_cli.sh` |
+| Sons de eventos, inclusive o dunst real chamando o script | `tests/sound_cli.sh` |
+| Bloqueio com a tela crescendo, central em 768p/1080p, monitor órfão (Xvnc) | `tests/physical_sim.sh` |
 | Descritor do xss-lock / bloqueio | `tests/lock_fd.sh` |
 | Catálogo de dependências | `tests/deps_catalog.sh` |
 | Geração isolada | `tests/generate_only.sh` (nada fora da raiz) |

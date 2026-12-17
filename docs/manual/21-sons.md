@@ -2,7 +2,7 @@
 
 O Nori toca sons em eventos do desktop: notificação, bloquear/desbloquear, senha errada, launcher, menu de energia, central de controle, captura de tela, bateria baixa, monitor conectado e início da sessão. **Tudo começa desligado.**
 
-![aba Sons](../screenshots/sons.png)
+![aba Sons](../screenshots/sons.jpg)
 
 ## Ligar e escolher (configurador)
 
