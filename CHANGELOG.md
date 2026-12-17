@@ -20,6 +20,7 @@ Formato: mudanças em ordem cronológica inversa. Versão do `serp`: 0.1.0 (alph
 - Monitores: saída desconectada que continuava ativa é desligada e janelas/workspaces órfãos voltam ao principal (`serp display consolidate`); o vigia reage também à troca de modo.
 - Configurador com navegação estilo vim e mouse; suporte ao tmux (tema, sessão por terminal, visão geral `Super+Alt+Tab`, instalação com backup); aba Teclado (layout configurável).
 - Animações: distância do deslize limitada a 8–200 px.
+- **Aba Atalhos mais simples**: a captura agora é em um passo (`1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla fecha o atalho), o diálogo mostra atual/padrão/resultado, o rodapé nomeia o atalho em conflito, tecla comum sem modificador é recusada e `/` busca atalhos por ação, grupo ou combinação.
 
 ### Ferramentas
 - **`nori fetch` com a Nori em ASCII**: o padrão agora é a **própria Nori** (o desenho real da mascote convertido em letras e algarismos, nas cores do tema) girando como uma moeda (verso mais escuro). Também `arch`, `linux` (nuvem 3D de letras) e **qualquer imagem sua** (`--logo ~/logo.png` ou `fetch.logo`/`fetch.logo_file`), com `--style ascii|cores|letras` (`cores` = blocos coloridos de meia altura). 15 fps por padrão (~1 % de CPU, ~16 MB). O logo do fastfetch acompanha a escolha.

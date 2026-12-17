@@ -149,7 +149,7 @@ que você muda qualquer valor coberto pelo preset, o campo mostra `(personalizad
   salvas"** e dispara a confirmação ao sair.
 - `tab` é o índice da aba; `sel[tab]` guarda **a linha selecionada de cada aba** (voltar a uma aba lembra onde você estava).
 - `mode` é uma máquina de estados (`enum Mode`): `Browse` (navegação), `Text` (linha de texto), `Pick` (lista filtrável), `Search` (busca
-  global), `Capture` (captura de atalho de teclado), `ConfirmQuit`, `ConfirmClip` e `DisplayConfirm` (confirmação com contagem regressiva
+  global), `KeyFind` (busca só na aba Atalhos), `Capture` (captura de atalho de teclado), `ConfirmQuit`, `ConfirmClip` e `DisplayConfirm` (confirmação com contagem regressiva
   para mudanças de tela).
 - Todo evento passa por `App::on_key`/`on_mouse`; o desenho acontece em `App::draw` → `draw_main` (lista de campos) e `draw_footer`.
 
