@@ -43,8 +43,9 @@ center_fits() {
   local res="$1"; local h="${res#*x}"
   start_x "$res"
   "$SERP" center >"$T/cc.log" 2>&1 & local cp=$!
-  sleep 2.5
-  local wid geo y hh; wid="$(xdotool search --class SerpCC 2>/dev/null | head -1)"
+  local wid geo y hh
+  for _ in $(seq 1 75); do wid="$(xdotool search --class SerpCC 2>/dev/null | head -1)"; [ -n "$wid" ] && break; sleep 0.2; done   # espera até 15 s (máquina carregada)
+  sleep 0.3
   [ -n "$wid" ] || { kill "$cp" 2>/dev/null; stop_x; return 1; }
   geo="$(xdotool getwindowgeometry "$wid")"
   y="$(sed -n 's/.*Position: [0-9-]*,\([0-9-]*\).*/\1/p' <<<"$geo")"; hh="$(sed -n 's/.*Geometry: [0-9]*x\([0-9]*\).*/\1/p' <<<"$geo")"
