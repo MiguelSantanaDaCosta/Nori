@@ -26,7 +26,7 @@ jobs:
       - name: Dependências nativas
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev libchafa-dev imagemagick tmux tigervnc-standalone-server bspwm xdotool x11-xserver-utils x11-utils
+          sudo apt-get install -y --no-install-recommends pkg-config libcairo2-dev libpango1.0-dev libxkbcommon-dev libpam0g-dev libfontconfig-dev libchafa-dev imagemagick tmux tigervnc-standalone-server dunst dbus bspwm xdotool x11-xserver-utils x11-utils
           pkg-config --atleast-version=1.8 chafa
       - uses: dtolnay/rust-toolchain@master
         with:
@@ -52,6 +52,7 @@ jobs:
           tests/generate_only.sh
           tests/presets_matrix.sh
           tests/audio_cli.sh
+          tests/sound_cli.sh
           tests/physical_sim.sh
       - name: Rust mínimo é recusado pelo instalador antes do build
         run: |

@@ -86,6 +86,9 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         let _ = std::fs::create_dir_all(paths::root().join(sub));
     }
 
+    // sons embutidos (sintetizados): gravados se ainda não existirem
+    crate::sound::ensure_builtin();
+
     // avatar da Nori (notificações / login): refeito quando o tema muda (ou falta algum arquivo), não a cada apply
     render_portraits(&pal);
 
@@ -414,6 +417,7 @@ mod portrait_tests {
 
     #[test]
     fn retratos_so_sao_refeitos_quando_precisa() {
+        let _g = crate::paths::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let d = std::env::temp_dir().join(format!("nori-portrait-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("generated")).unwrap();

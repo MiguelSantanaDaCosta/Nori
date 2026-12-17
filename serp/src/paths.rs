@@ -10,6 +10,10 @@ pub fn root() -> PathBuf {
     dirs::home_dir().unwrap_or_default().join(".config/bspwm-serp")
 }
 
+/// Testes que mudam SERP_DIR (variável de ambiente do processo todo) não podem rodar ao mesmo tempo.
+#[cfg(test)]
+pub static TEST_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// UID do usuário atual, como texto (para `pgrep -u` / `pkill -u`: nunca sinalizar processos de OUTRO usuário).
 pub fn uid() -> String {
     unsafe { libc::getuid() }.to_string()

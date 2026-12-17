@@ -341,6 +341,71 @@ impl Default for Tmux {
     }
 }
 
+/// Sons de eventos (ver sound.rs). Cada campo de evento é um nome/arquivo de som; vazio = mudo. Tudo desligado até `enabled`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Sounds {
+    pub enabled: bool,
+    /// 0–100
+    pub volume: u32,
+    /// em "não perturbe" (dunst pausado) nenhum som toca
+    pub mute_on_dnd: bool,
+    pub notification: String,
+    pub notification_critical: String,
+    pub lock: String,
+    pub unlock: String,
+    pub wrong_password: String,
+    pub launcher: String,
+    pub power_menu: String,
+    pub control_center: String,
+    pub screenshot: String,
+    pub battery_low: String,
+    pub monitor: String,
+    pub session_start: String,
+}
+impl Default for Sounds {
+    fn default() -> Self {
+        Self { enabled: false, volume: 70, mute_on_dnd: true, notification: "nori-notify".into(), notification_critical: "nori-alert".into(), lock: "nori-lock".into(), unlock: "nori-unlock".into(), wrong_password: "nori-error".into(), launcher: "nori-pop".into(), power_menu: "nori-pop".into(), control_center: "nori-pop".into(), screenshot: "nori-shutter".into(), battery_low: "nori-alert".into(), monitor: "nori-chime".into(), session_start: "nori-chime".into() }
+    }
+}
+impl Sounds {
+    /// Arquivo associado a um evento (None se o evento não existe).
+    pub fn file(&self, event: &str) -> Option<&str> {
+        match event {
+            "notification" => Some(&self.notification),
+            "notification_critical" => Some(&self.notification_critical),
+            "lock" => Some(&self.lock),
+            "unlock" => Some(&self.unlock),
+            "wrong_password" => Some(&self.wrong_password),
+            "launcher" => Some(&self.launcher),
+            "power_menu" => Some(&self.power_menu),
+            "control_center" => Some(&self.control_center),
+            "screenshot" => Some(&self.screenshot),
+            "battery_low" => Some(&self.battery_low),
+            "monitor" => Some(&self.monitor),
+            "session_start" => Some(&self.session_start),
+            _ => None,
+        }
+    }
+    pub fn set_file(&mut self, event: &str, v: &str) {
+        match event {
+            "notification" => self.notification = v.to_string(),
+            "notification_critical" => self.notification_critical = v.to_string(),
+            "lock" => self.lock = v.to_string(),
+            "unlock" => self.unlock = v.to_string(),
+            "wrong_password" => self.wrong_password = v.to_string(),
+            "launcher" => self.launcher = v.to_string(),
+            "power_menu" => self.power_menu = v.to_string(),
+            "control_center" => self.control_center = v.to_string(),
+            "screenshot" => self.screenshot = v.to_string(),
+            "battery_low" => self.battery_low = v.to_string(),
+            "monitor" => self.monitor = v.to_string(),
+            "session_start" => self.session_start = v.to_string(),
+            _ => {}
+        }
+    }
+}
+
 /// Teclado: o bspwmrc só aplica o layout quando `manage` está ligado (desligue se você já configura o teclado por outro meio).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1144,6 +1209,7 @@ pub struct Settings {
     pub power: PowerMenu,
     pub tmux: Tmux,
     pub keyboard: Keyboard,
+    pub sounds: Sounds,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

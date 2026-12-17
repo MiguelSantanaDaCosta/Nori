@@ -19,6 +19,10 @@ pub enum Kind {
     Program(&'static [&'static str]),
     Wallpaper,
     InstallFonts,
+    /// som de evento: seletor com prévia (ouve ao navegar), vazio = mudo
+    Sound,
+    /// copia um arquivo de som seu para a pasta de sons
+    AddSound,
     CursorTheme,
     /// Ícone da barra (papel em icons::ROLES): seletor com catálogo + texto livre.
     Icon(&'static str),
@@ -316,6 +320,24 @@ pub const SECTIONS: &[Section] = &[
         f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
         f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
     ]},
+    Section { name: "Sons", fields: &[
+        f!("sounds.enabled", "Sons de eventos", Bool, "", "Liga/desliga todos os sons abaixo. Começa desligado. Toca com pw-play/paplay, sem travar nada"),
+        f!("sounds.volume", "Volume dos sons", Int { min: 0, max: 100, step: 5 }, "%", "Independente do volume geral do sistema (multiplica por ele)", ("sounds.enabled", "true")),
+        f!("sounds.mute_on_dnd", "Mudo no \"não perturbe\"", Bool, "", "Com as notificações pausadas (dunst) nenhum som toca", ("sounds.enabled", "true")),
+        f!("sounds.notification", "Notificação", Sound, "", "Enter escolhe · ao navegar na lista o som toca (prévia) · \"(desligado)\" deixa o evento mudo", ("sounds.enabled", "true")),
+        f!("sounds.notification_critical", "Notificação crítica", Sound, "", "Urgência crítica do dunst", ("sounds.enabled", "true")),
+        f!("sounds.lock", "Bloquear a tela", Sound, "", "Toca quando a tela de bloqueio assume", ("sounds.enabled", "true")),
+        f!("sounds.unlock", "Desbloquear", Sound, "", "Senha aceita", ("sounds.enabled", "true")),
+        f!("sounds.wrong_password", "Senha errada", Sound, "", "Na tela de bloqueio", ("sounds.enabled", "true")),
+        f!("sounds.launcher", "Abrir o launcher", Sound, "", "Alt+Espaço e os modos extras", ("sounds.enabled", "true")),
+        f!("sounds.power_menu", "Menu de energia", Sound, "", "Super+Shift+E", ("sounds.enabled", "true")),
+        f!("sounds.control_center", "Central de controle", Sound, "", "Super+C", ("sounds.enabled", "true")),
+        f!("sounds.screenshot", "Captura de tela", Sound, "", "Depois de uma captura", ("sounds.enabled", "true")),
+        f!("sounds.battery_low", "Bateria baixa", Sound, "", "Os avisos de bateria (em vez do som de notificação)", ("sounds.enabled", "true")),
+        f!("sounds.monitor", "Monitor conectado/alterado", Sound, "", "Quando a configuração de monitores muda", ("sounds.enabled", "true")),
+        f!("sounds.session_start", "Início da sessão", Sound, "", "No login do bspwm", ("sounds.enabled", "true")),
+        f!("", "Adicionar um som seu…", AddSound, "", "Digite o caminho de um .wav/.ogg/.mp3/.flac: é copiado para ~/.config/bspwm-serp/sounds/ e aparece nos seletores"),
+    ]},
     Section { name: "Teclado", fields: &[
         f!("keyboard.manage", "O Nori configura o teclado", Bool, "", "Ligado: o bspwmrc roda o setxkbmap no login com o layout abaixo. Desligue se o seu layout já vem do sistema/Xorg"),
         f!("keyboard.layout", "Layout", Text, "", "br, us, pt, de, fr… (setxkbmap -layout)", ("keyboard.manage", "true")),
@@ -446,7 +468,7 @@ pub const GROUPS: &[(&str, &str)] = &[("Aparência", "󰏘"), ("Desktop", "󰍹"
 pub fn group_of(name: &str) -> usize {
     match name {
         "Aparência" | "Tema" | "Tema por horário" | "Fontes" | "Ícones" | "Temas dos apps" | "Movimento" | "Tela cheia" => 0,
-        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" | "Teclado" => 1,
+        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" | "Teclado" | "Sons" => 1,
         "Bloqueio" | "Perfis" | "Bateria" | "Modo noturno" | "Clipboard" | "Capturas" | "Telas" | "Clima" | "Dev" => 2,
         _ => 3,
     }
@@ -473,6 +495,7 @@ pub fn tab_icon(name: &str) -> &'static str {
         "Terminal / Apps" => "󰆍",
         "Tmux" => "󰙀",
         "Teclado" => "󰌌",
+        "Sons" => "󰕾",
         "Bloqueio" => "󰌾",
         "Perfis" => "󰓅",
         "Bateria" => "󰁹",
@@ -626,6 +649,7 @@ pub fn options(kind: Kind) -> Vec<String> {
         CursorTheme => cursor_themes(),
         Icon(role) => crate::icons::options(role),
         Program(c) => installed(c),
+        Sound => crate::sound::picker_items(),
         Choice(c) => c.iter().map(|s| s.to_string()).collect(),
         _ => vec![],
     }

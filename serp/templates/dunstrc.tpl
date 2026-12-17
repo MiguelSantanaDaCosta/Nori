@@ -1,5 +1,6 @@
 # GERADO pelo serp
 [global]
+{{dunst_sound}}
     monitor = 0
     follow = mouse
     width = ({{dunst_width}}, {{dunst_width}})

@@ -197,6 +197,8 @@ O **mouse** também funciona: clique nas seções e nos campos, nas setas `◀ �
 
 **tmux:** `nori tmux install` acrescenta uma linha no fim do seu `tmux.conf` (com backup; `nori tmux restore` desfaz). Veja `docs/manual/19-tmux.md`.
 
+**Sons:** `nori` → *Sons* liga sons de notificação, bloqueio, launcher, captura e mais (tudo desligado por padrão; adicione os seus com `serp sound add`). Veja `docs/manual/21-sons.md`.
+
 Manual completo da TUI: [docs/manual/02b-serp-tui.md](docs/manual/02b-serp-tui.md).
 
 ### Comandos mais úteis

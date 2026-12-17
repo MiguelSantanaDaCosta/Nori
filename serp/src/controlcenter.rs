@@ -818,6 +818,7 @@ pub fn run() -> Result<()> {
 }
 
 fn run_inner(s: &Settings) -> Result<()> {
+    std::thread::spawn(|| crate::sound::event("control_center"));
     let (conn, sn) = RustConnection::connect(None).context("não consegui conectar ao X (DISPLAY?)")?;
     let screen = conn.setup().roots[sn].clone();
     let root = screen.root;

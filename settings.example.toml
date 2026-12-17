@@ -307,6 +307,23 @@ layout = "br"
 model = "abnt2"
 variant = ""
 
+[sounds]
+enabled = false
+volume = 70
+mute_on_dnd = true
+notification = "nori-notify"
+notification_critical = "nori-alert"
+lock = "nori-lock"
+unlock = "nori-unlock"
+wrong_password = "nori-error"
+launcher = "nori-pop"
+power_menu = "nori-pop"
+control_center = "nori-pop"
+screenshot = "nori-shutter"
+battery_low = "nori-alert"
+monitor = "nori-chime"
+session_start = "nori-chime"
+
 [dev]
 interval = 5
 engine = "auto"

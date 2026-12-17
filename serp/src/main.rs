@@ -39,6 +39,7 @@ mod devtools;
 mod doctor;
 mod importer;
 mod panelmon;
+mod sound;
 mod hooks;
 mod backup;
 mod ws;
@@ -181,6 +182,11 @@ enum Cmd {
     Tmux {
         #[arg(default_value = "status")]
         action: String,
+    },
+    /// Sons de eventos: play | list | set EVENTO ARQUIVO | add ARQUIVO | remove NOME | on | off
+    Sound {
+        action: String,
+        rest: Vec<String>,
     },
     /// Menu de energia: bloquear, suspender, hibernar, encerrar sessão, reiniciar, desligar (Super+Shift+E)
     Power,
@@ -644,6 +650,7 @@ fn main() -> Result<()> {
         Some(Cmd::Audio { action, rest, json }) => audio::run_cmd(&action, &rest, json)?,
         Some(Cmd::Defaults) => print!("{}", toml::to_string_pretty(&config::Settings::default())?),
         Some(Cmd::Tmux { action }) => tmuxcfg::run_cmd(&action)?,
+        Some(Cmd::Sound { action, rest }) => sound::run_cmd(&action, &rest, &mut s)?,
         Some(Cmd::Power) => powerpanel::run()?,
         Some(Cmd::Overview) => overview::run()?,
         Some(Cmd::Media) => mediapanel::run()?,

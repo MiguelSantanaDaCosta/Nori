@@ -14,6 +14,7 @@ use crate::{
 };
 use anyhow::Result;
 use crate::icons;
+use crate::sound;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
@@ -523,6 +524,7 @@ impl App {
                 self.say("Mostrando o filtro por 6 segundos (com os valores atuais, mesmo sem salvar)…", true);
             }
             Kind::ClipStats => {}
+            Kind::AddSound => self.mode = Mode::Text { path: "sound:add".into(), title: "Caminho do arquivo de som (.wav .ogg .mp3 .flac)".into(), buf: String::new() },
             Kind::ClipClear => self.mode = Mode::ConfirmClip,
             Kind::InstallFonts => match fonts::install(None) {
                 Ok((c, k)) => self.say(format!("Fontes: {c} instalada(s), {k} já existiam — aparecem nos seletores"), true),
@@ -664,7 +666,12 @@ impl App {
             Mode::Text { path, title, mut buf } => match k.code {
                 KeyCode::Esc => {}
                 KeyCode::Enter => {
-                    if path.starts_with("auto:") || path.starts_with("rule:") {
+                    if path == "sound:add" {
+                        match sound::add(buf.trim(), None) {
+                            Ok(name) => self.say(format!("Som '{name}' adicionado: escolha-o nos eventos (Enter num evento → lista)"), true),
+                            Err(e) => self.say(format!("{e:#}"), false),
+                        }
+                    } else if path.starts_with("auto:") || path.starts_with("rule:") {
                         self.commit_list_edit(&path, buf.trim());
                     } else if matches!(schema::find(&path).map(|f| f.kind), Some(Kind::Bezier)) {
                         match motion::parse_bezier(buf.trim()) {
@@ -707,6 +714,7 @@ impl App {
             },
             Mode::Pick { target, title, items, mut filter, mut idx, current } => {
                 let n = filtered(&items, &filter).len();
+                let was = idx;
                 match k.code {
                     KeyCode::Esc => return,
                     KeyCode::Up => idx = idx.saturating_sub(1),
@@ -730,6 +738,14 @@ impl App {
                         return;
                     }
                     _ => {}
+                }
+                // seletor de sons: ouve o item destacado ao navegar (e o primeiro da lista filtrada ao digitar)
+                if let Target::Path(p) = &target {
+                    if matches!(schema::find(p).map(|f| f.kind), Some(Kind::Sound)) && (idx != was || matches!(k.code, KeyCode::Char(_) | KeyCode::Backspace)) {
+                        if let Some(name) = filtered(&items, &filter).get(idx) {
+                            sound::preview(name, self.s.sounds.volume);
+                        }
+                    }
                 }
                 self.mode = Mode::Pick { target, title, items, filter, idx, current };
             }
@@ -853,6 +869,10 @@ impl App {
                 // "(do pacote)" volta ao pacote; "<glifo>  nome" usa o glifo; texto digitado vale como está
                 let v = if chosen.starts_with("(do pacote)") { String::new() } else { chosen.split("  ").next().unwrap_or("").to_string() };
                 self.set(p, &v);
+            }
+            Target::Path(p) if matches!(schema::find(p).map(|f| f.kind), Some(Kind::Sound)) => {
+                let v = if chosen == sound::OFF_LABEL { "" } else { chosen };
+                self.set(p, v);
             }
             Target::Path(p) => self.set(p, chosen),
             Target::Wallpaper => {
@@ -1696,6 +1716,8 @@ impl App {
                 (format!("{n} itens · {} KB · mais antigo há {}", b / 1024, clip::age(old)), Style::new().fg(self.accent))
             }
             Kind::InstallFonts => ("Enter para instalar".into(), Style::new().fg(self.accent)),
+            Kind::AddSound => ("Enter para adicionar".into(), Style::new().fg(self.accent)),
+            Kind::Sound => (if v.trim().is_empty() { "(desligado)".to_string() } else { format!("♪ {v}") }, Style::new().fg(if v.trim().is_empty() { Color::DarkGray } else { self.accent })),
             Kind::Wallpaper => {
                 let cur = std::fs::read_to_string(paths::wallpaper_state()).ok().and_then(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string()));
                 (cur.unwrap_or_else(|| "(nenhum)".into()), Style::new().fg(self.accent))

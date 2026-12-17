@@ -383,6 +383,8 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
         put("tmux_term_kitty", if on { format!("shell {script}") } else { String::new() });
         put("tmux_term_ghostty", if on { format!("command = {script}") } else { String::new() });
     }
+    // som de notificação: o dunst chama este script (app, resumo, corpo, ícone, urgência) com cada notificação
+    put("dunst_sound", if s.sounds.enabled { format!("    script = \"{}\"", paths::root().join("scripts/notify-sound.sh").display()) } else { String::new() });
     put("dunst_origin", origin.into());
     put("dunst_offset", format!("({}, {})", s.notifications.offset_x, s.notifications.offset_y));
     let n = &s.notifications;

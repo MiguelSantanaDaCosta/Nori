@@ -43,6 +43,7 @@ fn executable(p: &std::path::Path) -> bool {
 
 /// Dispara os ganchos do evento. Nunca bloqueia nem falha: erro de um script não afeta o rice.
 pub fn run(event: &str, env: &[(&str, String)]) {
+    crate::sound::for_hook(event);
     for s in scripts(event) {
         if !executable(&s) {
             continue;

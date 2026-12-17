@@ -351,6 +351,7 @@ fn pid_file() -> std::path::PathBuf {
 /// Abre o menu; se já estiver aberto, fecha (o mesmo atalho abre e fecha).
 pub fn run() -> Result<()> {
     let s = Settings::load()?;
+    std::thread::spawn(|| crate::sound::event("power_menu"));
     unsafe {
         libc::setlocale(libc::LC_ALL, c"".as_ptr());
     }

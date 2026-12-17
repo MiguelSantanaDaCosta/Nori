@@ -5,6 +5,7 @@
 #   modos: calc · janelas · servidores · emoji · arquivos · web   (sem argumento abre nos apps)
 SERP="$HOME/.config/bspwm-serp"; S="$SERP/bin/serp"
 pkill -x rofi && exit 0
+"$S" sound play launcher >/dev/null 2>&1 &
 modi="drun"
 [ "$("$S" get launcher.calculator 2>/dev/null)" = true ] && modi+=",calc:$S calc rofi"
 if [ "$("$S" get launcher.extra_modes 2>/dev/null)" = true ]; then

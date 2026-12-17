@@ -946,6 +946,9 @@ pub fn run(o: &Opts) -> Result<()> {
         app.paint(app.full(), true, a0)?;
         // com o teclado capturado e o primeiro quadro na tela, o sistema já pode suspender (xss-lock -l espera por este fd)
         crate::lock::release_sleep_lock();
+        if !o.demo {
+            std::thread::spawn(|| crate::sound::event("lock"));
+        }
         if let Some(pid) = o.kill_pid {
             unsafe {
                 libc::kill(pid as i32, libc::SIGTERM);
@@ -1032,6 +1035,9 @@ pub fn run(o: &Opts) -> Result<()> {
         match res {
             Some((AuthRes::Ok, _)) => {
                 log_line("senha aceita: desbloqueando");
+                if !o.demo {
+                    crate::sound::event("unlock"); // o player continua tocando depois que o bloqueio fecha
+                }
                 app.internal_fails = 0;
                 app.ui.clear();
                 if o.fade_ms > 0.0 && !o.demo {
@@ -1047,6 +1053,9 @@ pub fn run(o: &Opts) -> Result<()> {
             }
             Some((AuthRes::Wrong, _)) => {
                 log_line("senha recusada pelo PAM");
+                if !o.demo {
+                    std::thread::spawn(|| crate::sound::event("wrong_password"));
+                }
                 app.internal_fails = 0;
                 app.auth_failed("Senha incorreta");
                 ui_dirty = true;
