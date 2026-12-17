@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Ícones da barra: pacotes prontos + substituição individual.
 use crate::config::Settings;
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Troca de wallpaper com dissolução (crossfade) direto no fundo (root) do X.
 //!
 //! As duas imagens são decodificadas e ajustadas a cada monitor ("preencher": cobre e corta no centro, como o `feh --bg-fill`)

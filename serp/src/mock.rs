@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Desktop em miniatura: mostra barra, gaps, bordas, transparência e cores das configurações.
 use crate::{config::Settings, palette::Palette};
 use ratatui::{buffer::Buffer, layout::Rect, style::Color, widgets::Widget};

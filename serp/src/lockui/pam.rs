@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Autenticação por PAM (libpam por FFI), igual ao i3lock: só `pam_authenticate` (o `pam_acct_mgmt` falha neste serviço
 //! mesmo com a senha certa, e foi isso que travou o bloqueio uma vez).
 //!

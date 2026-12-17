@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Tela de bloqueio própria do serp (relógio grande, data, avatar, campo de senha em pílula, chips de status e a iguana).
 //! Tudo em Rust: x11rb (janelas, captura de teclado/mouse), xkbcommon (teclas e acentos), cairo+pango (desenho) e PAM por FFI.
 //!

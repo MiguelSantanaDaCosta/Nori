@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Ganchos: scripts do usuário executados em eventos. Procura `hooks/<evento>` (arquivo) e
 //! `hooks/<evento>.d/*` (pasta), em ordem alfabética; cada um roda desacoplado e com limite de 15 s.
 use crate::paths;

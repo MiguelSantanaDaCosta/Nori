@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Equalizador de 10 bandas de verdade, em cima do PipeWire (`filter-chain` com filtros `bq_peaking`).
 //!
 //! Ligar o EQ sobe um processo `pipewire -c nori-eq.conf` que cria o sink virtual "Nori Equalizer"; ele vira a saída padrão e

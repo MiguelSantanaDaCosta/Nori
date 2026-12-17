@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! A barra some quando há uma janela em tela cheia no monitor dela.
 //!
 //! A barra do eww é uma janela `dock` com reserva de espaço (struts); desmapeá-la faria as janelas mudarem de layout. Então, em

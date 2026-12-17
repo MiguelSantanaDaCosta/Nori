@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Visão geral do tmux (Super+Alt+Tab): todas as sessões e janelas do tmux, cada janela com uma prévia do TEXTO do painel ativo,
 //! no mesmo estilo da visão geral dos workspaces (Super+Ctrl+Tab).
 //!

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # launcher.sh [modo]: apps (drun) e, com Ctrl+Tab, calculadora, janelas, ssh, emoji, arquivos e web.
 #   modos: calc · janelas · servidores · emoji · arquivos · web   (sem argumento abre nos apps)
 SERP="$HOME/.config/bspwm-serp"; S="$SERP/bin/serp"

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Aviso de bateria baixa: um processo leve (`serp battery watch`) que lê /sys a cada 30 s e avisa uma vez por nível
 //! (20 %, 10 %, 5 % por padrão) a cada descarga. A cada nível o aviso fica mais urgente; ao ligar o carregador, zera.
 use crate::{config::Settings, paths};

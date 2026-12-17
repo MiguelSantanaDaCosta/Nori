@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # CPU / RAM / disco / temperatura num JSON só (para o canvas).
 read -r _ u1 n1 s1 i1 w1 q1 sq1 st1 _ < /proc/stat
 sleep 0.5

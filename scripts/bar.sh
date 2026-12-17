@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # (re)inicia o eww deste rice: barra e canvas (widgets atrás das janelas), conforme as configurações.
 SERP="$HOME/.config/bspwm-serp"
 SERPBIN="$SERP/bin/serp"

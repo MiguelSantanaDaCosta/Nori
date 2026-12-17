@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 use crate::{config::Settings, paths};
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};

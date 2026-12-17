@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Perfis de desempenho/estilo (Super+Ctrl+P): estiloso, rápido, bateria e apresentação (mais "auto").
 //!
 //! O perfil NÃO mexe no seu `settings.toml`: ele é uma camada aplicada por cima das configurações só na hora de gerar os arquivos

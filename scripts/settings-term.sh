@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Terminal flutuante com o `serp` aberto, como um "toggle": 1ª vez abre, depois esconde/mostra (continua rodando).
 SERP="$HOME/.config/bspwm-serp"; S="$SERP/bin/serp"; CLASS=serp.settings   # com ponto: o ghostty ignora --class sem ponto (precisa ser um app-id válido)
 W=${SERP_TERM_W:-980}; H=${SERP_TERM_H:-620}

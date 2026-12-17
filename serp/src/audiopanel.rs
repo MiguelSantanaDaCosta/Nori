@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Painel de áudio (botão direito no volume da barra, `serp audio panel`): medidor circular de volume, mudo/±5 %, o dispositivo de
 //! saída e um EQUALIZADOR de 10 bandas de verdade (ver eq.rs) com espectro ao vivo atrás dos controles.
 //!

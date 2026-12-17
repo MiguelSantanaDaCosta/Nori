@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Menu de energia (Super+Shift+E, botão de energia da barra): bloquear, suspender, hibernar, encerrar a sessão, reiniciar e desligar,
 //! no mesmo estilo da central de controle (Super+C), com a Nori reagindo: dorme ao passar sobre suspender/desligar e fica brava
 //! quando você arma uma ação que fecha tudo.

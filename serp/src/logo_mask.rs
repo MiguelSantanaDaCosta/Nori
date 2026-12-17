@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Forma do logo do Arch Linux (95 x 90), extraída do ícone do simple-icons (CC0) e recortada. 1 = tinta.
 pub const W: usize = 95;
 pub const H: usize = 90;

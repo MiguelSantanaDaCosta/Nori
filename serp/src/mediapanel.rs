@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Painel do player (clique no título da faixa na barra): capa grande, título/artista/álbum, barra de progresso com busca,
 //! aleatório, anterior, play/pausa, próxima, repetir, volume do player e, havendo vários players, um chip para cada.
 //!

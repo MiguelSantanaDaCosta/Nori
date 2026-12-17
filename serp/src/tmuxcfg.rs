@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Suporte ao tmux: tema gerado com as cores do wallpaper, instalação segura no `tmux.conf` do usuário, sessão por terminal.
 //!
 //! Princípio: **nunca mexer no que o usuário já tem**. A instalação só ACRESCENTA, no fim do `tmux.conf`, um bloco de três linhas entre marcadores:

@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Título da janela em foco ({"t":"..."}); reemite quando o foco muda ou o título muda (aba do navegador etc.).
 # Sem jq: o JSON é montado aqui mesmo (um processo a menos por troca de janela = a barra acompanha na hora).
 last=""

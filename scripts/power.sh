@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Menu de energia: o painel do serp (com a Nori). Se ele não abrir, cai num menu simples em rofi.
 SERP="$HOME/.config/bspwm-serp"
 "$SERP/bin/serp" power && exit 0

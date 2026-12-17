@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Módulo de áudio (toggle de mudo, volume e status) para a barra e os atalhos de teclado.
 //! Baseado no `bspwm-audio` do Serpantinum.
 //!

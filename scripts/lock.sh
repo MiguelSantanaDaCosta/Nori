@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Bloqueio temático (wallpaper desfocado + relógio). Fica em primeiro plano: o xss-lock precisa disso.
 # Se o i3lock-color ou o serp falharem, cai na cor sólida do tema (nunca deixa a tela sem bloqueio).
 SERP="$HOME/.config/bspwm-serp"

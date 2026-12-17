@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 #![recursion_limit = "1024"]
 mod apply;
 mod barfs;

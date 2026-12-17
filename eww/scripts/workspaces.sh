@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Emite o estado dos workspaces 1-10 a cada evento do bspwm. Sem jq e com 2 chamadas ao bspc: a barra
 # precisa acompanhar a troca na hora (cada processo a mais atrasava o destaque).
 emit() {

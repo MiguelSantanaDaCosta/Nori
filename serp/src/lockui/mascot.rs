@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Mascote da tela de bloqueio: a iguana albina pastel (port do código egui original).
 //!
 //! Coluna de 20 segmentos que segue a cabeça, quatro patas articuladas com passos alternados, cabeça esculpida com olhos que

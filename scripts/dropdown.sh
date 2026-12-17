@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # Terminal suspenso (estilo Quake): um atalho faz ele descer do topo e subir de novo; o terminal continua rodando escondido.
 #   1ª vez abre · de novo esconde · escondido/em outro workspace: traz para o atual
 # Largura e altura: NORI_DROP_W (padrão 100%) e NORI_DROP_H (padrão 45%) do monitor em foco.

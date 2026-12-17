@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 use crate::{config::Settings, keybinds, palette::Palette, paths};
 use anyhow::{Result, bail};
 use std::collections::BTreeMap;

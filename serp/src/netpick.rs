@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Seletores de Wi-Fi e de Bluetooth (clique no ícone da barra, ou o "›" do cartão na central de controle).
 //!
 //! Wi-Fi: redes ao alcance com sinal e cadeado, conectar com um clique (redes salvas e abertas na hora; as novas pedem a senha

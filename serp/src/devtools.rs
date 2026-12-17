@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Ferramentas para programadores: estado do git do terminal em foco, containers, portas abertas,
 //! VPN/proxy, discos removíveis e monitor de recursos. Cada uma tem (1) um resumo para a barra
 //! (`serp dev bar`, JSON) e (2) um menu em rofi (`serp dev menu <tipo>`).

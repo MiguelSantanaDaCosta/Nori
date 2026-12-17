@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Animações de janelas para o picom: gera os `animations = (...)` a partir das configurações.
 //! Sintaxe de referência: picom(1), seção ANIMATIONS (gatilhos, variáveis de saída e de contexto).
 use crate::config::{Motion, Settings};

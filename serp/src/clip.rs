@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Histórico do clipboard (Super+V): daemon que guarda texto e imagens, com expiração por idade,
 //! e um seletor em lista (rofi). Dados em ~/.local/share/bspwm-serp/clipboard (somente o usuário lê).
 use crate::{config::Settings, paths};

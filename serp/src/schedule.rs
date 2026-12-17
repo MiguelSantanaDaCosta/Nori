@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Tema por horário: claro de dia, escuro à noite, com wallpaper (arquivo ou pasta) e luz noturna por período.
 //!
 //! Como no perfil de desempenho, o `settings.toml` não muda: o período vira uma camada por cima das configurações na hora de gerar

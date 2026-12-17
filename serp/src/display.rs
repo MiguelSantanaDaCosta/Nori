@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Monitores e projetores: detecção (xrandr), layout, escala, rotação, espelhamento e hotplug.
 use crate::{config::MonitorCfg, config::Settings, paths};
 use anyhow::{Context, Result, bail};

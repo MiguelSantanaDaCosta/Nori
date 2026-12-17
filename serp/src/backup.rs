@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Backups automáticos do settings.toml: toda gravação que muda o arquivo guarda a versão anterior.
 use crate::{config::Settings, paths};
 use anyhow::{Context, Result, bail};

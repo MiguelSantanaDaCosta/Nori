@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Notificações e estado de "não incomodar": `serp dnd`, histórico em rofi (`serp notif history`) e `serp caffeine`.
 use crate::paths;
 use anyhow::{Context, Result, bail};

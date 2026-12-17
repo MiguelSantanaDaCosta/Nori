@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 // GERADO a partir do glyphnames.json oficial do Nerd Fonts — nomes reais.
 pub const CATALOG: &[(&str, &[(&str, &str)])] = &[
     ("settings", &[

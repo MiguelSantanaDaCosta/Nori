@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Qual picom está instalado? O `rules:` e os scripts de animação (`animations = ({ triggers = ... })`)
 //! só existem no picom v12+ (`extra/picom`). O fork `picom-ftlabs-git` não os entende e IGNORA a
 //! configuração em silêncio; por isso o serp gera um arquivo diferente para cada um.

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Central de controle (Super+C): painel no canto superior direito com mídia (capa), atalhos (Wi-Fi, Bluetooth, não perturbe,
 //! caffeine, luz noturna, perfil de energia), volume geral, brilho e volume por aplicativo.
 //!

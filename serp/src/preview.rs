@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Previews com imagem (fonte e wallpaper), renderizados em uma thread de fundo.
 use crate::{config::Settings, palette, paths};
 use anyhow::{Context, Result, bail};

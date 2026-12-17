@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Seletor de wallpapers do serp (Super+W): grade de miniaturas, busca, modo de comandos com `:` e sugestões, playlist, favoritos.
 //! Inspirado no wallpaper-selector do Aino-Chan (Quickshell/Wayland), refeito para o X11 do bspwm: x11rb + cairo/pango + xkbcommon.
 //!

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Autostart e regras por aplicativo: validação, formato de edição e geração de scripts/regras.
 use crate::config::{Rule, Settings};
 use anyhow::{Result, bail};

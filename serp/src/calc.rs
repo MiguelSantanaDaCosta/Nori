@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Calculadora do launcher: modo "script" do rofi (`serp calc rofi`) com histórico. Usa o `qalc` (unidades, moedas,
 //! funções) quando existe e, senão, um avaliador próprio (+ - * / ^ % parênteses, pi, e, sqrt, sin, cos, tan, ln, log, abs).
 use anyhow::{Result, anyhow, bail};

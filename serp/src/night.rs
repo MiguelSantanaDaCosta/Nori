@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Modo noturno (filtro de luz azul). Usa o redshift como motor: horário fixo, transição suave
 //! e temperatura/brilho configuráveis, sem precisar de localização.
 use crate::{config::Settings, paths};

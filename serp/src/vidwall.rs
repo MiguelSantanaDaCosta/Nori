@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Wallpaper animado (mp4/mkv/webm/gif): um `xwinwrap` por monitor, com o `mpv` desenhando dentro, numa janela do tipo
 //! "desktop" (fica abaixo de tudo e o bspwm não a gerencia). A paleta (matugen), o bloqueio e as prévias usam um quadro
 //! estático extraído do vídeo (`thumb`), então o resto do rice trata o vídeo como uma imagem.

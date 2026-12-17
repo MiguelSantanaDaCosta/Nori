@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Visão geral dos workspaces (estilo GNOME/Hyprland): uma grade com todos os workspaces do monitor, cada um mostrando as janelas
 //! nas posições reais, com miniaturas, e arrastar e soltar de janelas entre workspaces.
 //!

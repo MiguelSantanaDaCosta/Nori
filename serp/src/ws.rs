@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Troca de workspace com direção (estilo Hyprland): marca as janelas com `_PICOM_SLIDE`
 //! (1 = avançando, 2 = voltando) antes de trocar, para o picom animar na direção certa (ver motion.rs).
 use crate::config::Settings;

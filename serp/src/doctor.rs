@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! `serp doctor` (diagnóstico), `serp safe-boot` (recuperação do settings.toml no login)
 //! e `serp export/import` (levar o rice para outra máquina).
 use crate::{backup, config::Settings, paths};

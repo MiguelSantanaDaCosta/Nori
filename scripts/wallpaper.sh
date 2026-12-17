@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # ImageMagick 6 (Debian/Ubuntu antigos) só tem `convert`
 command -v magick >/dev/null 2>&1 || magick() { convert "$@"; }
 # wallpaper.sh restore | pick   (a lógica de tema vive no `serp`)

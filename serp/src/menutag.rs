@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! `serp menu-tag`: marca menus de contexto com a borda mais próxima do cursor (`_PICOM_ROLL` = "d" ou "u"), para o
 //! picom v13 escolher se o menu se desenrola para baixo ou para cima (ver `motion::menu_roll_rule`).
 //!

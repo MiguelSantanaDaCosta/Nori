@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Histórico do clipboard (Super+V), no estilo do Serpantinum: busca no topo com botão "Limpar", seções "Fixados" e "Recentes",
 //! cartões com ícone do tipo ou miniatura da imagem, 2 linhas de texto, botões de fixar e apagar, e expansão do item (Tab).
 //!

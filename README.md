@@ -500,3 +500,7 @@ Cada pasta tem um `README.md`. Para compilar à mão: `cd serp && cargo build --
 
 > O comando e as pastas ainda usam o nome `serp` / `bspwm-serp` por dentro (são os mesmos programas de sempre);
 > o projeto, o repositório e a mascote se chamam **Nori**.
+
+## Licença
+
+[MIT](LICENSE). O Nori foi inspirado no Serpantinum (ilyamiro), que é AGPL-3.0; veja [NOTICE.md](NOTICE.md).

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 use crate::{
     apply, clip,
     config::{AutoEntry, MonitorCfg, Settings},

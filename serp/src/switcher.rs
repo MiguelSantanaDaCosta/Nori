@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Alt+Tab com prévias das janelas (`serp switcher`): uma faixa de cartões com a miniatura de cada janela, na ordem de uso.
 //!
 //! O atalho (sxhkd: `alt + Tab`) roda este programa com o Alt ainda apertado. Ele captura o teclado e: Tab/Shift+Tab/setas

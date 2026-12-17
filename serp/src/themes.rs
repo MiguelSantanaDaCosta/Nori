@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Tema em todas as ferramentas: nvim, VS Code, Qt (qt5ct/qt6ct) e GTK/navegadores (claro/escuro),
 //! mais as fontes de código (ligaduras). Tudo derivado da mesma paleta do `serp apply`.
 use crate::{config::Settings, palette::Palette, paths};

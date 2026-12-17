@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 use std::path::PathBuf;
 
 /// Raiz do rice (padrão ~/.config/bspwm-serp, sobrescrevível com SERP_DIR).

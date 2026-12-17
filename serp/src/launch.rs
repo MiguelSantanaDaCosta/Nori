@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Modos extras do launcher (rofi, protocolo de "script mode"): janelas abertas, servidores SSH, emoji, arquivos e busca na web.
 //! `serp launch <modo>` sem argumento lista as linhas; com argumento (a linha escolhida ou o texto digitado) executa e, se não
 //! imprimir nada, o rofi fecha. As contas e conversões de unidades continuam no modo `calc` (qalc: "10 km to mi").

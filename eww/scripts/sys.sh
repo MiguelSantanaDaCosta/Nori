@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 Nori contributors
 # rede / bluetooth / bateria num JSON só.
 net=off; sig=0
 nmcli -t -f TYPE,STATE dev 2>/dev/null | grep -q '^wifi:connected' && net=wifi

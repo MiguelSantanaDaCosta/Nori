@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! Bloqueio de tela temático (i3lock-color): wallpaper desfocado e escurecido, relógio, data e anel com as cores da paleta.
 //! `serp lock` roda o i3lock em primeiro plano (o `xss-lock` precisa disso). Sem i3lock-color, o `lock.sh` cai na cor sólida.
 use crate::{config::Settings, palette::Palette, paths};

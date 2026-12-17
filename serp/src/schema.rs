@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 use crate::config::Settings;
 use std::collections::BTreeSet;
 use std::process::Command;

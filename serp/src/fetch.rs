@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// Copyright (c) 2026 Nori contributors
 //! `serp fetch` (ou `nori fetch`): o seu "fastfetch", com o logo do Arch girando em 3D feito só de letras e números.
 //!
 //! O logo é uma nuvem de pontos tirada da forma do símbolo (src/logo_mask.rs), extrudada, girada, projetada com perspectiva e
