@@ -41,7 +41,6 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 NORI="$HOME/.config/bspwm-serp"          # a raiz que o serp procura por padrão (SERP_DIR muda isso)
 TS="$(date +%Y%m%d-%H%M%S)"
-BK="$HOME/.config/bspwm-serp-backup-$TS"
 DRY=0 YES=0 DEPS=0 CHECK=0 BUILD=1 UNINSTALL=0 LIST=0
 MODULES=()
 # todos os módulos que este instalador sabe instalar (o --update compara esta lista com a da versão nova para achar os novos)
@@ -348,108 +347,313 @@ install_deps() {
 
 # ───────────────────────── etapas ─────────────────────────
 # ── instalação reversível ──────────────────────────────────────────────────────
-# Tudo o que o instalador cria fica registrado em ~/.local/state/bspwm-serp/install.manifest (tipo, caminho, destino, backup).
-# A remoção só desfaz o que o manifesto prova ser do Nori; o que mudou depois (link trocado, arquivo editado) é preservado e relatado.
-# Se uma etapa falha, as mudanças DESTA execução são desfeitas (JOURNAL), sem tocar no resto.
+# Tudo o que o instalador cria fica registrado em ~/.local/state/bspwm-serp/install.manifest (formato 2: cabeçalho "# nori-manifest v2",
+# campos em base64; os registros antigos — link, line, module em texto puro — continuam sendo lidos). A remoção só desfaz o que o
+# manifesto prova ser do Nori; o que mudou depois (link trocado, arquivo editado) é preservado e relatado.
+#   link2 <caminho> <destino> <backup> created|kept   created = o Nori criou (e remove); kept = já existia igual (nunca é removido)
+#   line2 <arquivo> <trecho> <deslocamento> <sha-antes> <sem-LF> <novo> <pasta-nova> <backup>   o trecho EXATO acrescentado
+# Se uma etapa falha, as mudanças DESTA execução são desfeitas pelo diário (JOURNAL, também gravado em disco: se o processo morrer, a
+# próxima execução desfaz o que ficou). Uma trava impede duas execuções ao mesmo tempo. Nada é restaurado à força sobre o que o
+# usuário alterou depois.
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/bspwm-serp"
 MAN="$STATE/install.manifest"
+LOCKD="$STATE/install.lock"
+JFILE="$STATE/install.journal.$$"
+MAN_VERSION=2
 JOURNAL=()
-MAN0="$(stat -c%s "$MAN" 2>/dev/null || echo 0)"
+CLEAN=()              # pastas temporárias a apagar na saída
+LOCK_OWNED=0
+MAN0=0
+BKR=""                # pasta de backup DESTA execução (exclusiva, só do dono); criada quando algo precisa ser guardado
 TAB=$'\t'
-man_add() { [ "$DRY" = 1 ] && return 0; mkdir -p "$STATE"; printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-}" >> "$MAN"; }
+
+# campos do manifesto/diário: base64 numa linha só ("-" = vazio), para caminhos com espaço, tabulação ou quebra de linha
+b64() { if [ -z "$1" ]; then printf -- '-'; else printf '%s' "$1" | base64 -w0; fi; }
+dec() { # dec VAR campo → VAR recebe o texto original (inclusive quebras de linha finais)
+  if [ "$2" = "-" ] || [ -z "$2" ]; then printf -v "$1" '%s' ""; return 0; fi
+  local _t; _t="$(printf '%s' "$2" | base64 -d 2>/dev/null; printf x)"; printf -v "$1" '%s' "${_t%x}"
+}
+
+man_add() { # tipo campo… → uma linha no manifesto (≠0 se não gravou)
+  [ "$DRY" = 1 ] && return 0
+  mkdir -p "$STATE" || return 1
+  [ -f "$MAN" ] || printf '# nori-manifest v%s\n' "$MAN_VERSION" >> "$MAN" || return 1
+  local line="$1" f; shift
+  for f in "$@"; do line+="$TAB$f"; done
+  printf '%s\n' "$line" >> "$MAN"
+}
 man_has() { [ -f "$MAN" ] && awk -F'\t' -v k="$1" -v p="$2" '$1==k && $2==p {f=1} END {exit !f}' "$MAN"; }
-
-# tira UMA linha exata de um arquivo (e a linha em branco que a instalação pôs antes dela), preservando permissões
-remove_line() {
-  local f="$1" text="$2" t; [ -f "$f" ] || return 0
-  t="$(mktemp)"
-  awk -v text="$text" '{ if ($0 == text) { if (n>0 && buf[n]=="") n--; skip=1; next } n++; buf[n]=$0 } END { for (i=1;i<=n;i++) print buf[i] }' "$f" > "$t"
-  cat "$t" > "$f"; rm -f "$t"
+# o Nori CRIOU este link (registro legado "link" ou "link2 … created")?
+man_owns_link() {
+  [ -f "$MAN" ] || return 1
+  local e; e="$(b64 "$1")"
+  awk -F'\t' -v p="$1" -v e="$e" '($1=="link" && $2==p) || ($1=="link2" && $2==e && $5=="created") {f=1} END {exit !f}' "$MAN"
 }
 
-# arquivo que o instalador CRIOU (não existia): se ficou vazio depois de tirar a linha, some (e a pasta, se vazia)
-drop_if_new() {
-  [ "$2" = "novo" ] && [ -f "$1" ] && ! grep -q '[^[:space:]]' "$1" && { rm -f "$1"; rmdir "$(dirname "$1")" 2>/dev/null; } || true
+jr_add() { # tipo campo… → desfazível; gravado em disco ANTES da mudança (o desfazer é idempotente e confere o estado)
+  local line="$1" f; shift
+  for f in "$@"; do line+="$TAB$f"; done
+  JOURNAL+=("$line")
+  [ "$DRY" = 1 ] && return 0
+  mkdir -p "$STATE" || return 1
+  [ -f "$JFILE" ] || printf 'man0\t%s\n' "$MAN0" > "$JFILE" || return 1
+  printf '%s\n' "$line" >> "$JFILE"
 }
 
+# pasta de backup exclusiva desta execução (0700): o carimbo em segundos não basta para ser único
+bk_dir() {
+  [ -n "$BKR" ] && return 0
+  mkdir -p "$HOME/.config" || return 1
+  BKR="$(umask 077; mktemp -d "$HOME/.config/bspwm-serp-backup-$TS-XXXXXX")" || { err "não consegui criar a pasta de backup em $HOME/.config"; return 1; }
+  chmod 700 "$BKR" || return 1
+}
+bk_name() { # bk_name <caminho> → BKNAME = caminho livre dentro da pasta de backup
+  local base n=0; base="$BKR/$(printf '%s' "$1" | tr '/\n' '__')"; BKNAME="$base"
+  while [ -e "$BKNAME" ] || [ -L "$BKNAME" ]; do n=$((n + 1)); BKNAME="$base.$n"; done
+}
+
+# ── desfazer uma linha acrescentada (ver append_once) ──────────────────────────
+# Restaura o arquivo ao que era: se nada mudou depois, devolve os bytes originais; se há edições suas depois, tira só o trecho
+# comprovado; se não dá para ter certeza (trecho repetido), preserva o arquivo. Devolve 0 (feito / nada a fazer) ou 2 (preservado).
+line_unapply() { # $1=caminho(b64) $2=trecho(b64) $3=deslocamento $4=sha-antes $5=sem-LF $6=arquivo-novo $7=pasta-nova $8=quieto
+  local path blk pos="$3" sha="$4" nolf="$5" created="$6" dirnew="$7" quiet="${8:-}" real size L bf="" res="" text pre
+  dec path "$1"; dec blk "$2"
+  [ -f "$path" ] || { [ -n "$quiet" ] || say "  (não encontrei $path: nada a desfazer)"; return 0; }
+  real="$(readlink -f -- "$path")"
+  bf="$(mktemp)" || return 1; printf '%s' "$blk" > "$bf"
+  L="$(stat -c%s -- "$bf")"; size="$(stat -c%s -- "$real")"
+  text="${blk#?}"; text="${text%?}"
+  pre=0
+  if [ "$size" -ge "$pos" ] && [ "$(head -c "$pos" -- "$real" | sha256sum | cut -d' ' -f1)" = "$sha" ]; then pre=1; fi
+  res="$(mktemp "$(dirname "$real")/.nori-tmp.XXXXXX")" || { rm -f "$bf"; return 1; }
+  local rc=0 done_=0
+  if [ "$pre" = 1 ] && [ "$size" -eq $((pos + L)) ] && tail -c "$L" -- "$real" | cmp -s - "$bf"; then
+    # nada mudou depois: devolve exatamente o original
+    if [ "$created" = 1 ]; then
+      rm -f -- "$real" "$res"; [ "$dirnew" = 1 ] && rmdir "$(dirname "$real")" 2>/dev/null
+    else
+      cp -p -- "$real" "$res" && head -c "$pos" -- "$real" > "$res" && [ "$(sha256sum < "$res" | cut -d' ' -f1)" = "$sha" ] && mv -f -- "$res" "$real" || rc=1
+    fi
+    done_=1
+  elif [ "$pre" = 1 ] && [ "$size" -gt $((pos + L)) ] && tail -c +$((pos + 1)) -- "$real" | head -c "$L" | cmp -s - "$bf"; then
+    # o trecho está onde foi posto e você escreveu depois dele: tira só ele
+    if cp -p -- "$real" "$res" && { head -c "$pos" -- "$real"; [ "$nolf" = 1 ] && printf '\n'; tail -c +$((pos + L + 1)) -- "$real"; } > "$res"; then mv -f -- "$res" "$real" || rc=1; else rc=1; fi
+    done_=1
+  fi
+  if [ "$done_" = 0 ]; then
+    # você editou o começo do arquivo: só dá para agir se a linha do Nori aparece UMA vez
+    local n ln prev
+    n="$(grep -c -x -F --binary-files=text -- "$text" "$real" || true)"
+    if [ "$n" = 0 ]; then
+      [ -n "$quiet" ] || say "  (a linha do Nori já não está em $path)"
+    elif [ "$n" = 1 ] && [ "$size" -ge "$L" ] && tail -c "$L" -- "$real" | cmp -s - "$bf"; then
+      # a única ocorrência é o trecho inteiro no fim do arquivo (você mexeu só no começo): tira exatamente ele
+      if cp -p -- "$real" "$res" && head -c $((size - L)) -- "$real" > "$res"; then
+        if [ "$created" = 1 ] && ! grep -q '[^[:space:]]' "$res"; then rm -f -- "$real" "$res"; [ "$dirnew" = 1 ] && rmdir "$(dirname "$real")" 2>/dev/null; else mv -f -- "$res" "$real" || rc=1; fi
+      else rc=1; fi
+    elif [ "$n" = 1 ]; then
+      ln="$(grep -n -x -F --binary-files=text -- "$text" "$real" | head -1 | cut -d: -f1)"
+      prev=""; [ "$ln" -gt 1 ] && prev="$(sed -n "$((ln - 1))p" -- "$real")"
+      if cp -p -- "$real" "$res"; then
+        if [ "$ln" -gt 1 ] && [ -z "$prev" ] && [ "$nolf" != 1 ]; then sed "$((ln - 1)),${ln}d" -- "$real" > "$res"; else sed "${ln}d" -- "$real" > "$res"; fi
+        if [ "$created" = 1 ] && ! grep -q '[^[:space:]]' "$res"; then rm -f -- "$real" "$res"; [ "$dirnew" = 1 ] && rmdir "$(dirname "$real")" 2>/dev/null; else mv -f -- "$res" "$real" || rc=1; fi
+      else rc=1; fi
+    else
+      warn "preservado: $path tem a linha do Nori $n vezes e foi editado; remova à mão a que foi acrescentada pelo instalador (a última do bloco que ele pôs): $text"
+      rc=2
+    fi
+  fi
+  rm -f -- "$bf" "$res" 2>/dev/null
+  return "$rc"
+}
+
+# desfaz o diário (do fim para o começo). Cada passo confere o estado antes: nunca sobrescreve o que o usuário mudou.
 rollback() {
+  local i k a b c d e f g p t had_e=0
+  case $- in *e*) had_e=1 ;; esac
   set +e
-  local i k a b c
-  for ((i=${#JOURNAL[@]}-1; i>=0; i--)); do
-    IFS="$TAB" read -r k a b c <<<"${JOURNAL[$i]}"
+  for ((i = ${#JOURNAL[@]} - 1; i >= 0; i--)); do
+    IFS="$TAB" read -r k a b c d e f g <<<"${JOURNAL[$i]}"
     case "$k" in
-      link) [ -L "$a" ] && rm -f "$a" ;;
-      mv)   [ -e "$b" ] || [ -L "$b" ] || mv "$a" "$b" ;;
-      line) remove_line "$a" "$b"; drop_if_new "$a" "$c" ;;
+      link) dec p "$a"; dec t "$b"; [ -L "$p" ] && [ "$(readlink "$p")" = "$t" ] && rm -f -- "$p" ;;
+      mv)   dec p "$a"; dec t "$b"   # p = backup, t = lugar original
+            if [ -e "$p" ] || [ -L "$p" ]; then
+              if [ -e "$t" ] || [ -L "$t" ]; then warn "não restaurei $t: já existe algo ali (o original está em $p)"; else mv -- "$p" "$t"; fi
+            fi ;;
+      line) line_unapply "$a" "$b" "$c" "$d" "$e" "$f" "$g" quieto ;;
     esac
   done
-  [ -f "$MAN" ] && truncate -s "$MAN0" "$MAN" 2>/dev/null || true
+  if [ -f "$MAN" ]; then if [ "${MAN0:-0}" -eq 0 ]; then rm -f "$MAN"; else truncate -s "$MAN0" "$MAN" 2>/dev/null; fi; fi
+  JOURNAL=()
+  [ "$had_e" = 1 ] && set -e
+  return 0
 }
-# shellcheck disable=SC2154  # rc é atribuído dentro do próprio trap
-trap 'rc=$?; if [ "$rc" -ne 0 ] && [ "$DRY" = 0 ] && [ "${#JOURNAL[@]}" -gt 0 ]; then err "falhou (código $rc): desfazendo as mudanças desta execução"; rollback; fi' EXIT
 
-# cria o link CAMINHO → ALVO; se já existe outra coisa ali (arquivo, pasta, link de outro programa, link quebrado), guarda no backup ANTES
+# execução anterior que morreu no meio (SIGKILL, queda de energia): desfaz o que ela deixou, com a mesma conferência de estado
+recover_journals() {
+  local j pid m0
+  for j in "$STATE"/install.journal.*; do
+    [ -f "$j" ] || continue
+    pid="${j##*.}"; kill -0 "$pid" 2>/dev/null && continue        # de uma execução ainda viva
+    warn "encontrei uma execução INTERROMPIDA do instalador ($(basename "$j")): desfazendo o que ficou pela metade"
+    m0="$(sed -n 's/^man0\t//p' "$j" | head -1)"
+    mapfile -t JOURNAL < <(grep -v '^man0' "$j" || true)
+    MAN0="${m0:-$MAN0}"; rollback; MAN0="$(stat -c%s "$MAN" 2>/dev/null || echo 0)"
+    rm -f "$j"; ok "execução interrompida desfeita"
+  done
+  JOURNAL=()
+}
+
+# trava: uma execução que escreve por vez. O filho do próprio instalador (ex.: instalar módulo novo na atualização) herda a do pai.
+acquire_lock() {
+  [ "$DRY" = 1 ] && return 0
+  if [ -n "${NORI_LOCK_PID:-}" ] && [ "$(cat "$LOCKD/pid" 2>/dev/null)" = "$NORI_LOCK_PID" ] && kill -0 "$NORI_LOCK_PID" 2>/dev/null; then return 0; fi
+  mkdir -p "$STATE" || { err "não consegui criar $STATE"; return 1; }
+  local tries=0 old
+  while ! mkdir "$LOCKD" 2>/dev/null; do
+    old="$(cat "$LOCKD/pid" 2>/dev/null || true)"
+    if [ -n "$old" ] && kill -0 "$old" 2>/dev/null && [[ "$(tr "\0" " " < "/proc/$old/cmdline" 2>/dev/null)" == *install* ]]; then
+      err "outra execução do instalador está em andamento (PID $old): espere terminar. Se não houver nenhuma, apague $LOCKD"
+      return 1
+    fi
+    tries=$((tries + 1))
+    [ "$tries" -gt 4 ] && { err "não consegui obter a trava em $LOCKD (apague a pasta se nenhuma execução estiver rodando)"; return 1; }
+    if [ -z "$old" ] && [ "$tries" -le 1 ]; then sleep 0.3; continue; fi   # a outra execução acabou de criar a trava e ainda vai gravar o PID
+    rm -f "$LOCKD/pid"; rmdir "$LOCKD" 2>/dev/null || true               # trava de processo que já morreu
+  done
+  echo $$ > "$LOCKD/pid" || return 1
+  LOCK_OWNED=1; export NORI_LOCK_PID=$$
+  MAN0="$(stat -c%s "$MAN" 2>/dev/null || echo 0)"
+  recover_journals
+}
+
+on_exit() {
+  local rc=$? d
+  set +e
+  trap - EXIT
+  if [ "$rc" -ne 0 ] && [ "$DRY" = 0 ] && [ "${#JOURNAL[@]}" -gt 0 ]; then err "falhou (código $rc): desfazendo as mudanças desta execução"; rollback; fi
+  [ "$DRY" = 0 ] && rm -f "$JFILE"
+  for d in "${CLEAN[@]}"; do [ -n "$d" ] && rm -rf -- "$d"; done
+  if [ "$LOCK_OWNED" = 1 ]; then rm -f "$LOCKD/pid"; rmdir "$LOCKD" 2>/dev/null; fi
+  return 0
+}
+trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
+# link atômico: cria ao lado e troca de nome (sem janela em que o caminho não existe)
+atomic_link() { # alvo caminho
+  local tmp="$2.nori-tmp.$$"
+  ln -s -- "$1" "$tmp" && mv -T -f -- "$tmp" "$2"
+}
+
+# cria o link CAMINHO → ALVO; se já existe outra coisa ali (arquivo, pasta, link de outro programa, link quebrado), guarda no backup ANTES.
+# Um link que já existia igual NÃO passa a ser do Nori (a remoção não o apaga).
 safe_link() {
   local target="$1" path="$2" bkp=""
   if [ -L "$path" ] && [ "$(readlink "$path")" = "$target" ]; then
-    say "  já está: $path"; man_has link "$path" || man_add link "$path" "$target" ""; return 0
+    say "  já está: $path"
+    man_owns_link "$path" || man_add link2 "$(b64 "$path")" "$(b64 "$target")" - kept || return 1
+    return 0
   fi
   if [ -e "$path" ] || [ -L "$path" ]; then
-    bkp="$BK/$(echo "$path" | tr / _)"
-    run mkdir -p "$BK"; run mv "$path" "$bkp"; JOURNAL+=("mv${TAB}$bkp${TAB}$path")
-    say "  backup: $path → $bkp"
+    if [ "$DRY" = 1 ]; then say "  [dry-run] backup de $path"; else
+      bk_dir || return 1; bk_name "$path"; bkp="$BKNAME"
+      jr_add mv "$(b64 "$bkp")" "$(b64 "$path")" || return 1
+      mv -- "$path" "$bkp" || { err "não consegui guardar $path em $bkp"; return 1; }
+      say "  backup: $path → $bkp"
+    fi
   fi
-  run mkdir -p "$(dirname "$path")"
-  run ln -s "$target" "$path"; JOURNAL+=("link${TAB}$path")
-  man_add link "$path" "$target" "$bkp"
+  run mkdir -p "$(dirname "$path")" || return 1
+  jr_add link "$(b64 "$path")" "$(b64 "$target")" || return 1
+  run ln -s "$target" "$path" || return 1
+  man_add link2 "$(b64 "$path")" "$(b64 "$target")" "$(b64 "$bkp")" created || return 1
 }
 
-append_once() {
-  grep -qxF "$2" "$1" 2>/dev/null && { say "  já está: $1"; return 0; }
-  run mkdir -p "$(dirname "$1")" "$BK"
-  [ -f "$1" ] && run cp -n "$1" "$BK/$(echo "$1" | tr / _)" || true
-  local created=""; [ -e "$1" ] || created="novo"
-  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s acrescentar em %s: %s\n' "$D" "$Z" "$1" "$2"; else printf '\n%s\n' "$2" >> "$1"; JOURNAL+=("line${TAB}$1${TAB}$2${TAB}$created"); man_add line "$1" "$2" "$created"; fi
-  ok "$1"
+# acrescenta UMA linha no fim do arquivo (kitty, ghostty). Backup verificado ANTES; escrita numa cópia e troca atômica; o trecho exato
+# (separador incluso) vai para o manifesto, para a remoção devolver os mesmos bytes.
+append_once() { # arquivo linha
+  local f="$1" text="$2" real dir dirnew=0 created=0 nolf=0 pos=0 sha tmp block bkp="" m
+  if grep -qxF -- "$text" "$f" 2>/dev/null; then say "  já está: $f"; return 0; fi
+  if [ "$DRY" = 1 ]; then printf '%s[dry-run]%s acrescentar em %s: %s\n' "$D" "$Z" "$f" "$text"; return 0; fi
+  real="$f"
+  if [ -L "$f" ]; then
+    real="$(readlink -f -- "$f")"
+    if [ ! -f "$real" ] || [ ! -w "$real" ]; then err "$f é um link simbólico para $real, que não existe ou não pode ser alterado: não mexi em nada"; return 1; fi
+    warn "$f é um link simbólico: a linha entra no arquivo de destino ($real)"
+  elif [ -e "$f" ] && [ ! -f "$f" ]; then
+    err "$f existe mas não é um arquivo comum: não mexi em nada"; return 1
+  fi
+  dir="$(dirname -- "$real")"
+  [ -d "$dir" ] || { mkdir -p "$dir" || return 1; dirnew=1; }
+  block=$'\n'"$text"$'\n'
+  tmp="$(mktemp "$dir/.nori-tmp.XXXXXX")" || { err "não consegui criar um arquivo temporário em $dir"; return 1; }
+  if [ -e "$real" ]; then
+    bk_dir || { rm -f "$tmp"; return 1; }; bk_name "$real"; bkp="$BKNAME"
+    if ! cp -p -- "$real" "$bkp"; then err "não consegui copiar o backup de $real para $bkp: nada foi alterado"; rm -f "$tmp" "$bkp"; return 1; fi
+    if ! cmp -s -- "$real" "$bkp"; then err "o backup de $real não confere com o original: nada foi alterado"; rm -f "$tmp" "$bkp"; return 1; fi
+    pos="$(stat -c%s -- "$real")"; sha="$(sha256sum < "$real" | cut -d' ' -f1)"
+    if [ "$pos" -gt 0 ] && [ "$(tail -c1 -- "$real" | od -An -tx1 | tr -d ' \n')" != 0a ]; then nolf=1; fi
+    if ! cp -p -- "$real" "$tmp" || ! printf '%s' "$block" >> "$tmp" || ! cmp -s -n "$pos" -- "$real" "$tmp"; then err "não consegui preparar a nova versão de $real: nada foi alterado"; rm -f "$tmp"; return 1; fi
+  else
+    created=1; sha="$(printf '' | sha256sum | cut -d' ' -f1)"
+    m="$(printf '%o' $((0666 & ~$(umask))))"
+    if ! printf '%s' "$block" > "$tmp" || ! chmod "$m" "$tmp"; then err "não consegui preparar $real"; rm -f "$tmp"; return 1; fi
+  fi
+  jr_add line "$(b64 "$f")" "$(b64 "$block")" "$pos" "$sha" "$nolf" "$created" "$dirnew" || { rm -f "$tmp"; return 1; }
+  mv -f -- "$tmp" "$real" || { err "não consegui gravar $real"; rm -f "$tmp"; return 1; }
+  man_add line2 "$(b64 "$f")" "$(b64 "$block")" "$pos" "$sha" "$nolf" "$created" "$dirnew" "$(b64 "$bkp")" || { err "não consegui registrar a alteração no manifesto"; return 1; }
+  ok "$f"
 }
 
 # o serp procura o rice em ~/.config/bspwm-serp: se o repositório foi clonado em outro lugar, liga para lá
 ensure_home() {
   step "Pasta do projeto"
-  if [ "$HERE" = "$NORI" ]; then ok "$NORI"; return; fi
-  if [ -L "$NORI" ] && [ "$(readlink -f "$NORI")" = "$HERE" ]; then ok "$NORI → $HERE"; return; fi
-  if [ -e "$NORI" ]; then
+  if [ "$HERE" = "$NORI" ]; then ok "$NORI"; return 0; fi
+  if [ -L "$NORI" ] && [ "$(readlink -f "$NORI")" = "$HERE" ]; then
+    ok "$NORI → $HERE"
+    man_owns_link "$NORI" || man_add link2 "$(b64 "$NORI")" "$(b64 "$(readlink "$NORI")")" - kept || return 1
+    return 0
+  fi
+  if [ -e "$NORI" ] || [ -L "$NORI" ]; then
     err "$NORI já existe e não é este repositório."
     say "  mova-o (mv $NORI $NORI.antigo) ou clone o Nori direto em $NORI"
     exit 1
   fi
-  run mkdir -p "$(dirname "$NORI")"
-  run ln -s "$HERE" "$NORI"
+  run mkdir -p "$(dirname "$NORI")" || return 1
+  jr_add link "$(b64 "$NORI")" "$(b64 "$HERE")" || return 1
+  run ln -s "$HERE" "$NORI" || return 1
+  man_add link2 "$(b64 "$NORI")" "$(b64 "$HERE")" - created || return 1
   ok "$NORI → $HERE"
 }
 
 do_build() {
   step "Compilando o serp (Rust)"
-  run chmod +x "$HERE/bspwm/bspwmrc" "$HERE/install.sh" "$HERE"/scripts/*.sh "$HERE"/eww/scripts/*.sh
+  run chmod +x "$HERE/bspwm/bspwmrc" "$HERE/install.sh" "$HERE"/scripts/*.sh "$HERE"/eww/scripts/*.sh || return 1
   if [ "$BUILD" = 1 ]; then
-    have cargo || { err "cargo não encontrado (instale o Rust: ./install.sh --deps  ou  https://rustup.rs)"; exit 1; }
-    ( cd "$HERE/serp" && run cargo build --release --locked )
+    have cargo || { err "cargo não encontrado (instale o Rust: ./install.sh --deps  ou  https://rustup.rs)"; return 1; }
+    # se a compilação falhar o cargo não troca o binário: o serp anterior continua valendo
+    ( cd "$HERE/serp" && run cargo build --release --locked ) || { err "a compilação do serp falhou (o serp que já estava instalado continua em uso)"; return 1; }
   fi
-  run mkdir -p "$HERE/bin" "$HOME/.local/bin"
-  run ln -sf "$HERE/serp/target/release/serp" "$HERE/bin/serp"
-  safe_link "$HERE/bin/serp" "$HOME/.local/bin/serp"
-  safe_link "$HERE/bin/serp" "$HOME/.local/bin/nori"
+  run mkdir -p "$HERE/bin" "$HOME/.local/bin" || return 1
+  if [ "$DRY" = 1 ]; then run ln -sf "$HERE/serp/target/release/serp" "$HERE/bin/serp"; else atomic_link "$HERE/serp/target/release/serp" "$HERE/bin/serp" || { err "não consegui ligar $HERE/bin/serp"; return 1; }; fi
+  safe_link "$HERE/bin/serp" "$HOME/.local/bin/serp" || return 1
+  safe_link "$HERE/bin/serp" "$HOME/.local/bin/nori" || return 1
   ok "comandos: serp e nori (em ~/.local/bin)"
   case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin não está no seu PATH; acrescente ao seu shell:  export PATH=\"\$HOME/.local/bin:\$PATH\"" ;; esac
-  [ -f "$HERE/settings.toml" ] || { run cp "$HERE/settings.example.toml" "$HERE/settings.toml"; ok "settings.toml criado a partir do exemplo"; }
-  if [ "$DRY" = 0 ]; then "$HERE/bin/serp" apply --no-reload >/dev/null && ok "configs geradas (serp apply)"; else run "$HERE/bin/serp" apply --no-reload; fi
+  if [ ! -f "$HERE/settings.toml" ]; then run cp "$HERE/settings.example.toml" "$HERE/settings.toml" || return 1; ok "settings.toml criado a partir do exemplo"; fi
+  if [ "$DRY" = 0 ]; then
+    "$HERE/bin/serp" apply --no-reload >/dev/null || { err "o serp apply falhou: as configs não foram geradas"; return 1; }
+    ok "configs geradas (serp apply)"
+  else run "$HERE/bin/serp" apply --no-reload; fi
 }
 
 do_bspwm() {
-  do_build
+  do_build || return 1
   step "bspwm"
   if [ "$(readlink -f "$HOME/.config/bspwm" 2>/dev/null)" = "$HERE/bspwm" ]; then ok "~/.config/bspwm já aponta para o Nori"; else
-    safe_link "$HERE/bspwm" "$HOME/.config/bspwm"
+    safe_link "$HERE/bspwm" "$HOME/.config/bspwm" || return 1
     ok "~/.config/bspwm → $HERE/bspwm"
   fi
   if [ -e /usr/share/xsessions/bspwm.desktop ]; then ok "sessão bspwm disponível no login"; else warn "não achei /usr/share/xsessions/bspwm.desktop: o pacote bspwm cria; sem ele, inicie com  startx (exec bspwm no ~/.xinitrc)"; fi
@@ -457,9 +661,8 @@ do_bspwm() {
 
 do_terminals() {
   step "Terminais"
-  run mkdir -p "$BK"
-  append_once "$HOME/.config/kitty/kitty.conf" "include $HERE/generated/kitty-colors.conf"
-  append_once "$HOME/.config/ghostty/config"   "config-file = $HERE/generated/ghostty-colors"
+  append_once "$HOME/.config/kitty/kitty.conf" "include $HERE/generated/kitty-colors.conf" || return 1
+  append_once "$HOME/.config/ghostty/config"   "config-file = $HERE/generated/ghostty-colors" || return 1
 }
 
 do_tmux() {
@@ -473,7 +676,8 @@ do_gtk() {
   for v in 3.0 4.0; do
     f="$HOME/.config/gtk-$v/gtk.css"
     [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/gtk.css" ] && { say "  já está: $f"; continue; }
-    safe_link "$HERE/generated/gtk.css" "$f"; ok "$f"
+    safe_link "$HERE/generated/gtk.css" "$f" || return 1
+    ok "$f"
   done
 }
 
@@ -481,35 +685,65 @@ do_fastfetch() {
   step "fastfetch"
   local f="$HOME/.config/fastfetch/config.jsonc"
   if [ "$(readlink -f "$f" 2>/dev/null)" = "$HERE/generated/fastfetch.jsonc" ]; then say "  já está: $f"; return; fi
-  safe_link "$HERE/generated/fastfetch.jsonc" "$f"; ok "$f → generated/fastfetch.jsonc"
+  safe_link "$HERE/generated/fastfetch.jsonc" "$f" || return 1
+  ok "$f → generated/fastfetch.jsonc"
   say "  dica: ${B}nori fetch${Z} mostra o mesmo, com o logo girando (coloque no .zshrc/.bashrc: nori fetch --once)"
 }
 
 do_uninstall() {
   step "Removendo o que o Nori instalou"
-  local kept=0
+  local kept=0 fail=0
+  # remove um link que o Nori criou, só se ainda aponta para o mesmo destino; devolve o original, se havia backup
+  unlink_owned() { # caminho destino backup
+    local p="$1" t="$2" b="$3"
+    if [ -L "$p" ] && [ "$(readlink "$p")" = "$t" ]; then
+      if run rm -f -- "$p"; then ok "removido $p"; else fail=1; return 0; fi
+      if [ -n "$b" ] && { [ -e "$b" ] || [ -L "$b" ]; }; then
+        if run mv -- "$b" "$p"; then ok "restaurado o original em $p"; else fail=1; warn "não consegui restaurar $p; o original continua em $b"; fi
+      fi
+    elif [ -e "$p" ] || [ -L "$p" ]; then
+      warn "preservado: $p não aponta mais para o Nori (alterado depois); o backup, se houver, continua em ${b:-—}"; kept=1
+    fi
+    return 0
+  }
   if [ -f "$MAN" ]; then
-    local lines=() l k p t b
+    local lines=() l k a b c d e f g h p t bk rc
     mapfile -t lines < <(tac "$MAN")
     for l in "${lines[@]}"; do
-      IFS=$'\t' read -r k p t b <<<"$l"
+      case "$l" in '#'*|'') continue ;; esac
+      IFS="$TAB" read -r k a b c d e f g h <<<"$l"
       case "$k" in
-        link)
-          if [ -L "$p" ] && [ "$(readlink "$p")" = "$t" ]; then
-            run rm -f "$p"; ok "removido $p"
-            if [ -n "$b" ] && { [ -e "$b" ] || [ -L "$b" ]; }; then run mv "$b" "$p"; ok "restaurado o original em $p"; fi
-          elif [ -e "$p" ] || [ -L "$p" ]; then
-            warn "preservado: $p não aponta mais para o Nori (alterado depois); o backup, se houver, continua em ${b:-—}"; kept=1
+        link) unlink_owned "$a" "$b" "$c" ;;
+        link2)
+          dec p "$a"; dec t "$b"; dec bk "$c"
+          if [ "$d" = created ]; then unlink_owned "$p" "$t" "$bk"
+          else say "  preservado: $p já existia antes do Nori (não é dele, fica como está)"; fi ;;
+        line)   # registro legado: só o texto da linha (sem o trecho exato)
+          if grep -qxF "$b" "$a" 2>/dev/null; then
+            if [ "$DRY" = 1 ]; then say "${D}[dry-run]${Z} tiraria a linha do Nori de $a"; else
+              t="$(mktemp)"; awk -v text="$b" '{ if ($0 == text) { if (n>0 && buf[n]=="") n--; next } n++; buf[n]=$0 } END { for (i=1;i<=n;i++) print buf[i] }' "$a" > "$t" && cat "$t" > "$a"; rm -f "$t"
+              if [ "$c" = novo ] && ! grep -q '[^[:space:]]' "$a"; then rm -f "$a"; rmdir "$(dirname "$a")" 2>/dev/null || true; fi
+              ok "tirada a linha do Nori de $a"
+            fi
           fi ;;
-        line)
-          if grep -qxF "$t" "$p" 2>/dev/null; then run remove_line "$p" "$t"; [ "$DRY" = 1 ] || drop_if_new "$p" "$b"; ok "tirada a linha do Nori de $p"; fi ;;
+        line2)
+          if [ "$DRY" = 1 ]; then say "${D}[dry-run]${Z} desfaria a linha do Nori em $(dec p "$a"; echo "$p")"; else
+            rc=0; line_unapply "$a" "$b" "$c" "$d" "$e" "$f" "$g" || rc=$?
+            case "$rc" in 0) dec p "$a"; ok "linha do Nori retirada de $p" ;; 2) kept=1 ;; *) fail=1; dec p "$a"; warn "não consegui desfazer a alteração em $p" ;; esac
+          fi ;;
       esac
     done
-    [ "$DRY" = 1 ] || mv "$MAN" "$MAN.removido-$TS"
+    if [ "$DRY" = 0 ]; then
+      local arq; arq="$(mktemp "$MAN.removido-XXXXXX")" && mv -f -- "$MAN" "$arq" || { fail=1; warn "não consegui arquivar o manifesto"; }
+    fi
+  elif compgen -G "$MAN.removido-*" >/dev/null; then
+    # o manifesto já foi usado numa remoção anterior: não há mais o que provar que é do Nori, então nada é apagado
+    ok "o Nori já foi removido antes (manifesto arquivado em $(dirname "$MAN")): nada a fazer"
+    say "  Links como ~/.local/bin/nori que ainda existirem não são tocados: eram seus ou foram refeitos por você."
   else
     # instalação antiga, sem manifesto: só remove o que COMPROVADAMENTE aponta para este projeto
-    warn "sem manifesto de instalação: removendo só links que apontam para $HERE"
-    local c f
+    warn "sem manifesto de instalação (instalação antiga): removendo só links que apontam para $HERE"
+    local c f t
     for c in "$HOME/.local/bin/serp:$HERE/bin/serp" "$HOME/.local/bin/nori:$HERE/bin/serp" "$HOME/.config/bspwm:$HERE/bspwm" \
              "$HOME/.config/gtk-3.0/gtk.css:$HERE/generated/gtk.css" "$HOME/.config/gtk-4.0/gtk.css:$HERE/generated/gtk.css" \
              "$HOME/.config/fastfetch/config.jsonc:$HERE/generated/fastfetch.jsonc"; do
@@ -523,6 +757,9 @@ do_uninstall() {
   if [ -x "$HERE/bin/serp" ] && [ "$DRY" = 0 ]; then "$HERE/bin/serp" tmux restore 2>/dev/null || true; fi
   [ "$kept" = 1 ] && say "Itens marcados como preservados foram mexidos por você depois da instalação: confira à mão."
   say "As configs (settings.toml, generated/) e os backups ficaram. Apague a pasta do projeto à mão se quiser."
+  say "${D}O que o instalador NÃO desfaz: pacotes do sistema (pacman/apt/dnf), Rust/rustup, eww e matugen compilados pelo cargo e a fonte em"
+  say "~/.local/share/fonts/nori. Remova-os com o gerenciador de pacotes ou à mão (veja docs/manual/05-instalacao.md).${Z}"
+  return "$fail"
 }
 
 # atualização, menu de texto e colaboração moram em scripts/ (o instalador continua funcionando mesmo sem eles, só sem essas opções)
@@ -539,8 +776,8 @@ installed_modules() {
 do_reinstall() {
   local mods; read -ra mods <<<"$(installed_modules)"
   step "Reinstalando: ${mods[*]}"
-  ensure_home
-  local m; for m in "${mods[@]}"; do "do_$m"; done
+  ensure_home || return 1
+  local m; for m in "${mods[@]}"; do "do_$m" || return 1; done
   ok "pronto"
 }
 
@@ -573,16 +810,16 @@ say "${B}Nori${Z} — instalador"
 
 case "$ACTION" in
   menu) menu_main; exit $? ;;
-  update) do_update; exit $? ;;
-  plan) upd_need_git && upd_analyze && upd_report; exit $? ;;
-  reinstall) do_reinstall; exit $? ;;
-  restore) do_restore_changes; exit $? ;;
+  update) acquire_lock || exit 1; do_update; exit $? ;;
+  plan) upd_need_git && upd_pending_load && upd_analyze && upd_report; exit $? ;;
+  reinstall) acquire_lock || exit 1; do_reinstall; exit $? ;;
+  restore) acquire_lock || exit 1; do_restore_changes; exit $? ;;
   patch) do_make_patch; exit $? ;;
   diff) do_show_diff; exit $? ;;
   incoming) upd_need_git && upd_analyze && upd_show_incoming_diff; exit $? ;;
   contribute) do_contribute; exit 0 ;;
 esac
-if [ "$UNINSTALL" = 1 ]; then do_uninstall; exit 0; fi
+if [ "$UNINSTALL" = 1 ]; then acquire_lock || exit 1; do_uninstall; exit $?; fi
 if [ "$LIST" = 1 ]; then list_components; exit 0; fi
 # --component: só confere/instala as dependências daquele componente e termina
 if [ "${#ONLY[@]}" -gt 0 ]; then
@@ -590,14 +827,18 @@ if [ "${#ONLY[@]}" -gt 0 ]; then
   check_deps && exit 0 || exit 1
 fi
 if [ "$CHECK" = 1 ]; then check_deps && exit 0 || exit 1; fi
-if [ "$DEPS" = 1 ]; then install_deps; fi
+if [ "$DEPS" = 1 ]; then acquire_lock || exit 1; install_deps; fi
 if [ -z "${NORI_SKIP_DEPS:-}" ] && ! check_deps; then   # NORI_SKIP_DEPS: só para os testes (tests/installer.sh)
   say ""
   say "Instale o que falta (no Arch:  ./install.sh --deps) e rode de novo."
   [ "$DRY" = 1 ] || exit 1
 fi
+acquire_lock || exit 1
 ensure_home
-for m in "${MODULES[@]}"; do "do_$m"; [ "$DRY" = 1 ] || man_has module "$m" || man_add module "$m" "" ""; done
+for m in "${MODULES[@]}"; do
+  "do_$m"
+  if [ "$DRY" = 0 ] && ! man_has module "$m"; then man_add module "$m" || exit 1; fi
+done
 step "Pronto"
 say "  • Abra o configurador:      ${B}nori${Z}   (ou serp)   — ${B}s${Z} salva e aplica"
 say "  • Escolha um wallpaper:     ${B}Super+W${Z}   (as cores do tema vêm dele)"
