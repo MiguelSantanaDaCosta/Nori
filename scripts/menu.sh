@@ -88,13 +88,27 @@ menu_pause() {
   IFS= read -rs _ || true
 }
 
+# uma ação que falhou: diz QUAL e com que código, sem derrubar o menu (o código vem do processo filho)
+MENU_LAST_RC=0
+menu_fail() { # código args…
+  printf '\n%s✘ a ação falhou (código %s): ./install.sh %s%s\n' "$R" "$1" "${*:2}" "$Z"
+  printf '%s  Leia a mensagem acima: nada foi dado como concluído. O menu continua; tente de novo ou escolha outra ação.%s\n' "$D" "$Z"
+}
+# roda o instalador sem limpar a tela, devolve sempre 0 (o código fica em MENU_LAST_RC) e mostra a falha, se houver
+menu_exec() {
+  local rc=0
+  bash "$HERE/install.sh" "$@" || rc=$?
+  MENU_LAST_RC=$rc
+  if [ "$rc" -ne 0 ]; then menu_fail "$rc" "$@"; fi
+  return 0
+}
 # roda o próprio instalador com argumentos (subprocesso: cada ação é um comando que você também pode digitar)
 menu_run() {
   menu_clear
   printf '%s$ ./install.sh %s%s\n\n' "$D" "$*" "$Z"
   # NORI_MENU_DRYRUN=1 (testes): só mostra o comando que o menu montou, não executa
   if [ -n "${NORI_MENU_DRYRUN:-}" ]; then printf '[menu-dryrun] ./install.sh %s\n' "$*"; return 0; fi
-  bash "$HERE/install.sh" "$@" || true
+  menu_exec "$@"
   menu_pause
 }
 
@@ -131,8 +145,9 @@ menu_install() {
 menu_update() {
   menu_clear
   printf '%sVerificando a versão nova…%s\n\n' "$B" "$Z"
-  bash "$HERE/install.sh" --plan || true
+  menu_exec --plan
   printf '\n'
+  if [ "$MENU_LAST_RC" -ne 0 ]; then menu_pause; return 0; fi   # sem plano confiável não há o que oferecer
   menu_select "Atualizar" "O relatório acima mostra o que muda e o que é seu. Nada foi alterado ainda." \
     "Atualizar agora (preserva as suas edições; backup + diff do que for sobrescrito)" \
     "Ver o diff do que vem do GitHub (como git diff)" \
@@ -141,8 +156,8 @@ menu_update() {
     "Voltar"
   case "$MENU_RESULT" in
     0) menu_run --update ;;
-    1) bash "$HERE/install.sh" --show-incoming-diff || true; menu_pause ;;
-    2) bash "$HERE/install.sh" --diff || true; menu_pause ;;
+    1) menu_exec --show-incoming-diff; menu_pause ;;
+    2) menu_exec --diff; menu_pause ;;
     3) menu_run --restore-changes ;;
   esac
 }
@@ -186,7 +201,7 @@ menu_mine() {
     "Trazer de volta TODAS as minhas edições do último backup" \
     "Voltar"
   case "$MENU_RESULT" in
-    0) bash "$HERE/install.sh" --diff || true; menu_pause ;;
+    0) menu_exec --diff; menu_pause ;;
     1) menu_run --make-patch ;;
     2) menu_run --restore-changes ;;
     3) menu_run --restore-changes --all ;;
@@ -213,10 +228,15 @@ menu_main() {
       1) menu_update ;;
       2) menu_reinstall ;;
       3) menu_deps ;;
-      4) menu_run --check; [ -x "$HERE/bin/serp" ] && { "$HERE/bin/serp" doctor || true; menu_pause; } ;;
+      4) menu_run --check
+         if [ -x "$HERE/bin/serp" ]; then
+           local drc=0; "$HERE/bin/serp" doctor || drc=$?
+           [ "$drc" -eq 0 ] || printf '\n%s! serp doctor encontrou problemas (código %s): leia a lista acima.%s\n' "$Y" "$drc" "$Z"
+           menu_pause
+         fi ;;
       5) menu_mine ;;
-      6) menu_confirm "Remover os links e linhas que o Nori instalou? (suas configs e backups ficam)" && menu_run --uninstall ;;
-      7) menu_clear; bash "$HERE/install.sh" --contribute; menu_pause ;;
+      6) menu_confirm "Remover os links e linhas que o Nori instalou? Suas configs e backups ficam. Pacotes do sistema, Rust e eww/matugen compilados NÃO são desfeitos." && menu_run --uninstall ;;
+      7) menu_clear; menu_exec --contribute; menu_pause ;;
       8|-1) menu_clear; return 0 ;;
     esac
   done

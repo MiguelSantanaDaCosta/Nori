@@ -48,7 +48,9 @@ t "--plan mostra commits, áreas, módulo novo, conflito e o que fica como está
 c2() { [ -z "$(git -C "$R" log --oneline -1 | grep v2)" ] && grep -q "MINHA EDIÇÃO" "$R/scripts/launcher.sh"; }
 t "--plan não altera o código" c2
 
-c3() { I --update -y --no-build >"$T/upd.out"; grep -q "LINHA DO UPSTREAM v2" "$R/scripts/launcher.sh" && ! grep -q "MINHA EDIÇÃO" "$R/scripts/launcher.sh"; }
+c3() { I --update -y --no-build >"$T/upd.out"; local rc=$?   # o código de saída é capturado NA HORA, antes de qualquer grep
+  [ "$rc" -eq 0 ] || { echo "      --update saiu com $rc (esperado 0)"; sed 's/^/      | /' "$T/upd.out" | tail -8; return 1; }
+  grep -q "LINHA DO UPSTREAM v2" "$R/scripts/launcher.sh" && ! grep -q "MINHA EDIÇÃO" "$R/scripts/launcher.sh"; }
 t "--update: arquivo em conflito recebe a versão nova" c3
 c4() { grep -q "minha nota" "$R/README.md"; }
 t "--update: edição em arquivo que a v2 não muda é preservada" c4
@@ -58,10 +60,11 @@ c6() { [ -f "$R/docs/novo-da-v2.md" ] && [ -f "$R/settings.toml" ] && [ "$(cat "
 t "--update: traz arquivos novos e não toca em settings/hooks/sons pessoais" c6
 c7() { [ -f "$HOME/novomod-instalado" ]; }
 t "--update: instala só o módulo NOVO (perguntou e aceitou com -y)" c7
-c8() { local o; o="$(I --update -y --no-build)"; grep -q "mais recente" <<<"$o"; }
+c8() { local o rc; o="$(I --update -y --no-build)"; rc=$?; [ "$rc" -eq 0 ] || return 1; grep -q "mais recente" <<<"$o"; }
 t "--update de novo: já está na versão mais recente" c8
 
-c9() { I --restore-changes -y >"$T/rest.out"; grep -q "MINHA EDIÇÃO NO LAUNCHER" "$R/scripts/launcher.sh" && grep -q "LINHA DO UPSTREAM v2" "$R/scripts/launcher.sh" || { sed 's/^/      | /' "$T/rest.out" | head -15; return 1; }; }
+c9() { I --restore-changes -y >"$T/rest.out"; local rc=$?; [ "$rc" -eq 0 ] || { echo "      --restore-changes saiu com $rc (esperado 0)"; return 1; }
+  grep -q "MINHA EDIÇÃO NO LAUNCHER" "$R/scripts/launcher.sh" && grep -q "LINHA DO UPSTREAM v2" "$R/scripts/launcher.sh" || { sed 's/^/      | /' "$T/rest.out" | head -15; return 1; }; }
 t "--restore-changes: suas mudanças voltam em cima da versão nova (3-way)" c9
 c10() { local o; o="$(I --diff)"; grep -q "MINHA EDIÇÃO NO LAUNCHER" <<<"$o"; }
 t "--diff mostra as suas edições como git diff" c10
@@ -72,7 +75,11 @@ t "--make-patch gera um .patch das suas mudanças" c11
 mk_root b
 echo "# meu commit" >> "$R/docs/README.md"; G -C "$R" commit -qam "meu commit local"
 echo "# mais uma v3" >> "$W/docs/novo-da-v2.md"; G -C "$W" add -A; G -C "$W" commit -q -m v3; G -C "$W" push -q "$T/up.git" main
-c12() { I --update -y --no-build >"$T/div.out"; local b; b="$(git -C "$R" branch --list 'nori-minhas-mudancas-*')"; [ -n "$b" ] && grep -q "mais uma v3" "$R/docs/novo-da-v2.md" && grep -q "meu commit" "$R/docs/README.md" || { sed 's/^/      | /' "$T/div.out" | tail -12; return 1; }; }
+c12() { I --update -y --no-build >"$T/div.out"; local rc=$? b
+  [ "$rc" -eq 0 ] || { echo "      --update com commits locais saiu com $rc (esperado 0)"; sed 's/^/      | /' "$T/div.out" | tail -8; return 1; }
+  [ "$(git -C "$R" rev-list --parents -1 HEAD | wc -w)" = 3 ] || { echo "      não houve commit de mesclagem"; return 1; }
+  b="$(git -C "$R" branch --list 'nori-minhas-mudancas-*')"
+  [ -n "$b" ] && grep -q "mais uma v3" "$R/docs/novo-da-v2.md" && grep -q "meu commit" "$R/docs/README.md" || { sed 's/^/      | /' "$T/div.out" | tail -12; return 1; }; }
 t "commits seus: branch de backup e mesclagem com a versão nova" c12
 
 # instalação que não é clone git
