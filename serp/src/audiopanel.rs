@@ -25,7 +25,7 @@ use x11rb::wrapper::ConnectionExt as _;
 use xkbcommon::xkb;
 
 const W: f64 = 780.0;
-const H: f64 = 432.0;
+const H: f64 = 468.0;
 const ICONS: &str = "Symbols Nerd Font Mono";
 // coluna do medidor
 const DIAL_C: (f64, f64) = (136.0, 182.0);
@@ -42,6 +42,8 @@ const BOX_H: f64 = 300.0;
 enum Ev {
     Audio { vol: u32, muted: bool, device: String, eq_on: bool },
     Msg(String),
+    /// o Aplicar terminou: ganhos e predefinição que foram para o PipeWire
+    Applied([f32; 10], String),
 }
 
 // ───────────────────────── espectro (FFT própria, sem dependências) ─────────────────────────
@@ -193,6 +195,8 @@ enum Hit {
     EqSwitch,
     Preset(usize),
     Fader(usize),
+    Apply,
+    Undo,
 }
 
 struct App {
@@ -208,19 +212,27 @@ struct App {
     eq_on: bool,
     gains: [f32; 10],
     preset: String,
+    /// o que o PipeWire já está usando; `gains`/`preset` são o rascunho na tela (só vai para o som no Aplicar)
+    applied: [f32; 10],
+    applied_preset: String,
+    applying: bool,
     bars: [f32; 10],
     raw: Arc<Mutex<[f32; 10]>>,
     live: Arc<AtomicBool>,
     msg: Option<(String, Instant)>,
     drag: Option<Hit>,
-    last_push: Instant,
     tx: Sender<Ev>,
     rx: Receiver<Ev>,
+    /// fila do trabalhador que aplica o volume (só o valor mais recente importa)
+    vol_tx: Sender<u32>,
     xstate: xkb::State,
     hover: Option<Hit>,
     t0: Instant,
     quit: bool,
+    /// precisa redesenhar e enviar a janela inteira
     dirty: bool,
+    /// só o espectro mudou (envia só o quadro do EQ)
+    anim: bool,
 }
 
 fn fader_x(i: usize) -> f64 {
@@ -235,6 +247,17 @@ fn gain_y(g: f32) -> f64 {
 
 fn y_gain(y: f64) -> f32 {
     ((FAD_BOT - y) / (FAD_BOT - FAD_TOP) * 24.0 - 12.0).clamp(-12.0, 12.0) as f32
+}
+
+/// Botões Aplicar / Desfazer, abaixo do quadro do EQ.
+fn apply_rect() -> (f64, f64, f64, f64) {
+    (W - 22.0 - 124.0, BOX_Y + BOX_H + 10.0, 124.0, 30.0)
+}
+fn undo_rect() -> (f64, f64, f64, f64) {
+    (W - 22.0 - 124.0 - 8.0 - 104.0, BOX_Y + BOX_H + 10.0, 104.0, 30.0)
+}
+fn inside(r: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
+    x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
 }
 
 fn preset_rect(i: usize) -> (f64, f64, f64, f64) {
@@ -257,6 +280,12 @@ impl App {
                     return Some(h);
                 }
             }
+        }
+        if inside(apply_rect(), x, y) {
+            return Some(Hit::Apply);
+        }
+        if inside(undo_rect(), x, y) {
+            return Some(Hit::Undo);
         }
         if (18.0..=48.0).contains(&y) && x >= W - 22.0 - 118.0 && x <= W - 22.0 {
             return Some(Hit::EqSwitch);
@@ -282,33 +311,28 @@ impl App {
         self.dirty = true;
     }
 
-    fn refresh_later(&self) {
-        let tx = self.tx.clone();
-        std::thread::spawn(move || {
-            std::thread::sleep(Duration::from_millis(250));
-            let _ = tx.send(read_audio());
-        });
-    }
-
     fn set_volume(&mut self, v: i32) {
         let v = v.clamp(0, 100) as u32;
+        if v == self.vol && !self.muted {
+            return;
+        }
         self.vol = v;
         self.muted = false;
         self.dirty = true;
-        std::thread::spawn(move || {
-            if let Ok(b) = crate::audio::detect() {
-                let _ = crate::audio::set_volume(b, v);
-            }
-        });
+        let _ = self.vol_tx.send(v);
     }
 
     fn toggle_mute(&mut self) {
         self.muted = !self.muted;
         self.dirty = true;
-        if let Ok(b) = crate::audio::detect() {
-            let _ = crate::audio::toggle(b);
-        }
-        self.refresh_later();
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            if let Ok(b) = crate::audio::detect() {
+                let _ = crate::audio::toggle(b);
+            }
+            std::thread::sleep(Duration::from_millis(250));
+            let _ = tx.send(read_audio());
+        });
     }
 
     fn toggle_eq(&mut self) {
@@ -325,21 +349,48 @@ impl App {
         });
     }
 
+    /// Há mudanças no rascunho que ainda não foram para o som?
+    fn pending(&self) -> bool {
+        self.gains != self.applied || self.preset != self.applied_preset
+    }
+
+    // Arrastar, rolar e escolher predefinição só mudam o rascunho na tela (instantâneo).
+    // O PipeWire só é tocado no Aplicar, numa thread, para a janela nunca travar.
     fn set_preset(&mut self, i: usize) {
         let (id, _, g) = eq::PRESETS[i];
         self.gains = g;
         self.preset = id.into();
-        eq::set_gains(g, id);
         self.dirty = true;
     }
 
-    fn set_gain(&mut self, band: usize, y: f64, commit: bool) {
-        self.gains[band] = (y_gain(y) * 2.0).round() / 2.0; // passos de 0,5 dB
-        self.preset.clear();
+    fn set_gain(&mut self, band: usize, y: f64) {
+        let g = (y_gain(y) * 2.0).round() / 2.0; // passos de 0,5 dB
+        if g != self.gains[band] {
+            self.gains[band] = g;
+            self.preset.clear();
+            self.dirty = true;
+        }
+    }
+
+    fn apply_eq(&mut self) {
+        if self.applying || !self.pending() {
+            return;
+        }
+        self.applying = true;
         self.dirty = true;
-        if commit || self.last_push.elapsed() > Duration::from_millis(60) {
-            self.last_push = Instant::now();
-            eq::set_gains(self.gains, "");
+        let (g, p) = (self.gains, self.preset.clone());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            eq::set_gains(g, &p);
+            let _ = tx.send(Ev::Applied(g, p));
+        });
+    }
+
+    fn undo_eq(&mut self) {
+        if self.pending() {
+            self.gains = self.applied;
+            self.preset = self.applied_preset.clone();
+            self.dirty = true;
         }
     }
 
@@ -361,11 +412,13 @@ impl App {
         self.xstate.update_key(code, xkb::KeyDirection::Down);
         match sym {
             k::KEY_Escape => self.quit = true,
+            k::KEY_Return | k::KEY_KP_Enter => self.apply_eq(),
             k::KEY_Up => self.set_volume(self.vol as i32 + 5),
             k::KEY_Down => self.set_volume(self.vol as i32 - 5),
             _ => match utf8.as_str() {
                 "m" | "M" => self.toggle_mute(),
                 "e" | "E" => self.toggle_eq(),
+                "z" | "Z" => self.undo_eq(),
                 _ => {}
             },
         }
@@ -485,26 +538,47 @@ impl App {
                 text_at(&cr, &format!("{:+.1}", self.gains[i]), &font, x, (ky - 24.0).max(BOX_Y + 2.0), 11.0, p.text, 1.0, true, Anchor::Center, false);
             }
         }
+        // botões Desfazer / Aplicar (o som só muda no Aplicar)
+        let pend = self.pending();
+        for (r, label, hit, enabled, main) in [(undo_rect(), "Desfazer", Hit::Undo, pend && !self.applying, false), (apply_rect(), if self.applying { "Aplicando…" } else { "Aplicar" }, Hit::Apply, pend && !self.applying, true)] {
+            rrect(&cr, r.0, r.1, r.2, r.3, 15.0);
+            let hov = enabled && self.hover == Some(hit);
+            col(match (main, enabled) {
+                (true, true) => if hov { mix(p.primary, p.text, 0.2) } else { p.primary },
+                (false, true) => if hov { p.surface_hi } else { p.surface },
+                _ => mix(p.bg, p.surface, 0.6),
+            });
+            let _ = cr.fill();
+            let tc = match (main, enabled) {
+                (true, true) => p.on_primary,
+                (_, true) => p.text,
+                _ => p.subtext,
+            };
+            text_at(&cr, label, &font, r.0 + r.2 / 2.0, r.1 + 7.0, 13.0, tc, if enabled || self.applying { 1.0 } else { 0.55 }, main && enabled, Anchor::Center, false);
+        }
         // rodapé
+        let msg_live = matches!(&self.msg, Some((_, t)) if t.elapsed() < Duration::from_secs(6));
         let foot = match &self.msg {
-            Some((m, t)) if t.elapsed() < Duration::from_secs(6) => m.clone(),
-            _ => {
-                if self.eq_on { "O som passa pelo Nori Equalizer · desligue para voltar à saída original".to_string() } else { "Ligue o EQ para aplicar os ajustes ao som de todo o sistema".to_string() }
-            }
+            Some((m, _)) if msg_live => m.clone(),
+            _ if pend => "● alterações não aplicadas — Enter aplica, Z desfaz".to_string(),
+            _ if self.eq_on => "O som passa pelo Nori Equalizer · desligue para voltar à saída original".to_string(),
+            _ => "Ligue o EQ para ouvir os ajustes no som de todo o sistema".to_string(),
         };
-        text_at(&cr, &foot, &font, EQ_X, BOX_Y + BOX_H + 12.0, 11.0, p.subtext, 1.0, false, Anchor::Left, false);
+        let fy = BOX_Y + BOX_H + 54.0;
+        text_at(&cr, &foot, &font, EQ_X, fy, 11.0, if pend && !msg_live { p.primary } else { p.subtext }, 1.0, false, Anchor::Left, false);
     }
 
-    fn present(&mut self) -> Result<()> {
+    /// Envia ao X só a faixa de linhas pedida (`y0..y1`): quando só o espectro anima, vai só o quadro do EQ (~65 % menos dados).
+    fn present(&mut self, y0: usize, y1: usize) -> Result<()> {
         self.frame.flush();
         let stride = self.frame.stride() as usize;
         let data = self.frame.data().map_err(|e| anyhow::anyhow!("cairo: {e}"))?;
         let row = W as usize * 4;
         let per = (self.conn.maximum_request_bytes().saturating_sub(64) / row).max(1);
         let depth = self.conn.setup().roots[0].root_depth;
-        let mut y = 0usize;
-        while y < H as usize {
-            let n = per.min(H as usize - y);
+        let mut y = y0;
+        while y < y1.min(H as usize) {
+            let n = per.min(y1.min(H as usize) - y);
             let mut buf = Vec::with_capacity(n * row);
             for k in 0..n {
                 buf.extend_from_slice(&data[(y + k) * stride..(y + k) * stride + row]);
@@ -514,6 +588,7 @@ impl App {
         }
         self.conn.flush()?;
         self.dirty = false;
+        self.anim = false;
         Ok(())
     }
 }
@@ -655,6 +730,17 @@ fn run_inner(s: &Settings) -> Result<()> {
             std::thread::sleep(Duration::from_millis(350));
         }
     });
+    let (vol_tx, vol_rx) = channel::<u32>();
+    std::thread::spawn(move || {
+        while let Ok(mut v) = vol_rx.recv() {
+            while let Ok(newer) = vol_rx.try_recv() {
+                v = newer; // pulou a fila: só o último valor vale
+            }
+            if let Ok(b) = crate::audio::detect() {
+                let _ = crate::audio::set_volume(b, v);
+            }
+        }
+    });
     let st = eq::load();
     let mut app = App {
         conn,
@@ -668,20 +754,24 @@ fn run_inner(s: &Settings) -> Result<()> {
         device: String::new(),
         eq_on: false,
         gains: st.gains,
-        preset: st.preset,
+        preset: st.preset.clone(),
+        applied: st.gains,
+        applied_preset: st.preset,
+        applying: false,
         bars: [0.0; 10],
         raw,
         live,
         msg: None,
         drag: None,
-        last_push: Instant::now(),
         tx,
         rx,
+        vol_tx,
         xstate,
         hover: None,
         t0: Instant::now(),
         quit: false,
         dirty: true,
+        anim: false,
     };
     let mut moved = Instant::now();
     let mut frame_t = Instant::now();
@@ -711,8 +801,10 @@ fn run_inner(s: &Settings) -> Result<()> {
                             Some(Hit::Preset(i)) => app.set_preset(i),
                             Some(Hit::Fader(i)) => {
                                 app.drag = Some(Hit::Fader(i));
-                                app.set_gain(i, y, false);
+                                app.set_gain(i, y);
                             }
+                            Some(Hit::Apply) => app.apply_eq(),
+                            Some(Hit::Undo) => app.undo_eq(),
                             None => {}
                         },
                         4 | 5 => {
@@ -722,7 +814,6 @@ fn run_inner(s: &Settings) -> Result<()> {
                                     let g = (app.gains[i] + d as f32 / 5.0 * 0.5).clamp(-12.0, 12.0);
                                     app.gains[i] = g;
                                     app.preset.clear();
-                                    eq::set_gains(app.gains, "");
                                     app.dirty = true;
                                 }
                                 _ if x < EQ_X - 10.0 => app.set_volume(app.vol as i32 + d),
@@ -734,14 +825,14 @@ fn run_inner(s: &Settings) -> Result<()> {
                 }
                 Event::ButtonRelease(e) => {
                     if let Some(Hit::Fader(i)) = app.drag.take() {
-                        app.set_gain(i, e.event_y as f64, true);
+                        app.set_gain(i, e.event_y as f64);
                     }
                 }
                 Event::MotionNotify(e) => {
                     let (x, y) = (e.event_x as f64, e.event_y as f64);
                     match app.drag {
                         Some(Hit::Dial) => app.dial_to(x, y),
-                        Some(Hit::Fader(i)) => app.set_gain(i, y, false),
+                        Some(Hit::Fader(i)) => app.set_gain(i, y),
                         _ => {
                             if moved.elapsed() > Duration::from_millis(16) {
                                 moved = Instant::now();
@@ -770,6 +861,12 @@ fn run_inner(s: &Settings) -> Result<()> {
                     app.dirty = true;
                 }
                 Ev::Msg(m) => app.say(m),
+                Ev::Applied(g, p) => {
+                    app.applying = false;
+                    app.applied = g;
+                    app.applied_preset = p;
+                    app.say(if app.eq_on { "Aplicado ao som" } else { "Salvo · ligue o EQ para ouvir" });
+                }
             }
         }
         // anima as barras do espectro (~30 quadros/s)
@@ -784,11 +881,15 @@ fn run_inner(s: &Settings) -> Result<()> {
                 let target = if live { raw[i] } else { idle };
                 app.bars[i] += (target - app.bars[i]) * 0.35;
             }
-            app.dirty = true;
+            app.anim = true;
         }
         if app.dirty {
             app.draw();
-            app.present()?;
+            app.present(0, H as usize)?;
+        } else if app.anim {
+            app.draw();
+            // só o espectro mexeu: reenvia a faixa do quadro do EQ
+            app.present(BOX_Y as usize, (BOX_Y + BOX_H) as usize + 1)?;
         }
         std::thread::sleep(Duration::from_millis(8));
     }

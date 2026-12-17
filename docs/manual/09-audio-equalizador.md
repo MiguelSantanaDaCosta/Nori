@@ -87,8 +87,12 @@ Abre perto da barra, no monitor onde está o mouse. Fecha com o mesmo comando, `
 | chips (se houver mais de um player) | escolhe o player; até 4 chips, nome = texto antes do primeiro `.` |
 | botão **EQ ligado/desligado** | `eq::start` / `eq::stop` |
 | predefinições | Flat, Graves, Vocal, Noite, V |
-| arrastar fader / roda sobre o fader | ganho em passos de 0,5 dB (−12 a +12) |
-| teclado | `E` liga/desliga EQ · `Espaço` play/pausa · `←`/`→` −/+5 s · `↑`/`↓` volume do player ±5 % · `N`/`P` próxima/anterior · `Esc` fecha |
+| arrastar fader / roda sobre o fader / escolher predefinição | **só muda o rascunho na tela** (ganho em passos de 0,5 dB, −12 a +12). O som não muda ainda; o botão **Aplicar** acende e aparece "● alterações não aplicadas" |
+| botão **Aplicar** (ou `Enter`) | manda os ganhos ao PipeWire (numa thread, a janela não espera); se o EQ está desligado, só grava (vale quando você ligar) |
+| botão **Desfazer** (ou `Z`) | volta o rascunho ao que está aplicado |
+| teclado | `E` liga/desliga EQ · `Enter` aplica · `Z` desfaz · `Espaço` play/pausa · `←`/`→` −/+5 s · `↑`/`↓` volume do player ±5 % · `N`/`P` próxima/anterior · `Esc` fecha (fechar com alterações pendentes as descarta) |
+
+Os botões Desfazer/Aplicar ficam na linha do título do equalizador, à esquerda do interruptor (a altura do painel é configurável e não sobra linha livre abaixo do quadro). Aplicar/Desfazer ficam apagados quando não há nada pendente.
 
 ### 2.3 Equalizador pela linha de comando
 
@@ -122,7 +126,7 @@ Bandas e predefinições (`FREQS`, `LABELS`, `PRESETS` em `eq.rs`):
 
 ### 2.4 Painel de áudio (`serp audio panel`)
 
-Janela de 780 × 432 px: à esquerda, a saída atual (descrição do dispositivo **real**, mesmo com o EQ ligado), anel de volume (arraste; role; botões −5, mudo, +5); à direita, interruptor do EQ, predefinições e 10 faders sobre o espectro. Teclas: `M` muda · `↑`/`↓` volume ±5 · `E` liga/desliga o EQ · `Esc` fecha.
+Janela de 780 × 468 px: à esquerda, a saída atual (descrição do dispositivo **real**, mesmo com o EQ ligado), anel de volume (arraste; role; botões −5, mudo, +5); à direita, interruptor do EQ, predefinições e 10 faders sobre o espectro, com os botões **Desfazer** e **Aplicar** abaixo do quadro. Como no painel de mídia, arrastar os faders ou escolher uma predefinição só muda o rascunho; o som muda no **Aplicar**. Teclas: `M` muda · `↑`/`↓` volume ±5 · `E` liga/desliga o EQ · `Enter` aplica · `Z` desfaz · `Esc` fecha.
 
 > **Observação (inconsistência):** o comentário de `audiopanel.rs` diz "botão direito no volume da barra", mas o `eww.yuck` (e o template) ligam o botão direito do volume a `serp media`, e nenhum atalho/template chama `serp audio panel`. Hoje esse painel só abre pela linha de comando.
 
@@ -169,7 +173,7 @@ com `Q = 1.0` fixo, `G` limitado a ±`MAX_DB` (12) e links `eq_band_i:Out → eq
 
 **Desligar (`stop`)**: `pactl set-default-sink <prev_sink>`, espera 250 ms, `kill` do processo do filter-chain, `enabled = false`.
 
-**Ganhos ao vivo** (`set_gains` → `push_gains`): `pw-cli set-param <id> Props "{ params = [ "eq_band_1:Gain" 1.00 … ] }"`. Se o EQ não está rodando, só grava o estado (aplicado no próximo `on`). Os ganhos são sempre limitados a ±12 dB.
+**Ganhos ao vivo** (`set_gains` → `push_gains`): `pw-cli set-param <id> Props "{ params = [ "eq_band_1:Gain" 1.00 … ] }"`. Se o EQ não está rodando, só grava o estado (aplicado no próximo `on`). Os ganhos são sempre limitados a ±12 dB. **Os painéis só chamam `set_gains` no botão Aplicar**, numa thread: ele grava `eq.json`, procura o processo em `/proc`, roda `pw-dump` (o grafo inteiro do PipeWire) e `pw-cli`. Fazer isso a cada movimento do mouse, na thread da janela, era o que travava o arraste dos faders.
 
 **Está ligado?** (`is_on`) = processo existe **e** a saída padrão é `nori_eq_sink`. Os painéis usam a mesma condição.
 
@@ -220,7 +224,7 @@ Com o padrão 540 × 612: `cover ≈ 115,3 px`. O `Lay` fica em um `OnceLock` gl
 
 ### 3.5 Painel de áudio (`audiopanel.rs`)
 
-`W = 780`, `H = 432`. Thread de leitura `read_audio` a cada 350 ms (`Ev::Audio { vol, muted, device, eq_on }`); a descrição do dispositivo vem de `pactl -f json list sinks` (campo `description` do sink cujo `name` é o dispositivo real: `prev_sink` se a saída padrão é o sink virtual). O anel converte o ângulo do mouse em % (`dial_to`, com "grude" nos extremos), o volume usa `audio::set_volume`. `hit`: anel entre `DIAL_R − 24` e `DIAL_R + 18` do centro. Instância única por `serp-audiopanel.pid`.
+`W = 780`, `H = 468`. Estado do EQ: `gains`/`preset` (rascunho na tela) e `applied`/`applied_preset` (o que o PipeWire usa); `pending()` compara os dois. `apply_eq` dispara uma thread que chama `eq::set_gains` e responde `Ev::Applied`; `undo_eq` copia `applied` de volta. O volume vai por um trabalhador único (`vol_tx`) que descarta valores antigos da fila e aplica só o último. `present(y0, y1)` envia só as linhas pedidas: com só o espectro animando (`anim`), vai apenas o quadro do EQ; mudanças de interface (`dirty`) reenviam a janela inteira. Thread de leitura `read_audio` a cada 350 ms (`Ev::Audio { vol, muted, device, eq_on }`); a descrição do dispositivo vem de `pactl -f json list sinks` (campo `description` do sink cujo `name` é o dispositivo real: `prev_sink` se a saída padrão é o sink virtual). O anel converte o ângulo do mouse em % (`dial_to`, com "grude" nos extremos), o volume usa `audio::set_volume`. `hit`: anel entre `DIAL_R − 24` e `DIAL_R + 18` do centro. Instância única por `serp-audiopanel.pid`.
 
 ## 4. Arquivos, estado e cache
 
@@ -322,7 +326,7 @@ Testes unitários (`cargo test` em `serp/`):
 
 Teste manual **sem alterar o sistema**: `serp audio status --json`, `serp audio eq status`, `playerctl -l`, `pw-dump | grep nori_eq_sink`. Para gerar a configuração sem subir o processo, use o teste `configuracao_do_filter_chain` como referência do formato. Ligar o EQ (`eq on`) muda a saída padrão e sobe um processo; faça-o conscientemente.
 
-Armadilhas: `cargo test` não exercita `start`/`stop` (precisam de PipeWire real); o `Lay` de `mediapanel` é global (`OnceLock`), então só um tamanho vale por processo; `eq::set_gains` regrava `eq.json` a cada movimento (limitado a ~60 ms no arraste).
+Armadilhas: `cargo test` não exercita `start`/`stop` (precisam de PipeWire real); o `Lay` de `mediapanel` é global (`OnceLock`), então só um tamanho vale por processo; `eq::set_gains` regrava `eq.json` e roda `pw-dump`/`pw-cli` a cada chamada, por isso só o botão Aplicar o chama (numa thread). Fechar o painel com alterações pendentes as descarta (o rascunho não é gravado).
 
 ## Veja também
 

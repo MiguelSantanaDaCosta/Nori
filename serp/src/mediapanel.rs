@@ -107,6 +107,8 @@ enum Ev {
     Info(Option<Info>, Vec<String>),
     /// resultado de ligar/desligar o EQ: (erro, está ligado agora)
     Eq(Option<String>, bool),
+    /// o Aplicar terminou: ganhos e predefinição que foram para o PipeWire
+    Applied([f32; 10], String),
 }
 
 fn out(args: &[&str]) -> String {
@@ -195,6 +197,8 @@ enum Hit {
     EqSwitch,
     Preset(usize),
     Fader(usize),
+    Apply,
+    Undo,
 }
 
 struct App {
@@ -220,12 +224,17 @@ struct App {
     dirty: bool,
     // equalizador
     eq_on: bool,
+    /// rascunho na tela; só vai para o som no Aplicar (o painel nunca espera o PipeWire)
     gains: [f32; 10],
     preset: String,
+    applied: [f32; 10],
+    applied_preset: String,
+    applying: bool,
+    /// só o espectro mudou: reenvia apenas o quadro do EQ
+    anim: bool,
     bars: [f32; 10],
     raw: Arc<Mutex<[f32; 10]>>,
     live: Arc<AtomicBool>,
-    last_push: Instant,
     t0: Instant,
     msg: Option<(String, Instant)>,
 }
@@ -242,6 +251,17 @@ fn gain_y(g: f32) -> f64 {
 
 fn y_gain(y: f64) -> f32 {
     ((lay().fad_bot - y) / (lay().fad_bot - lay().fad_top) * 24.0 - 12.0).clamp(-12.0, 12.0) as f32
+}
+
+/// Botões Desfazer / Aplicar: na linha do título do EQ, à esquerda do interruptor.
+fn apply_rect() -> (f64, f64, f64, f64) {
+    (w() - PAD - 108.0 - 8.0 - 72.0, lay().eq_head_y - 2.0, 72.0, 28.0)
+}
+fn undo_rect() -> (f64, f64, f64, f64) {
+    (w() - PAD - 108.0 - 8.0 - 72.0 - 6.0 - 68.0, lay().eq_head_y - 2.0, 68.0, 28.0)
+}
+fn inside(r: (f64, f64, f64, f64), x: f64, y: f64) -> bool {
+    x >= r.0 && x <= r.0 + r.2 && y >= r.1 && y <= r.1 + r.3
 }
 
 fn preset_rect(i: usize) -> (f64, f64, f64, f64) {
@@ -279,6 +299,12 @@ impl App {
         }
         if (lay().vol_y - 16.0..=lay().vol_y + 16.0).contains(&y) && (prog_x0() - 8.0..=prog_x1() + 8.0).contains(&x) {
             return Some(Hit::Vol);
+        }
+        if inside(apply_rect(), x, y) {
+            return Some(Hit::Apply);
+        }
+        if inside(undo_rect(), x, y) {
+            return Some(Hit::Undo);
         }
         if (lay().eq_head_y - 2.0..=lay().eq_head_y + 28.0).contains(&y) && x >= w() - PAD - 112.0 {
             return Some(Hit::EqSwitch);
@@ -388,8 +414,9 @@ impl App {
                 let (id, _, g) = eq::PRESETS[i];
                 self.gains = g;
                 self.preset = id.into();
-                eq::set_gains(g, id);
             }
+            Hit::Apply => self.apply_eq(),
+            Hit::Undo => self.undo_eq(),
             Hit::Fader(i) => {
                 self.drag = Some(Hit::Fader(i));
                 // o clique é tratado em set_gain (precisa do y): ver ButtonPress
@@ -419,6 +446,7 @@ impl App {
         match sym {
             k::KEY_Escape => self.quit = true,
             k::KEY_space => self.pc(&["play-pause"]),
+            k::KEY_Return | k::KEY_KP_Enter => self.apply_eq(),
             k::KEY_Left => self.pc(&["position", "5-"]),
             k::KEY_Right => self.pc(&["position", "5+"]),
             k::KEY_Up => {
@@ -431,6 +459,7 @@ impl App {
             }
             _ => match utf8.as_str() {
                 "e" | "E" => self.click(Hit::EqSwitch, 0.0),
+                "z" | "Z" => self.undo_eq(),
                 "n" | "N" => self.pc(&["next"]),
                 "p" | "P" => self.pc(&["previous"]),
                 _ => {}
@@ -588,13 +617,39 @@ impl App {
         self.draw_eq(&cr);
     }
 
-    fn set_gain(&mut self, band: usize, y: f64, commit: bool) {
-        self.gains[band] = (y_gain(y) * 2.0).round() / 2.0;
-        self.preset.clear();
+    fn pending(&self) -> bool {
+        self.gains != self.applied || self.preset != self.applied_preset
+    }
+
+    /// Arrastar só muda o rascunho (instantâneo); o som muda no Aplicar.
+    fn set_gain(&mut self, band: usize, y: f64) {
+        let g = (y_gain(y) * 2.0).round() / 2.0;
+        if g != self.gains[band] {
+            self.gains[band] = g;
+            self.preset.clear();
+            self.dirty = true;
+        }
+    }
+
+    fn apply_eq(&mut self) {
+        if self.applying || !self.pending() {
+            return;
+        }
+        self.applying = true;
         self.dirty = true;
-        if commit || self.last_push.elapsed() > Duration::from_millis(60) {
-            self.last_push = Instant::now();
-            eq::set_gains(self.gains, "");
+        let (g, p) = (self.gains, self.preset.clone());
+        let tx = self.tx.clone();
+        std::thread::spawn(move || {
+            eq::set_gains(g, &p);
+            let _ = tx.send(Ev::Applied(g, p));
+        });
+    }
+
+    fn undo_eq(&mut self) {
+        if self.pending() {
+            self.gains = self.applied;
+            self.preset = self.applied_preset.clone();
+            self.dirty = true;
         }
     }
 
@@ -668,23 +723,49 @@ impl App {
                 text_at(cr, &format!("{:+.1}", self.gains[i]), &font, x, (ky - 22.0).max(lay().eq_box_y + 2.0), 10.0, p.text, 1.0, true, Anchor::Center, false);
             }
         }
-        if let Some((m, t)) = &self.msg {
-            if t.elapsed() < Duration::from_secs(5) {
-                text_at(cr, m, &font, w() / 2.0, lay().eq_box_y + lay().eq_box_h + 4.0, 10.5, p.subtext, 1.0, false, Anchor::Center, false);
-            }
+        // Desfazer / Aplicar: o som só muda no Aplicar
+        let pend = self.pending();
+        let on = pend && !self.applying;
+        for (r, label, hit, main) in [(undo_rect(), "Desfazer", Hit::Undo, false), (apply_rect(), if self.applying { "Aplicando…" } else { "Aplicar" }, Hit::Apply, true)] {
+            rrect(cr, r.0, r.1, r.2, r.3, 14.0);
+            let hov = on && self.hover == Some(hit);
+            col(match (main, on) {
+                (true, true) => if hov { mixc(p.primary, p.text, 0.2) } else { p.primary },
+                (false, true) => if hov { p.surface_hi } else { p.surface },
+                _ => mixc(p.bg, p.surface, 0.6),
+            });
+            let _ = cr.fill();
+            let tc = match (main, on) {
+                (true, true) => p.on_primary,
+                (_, true) => p.text,
+                _ => p.subtext,
+            };
+            text_at(cr, label, &font, r.0 + r.2 / 2.0, r.1 + 6.0, 11.5, tc, if on || self.applying { 1.0 } else { 0.55 }, main && on, Anchor::Center, false);
+        }
+        let fresh = self.msg.as_ref().filter(|(_, t)| t.elapsed() < Duration::from_secs(5));
+        let note = match fresh {
+            Some((m, _)) => Some((m.clone(), p.subtext)),
+            // com os botões de player visíveis não há linha livre: o Aplicar aceso já avisa
+            None if pend && self.players.len() <= 1 => Some(("● alterações não aplicadas — Enter aplica, Z desfaz".to_string(), p.primary)),
+            None => None,
+        };
+        if let Some((m, c)) = note {
+            text_at(cr, &m, &font, w() / 2.0, lay().eq_box_y + lay().eq_box_h + 4.0, 10.5, c, 1.0, false, Anchor::Center, false);
         }
     }
 
-    fn present(&mut self) -> Result<()> {
+    /// Envia ao X só as linhas `y0..y1` (animar o espectro não reenvia a capa nem os controles).
+    fn present(&mut self, y0: usize, y1: usize) -> Result<()> {
         self.frame.flush();
         let stride = self.frame.stride() as usize;
         let data = self.frame.data().map_err(|e| anyhow::anyhow!("cairo: {e}"))?;
         let row = w() as usize * 4;
         let per = (self.conn.maximum_request_bytes().saturating_sub(64) / row).max(1);
         let depth = self.conn.setup().roots[0].root_depth;
-        let mut y = 0usize;
-        while y < h() as usize {
-            let n = per.min(h() as usize - y);
+        let end = y1.min(h() as usize);
+        let mut y = y0;
+        while y < end {
+            let n = per.min(end - y);
             let mut buf = Vec::with_capacity(n * row);
             for k in 0..n {
                 buf.extend_from_slice(&data[(y + k) * stride..(y + k) * stride + row]);
@@ -694,6 +775,7 @@ impl App {
         }
         self.conn.flush()?;
         self.dirty = false;
+        self.anim = false;
         Ok(())
     }
 }
@@ -847,11 +929,14 @@ fn run_inner(s: &Settings) -> Result<()> {
         dirty: true,
         eq_on: eq::chain_pid().is_some() && eq::default_sink() == eq::SINK,
         gains: eqst.gains,
-        preset: eqst.preset,
+        preset: eqst.preset.clone(),
+        applied: eqst.gains,
+        applied_preset: eqst.preset,
+        applying: false,
+        anim: false,
         bars: [0.0; 10],
         raw,
         live,
-        last_push: Instant::now(),
         t0: Instant::now(),
         msg: None,
     };
@@ -876,7 +961,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                             if let Some(h) = app.hit(x, y) {
                                 app.click(h, x);
                                 if let Hit::Fader(i) = h {
-                                    app.set_gain(i, y, false);
+                                    app.set_gain(i, y);
                                 }
                             }
                         }
@@ -884,7 +969,6 @@ fn run_inner(s: &Settings) -> Result<()> {
                             if let Some(Hit::Fader(i)) = app.hit(x, y) {
                                 app.gains[i] = (app.gains[i] + if e.detail == 4 { 0.5 } else { -0.5 }).clamp(-12.0, 12.0);
                                 app.preset.clear();
-                                eq::set_gains(app.gains, "");
                                 app.dirty = true;
                             } else if app.hit(x, y) == Some(Hit::Vol) {
                                 let d = if e.detail == 4 { 0.05 } else { -0.05 };
@@ -901,7 +985,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                     if let Some(d) = app.drag.take() {
                         match d {
                             Hit::Seek => app.seek_x(e.event_x as f64, true),
-                            Hit::Fader(i) => app.set_gain(i, e.event_y as f64, true),
+                            Hit::Fader(i) => app.set_gain(i, e.event_y as f64),
                             _ => {}
                         }
                     }
@@ -911,7 +995,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                     match app.drag {
                         Some(Hit::Seek) => app.seek_x(x, false),
                         Some(Hit::Vol) => app.set_vol((x - prog_x0()) / (prog_x1() - prog_x0())),
-                        Some(Hit::Fader(i)) => app.set_gain(i, e.event_y as f64, false),
+                        Some(Hit::Fader(i)) => app.set_gain(i, e.event_y as f64),
                         _ => {
                             if moved.elapsed() > Duration::from_millis(16) {
                                 moved = Instant::now();
@@ -945,6 +1029,13 @@ fn run_inner(s: &Settings) -> Result<()> {
                     }
                     app.dirty = true;
                 }
+                Ev::Applied(g, p) => {
+                    app.applying = false;
+                    app.applied = g;
+                    app.applied_preset = p;
+                    app.msg = Some((if app.eq_on { "Aplicado ao som".into() } else { "Salvo · ligue o EQ para ouvir".into() }, Instant::now()));
+                    app.dirty = true;
+                }
             }
         }
         // espectro do EQ (~30 quadros/s)
@@ -957,7 +1048,7 @@ fn run_inner(s: &Settings) -> Result<()> {
                 let target = if live { raw[i] } else { 0.05 + 0.03 * ((tt * 1.3 + i as f32 * 0.7).sin() * 0.5 + 0.5) };
                 app.bars[i] += (target - app.bars[i]) * 0.35;
             }
-            app.dirty = true;
+            app.anim = true;
         }
         // a barra de progresso anda sozinha enquanto toca
         if app.info.as_ref().is_some_and(|i| i.status == "Playing") && tick.elapsed() > Duration::from_millis(250) {
@@ -966,7 +1057,10 @@ fn run_inner(s: &Settings) -> Result<()> {
         }
         if app.dirty {
             app.draw();
-            app.present()?;
+            app.present(0, h() as usize)?;
+        } else if app.anim {
+            app.draw();
+            app.present(lay().eq_box_y as usize, (lay().eq_box_y + lay().eq_box_h) as usize + 1)?;
         }
         std::thread::sleep(Duration::from_millis(10));
     }

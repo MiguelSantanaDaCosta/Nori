@@ -20,6 +20,7 @@ Formato: mudanças em ordem cronológica inversa. Versão do `serp`: 0.1.0 (alph
 - Monitores: saída desconectada que continuava ativa é desligada e janelas/workspaces órfãos voltam ao principal (`serp display consolidate`); o vigia reage também à troca de modo.
 - Configurador com navegação estilo vim e mouse; suporte ao tmux (tema, sessão por terminal, visão geral `Super+Alt+Tab`, instalação com backup); aba Teclado (layout configurável).
 - Animações: distância do deslize limitada a 8–200 px.
+- **Equalizador com botão Aplicar** (painel de mídia e painel de áudio): arrastar os faders ou escolher uma predefinição só muda o rascunho na tela; **Aplicar** (ou `Enter`) manda ao PipeWire numa thread e **Desfazer** (ou `Z`) volta ao aplicado. Antes cada movimento do mouse rodava `pw-dump`/`pw-cli` na thread da janela e travava. O volume do painel de áudio também deixou de criar uma thread por movimento, e o espectro reenvia só o quadro do EQ.
 - **Aba Atalhos mais simples**: a captura agora é em um passo (`1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla fecha o atalho), o diálogo mostra atual/padrão/resultado, o rodapé nomeia o atalho em conflito, tecla comum sem modificador é recusada e `/` busca atalhos por ação, grupo ou combinação.
 
 ### Ferramentas
