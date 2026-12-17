@@ -5,6 +5,7 @@ disable_ligatures {{kitty_ligatures}}
 background_opacity {{term_opacity}}
 background_blur  {{term_blur_kitty}}
 window_padding_width {{term_padding}}
+{{tmux_term_kitty}}
 
 foreground {{text}}
 background {{bg}}

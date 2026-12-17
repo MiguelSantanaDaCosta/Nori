@@ -31,6 +31,8 @@ mod battery;
 mod menutag;
 mod picomx;
 mod themes;
+mod tmuxcfg;
+mod tmuxview;
 mod devtools;
 mod doctor;
 mod hooks;
@@ -167,6 +169,11 @@ enum Cmd {
     },
     /// Imprime TODAS as configurações com os valores padrão (formato do settings.toml): base do settings.example.toml
     Defaults,
+    /// tmux: install | restore | status | reload | shell | overview (tema gerado, instalação segura no tmux.conf, sessão por terminal)
+    Tmux {
+        #[arg(default_value = "status")]
+        action: String,
+    },
     /// Menu de energia: bloquear, suspender, hibernar, encerrar sessão, reiniciar, desligar (Super+Shift+E)
     Power,
     /// Visão geral dos workspaces: miniaturas das janelas, arrastar e soltar entre workspaces (Super+Ctrl+Tab)
@@ -613,6 +620,7 @@ fn main() -> Result<()> {
         },
         Some(Cmd::Audio { action, rest, json }) => audio::run_cmd(&action, &rest, json)?,
         Some(Cmd::Defaults) => print!("{}", toml::to_string_pretty(&config::Settings::default())?),
+        Some(Cmd::Tmux { action }) => tmuxcfg::run_cmd(&action)?,
         Some(Cmd::Power) => powerpanel::run()?,
         Some(Cmd::Overview) => overview::run()?,
         Some(Cmd::Media) => mediapanel::run()?,

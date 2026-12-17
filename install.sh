@@ -5,6 +5,7 @@
 #
 # Módulos:
 #   bspwm      compila o serp, gera as configs e liga ~/.config/bspwm a este repositório (backup do anterior)
+#   tmux       acrescenta UMA linha no fim do seu tmux.conf (backup; `nori tmux restore` desfaz)
 #   terminals  inclui o tema gerado no kitty e no ghostty (backup antes)
 #   gtk        liga gtk-3.0/gtk.css e gtk-4.0/gtk.css ao tema gerado (backup antes)
 #   fastfetch  usa a configuração do Nori no fastfetch (logo e cores do tema; backup antes). `nori fetch` é a versão que gira
@@ -125,6 +126,7 @@ COMPONENTS=(
   "central|central de controle (Super+C)|nmcli bluetoothctl brightnessctl powerprofilesctl playerctl wpctl pactl dunstctl"
   "audio|módulo de áudio, painel de mídia e equalizador de 10 bandas|wpctl pactl pw-cli pw-dump pw-cat playerctl"
   "rede|seletores de Wi-Fi e Bluetooth|nmcli bluetoothctl"
+  "tmux|tema do tmux, uma sessão por terminal e visão geral (Super+Alt+Tab)|tmux xdotool"
   "energia|menu de energia, perfis de desempenho|powerprofilesctl"
   "notificacoes|notificações com a Nori|dunst dunstctl notify-send"
   "capturas|capturas de tela, gravação, QR e OCR|maim satty zbarimg ffmpeg gpu-screen-recorder tesseract"
@@ -384,6 +386,12 @@ do_terminals() {
   append_once "$HOME/.config/ghostty/config"   "config-file = $HERE/generated/ghostty-colors"
 }
 
+do_tmux() {
+  step "tmux"
+  if [ -x "$HERE/bin/serp" ]; then run "$HERE/bin/serp" tmux install; else warn "serp ainda não compilado: rode ./install.sh antes"; fi
+  say "  desfazer: nori tmux restore (devolve o tmux.conf como estava)"
+}
+
 do_gtk() {
   step "GTK"
   for v in 3.0 4.0; do
@@ -421,7 +429,7 @@ while [ $# -gt 0 ]; do
       cs="$(component_cmds "$1")" || { err "componente desconhecido: $1 (veja ./install.sh --components)"; exit 1; }
       ONLY_NAMES+=("$1"); for c in $cs; do ONLY+=("$c"); done ;;
     -y|--yes) YES=1 ;; -h|--help) usage; exit 0 ;;
-    bspwm|terminals|gtk|fastfetch) MODULES+=("$1") ;;
+    bspwm|terminals|tmux|gtk|fastfetch) MODULES+=("$1") ;;
     *) err "opção desconhecida: $1"; usage; exit 1 ;;
   esac
   shift

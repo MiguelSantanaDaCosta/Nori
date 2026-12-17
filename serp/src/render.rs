@@ -374,6 +374,13 @@ pub fn vars(s: &Settings, pal: &Palette) -> Vars {
         ("auto", _) => "top-right",
         (p, _) => p,
     };
+    // uma sessão de tmux por terminal: o terminal passa a executar scripts/tmux-term.sh no lugar do shell (só com a opção ligada e o tmux instalado)
+    {
+        let on = s.tmux.auto_session && crate::tmuxcfg::tmux_present();
+        let script = paths::root().join("scripts/tmux-term.sh").display().to_string();
+        put("tmux_term_kitty", if on { format!("shell {script}") } else { String::new() });
+        put("tmux_term_ghostty", if on { format!("command = {script}") } else { String::new() });
+    }
     put("dunst_origin", origin.into());
     put("dunst_offset", format!("({}, {})", s.notifications.offset_x, s.notifications.offset_y));
     let n = &s.notifications;
@@ -467,6 +474,7 @@ pub fn render_all(s: &Settings, pal: &Palette) -> Result<Vec<(PathBuf, String)>>
     out.push((paths::root().join("generated/nori-logo.ans"), crate::fetch::static_logo(&crate::fetch::Theme::from_map(pal, ""))));
     out.push((paths::root().join("sxhkd/sxhkdrc"), keybinds::render_sxhkdrc(s)));
     out.push((crate::night::conf_path(), crate::night::render_conf(s)));
+    out.push((crate::tmuxcfg::generated_path(), if s.tmux.enabled { crate::tmuxcfg::render_conf(s, pal) } else { "# tema do tmux desligado (nori → Tmux)\n".to_string() }));
     out.push((paths::root().join("generated/autostart.sh"), crate::lists::render_autostart(s)));
     Ok(out)
 }

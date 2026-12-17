@@ -14,3 +14,4 @@ O índice do manual está em [`../README.md`](../README.md) (trilhas de leitura,
 | [11-menu-de-energia.md](11-menu-de-energia.md) · [12-visao-geral-e-alt-tab.md](12-visao-geral-e-alt-tab.md) · [13-perfis-horario-noturno.md](13-perfis-horario-noturno.md) | painéis e perfis |
 | [14-tela-de-bloqueio.md](14-tela-de-bloqueio.md) · [15-notificacoes-e-launcher.md](15-notificacoes-e-launcher.md) · [16-wallpaper-clipboard-capturas-fetch.md](16-wallpaper-clipboard-capturas-fetch.md) | bloqueio, notificações, launcher, wallpaper… |
 | [17-referencia-de-arquivos.md](17-referencia-de-arquivos.md) · [18-solucao-de-problemas.md](18-solucao-de-problemas.md) | referência e problemas |
+- [19 · tmux](19-tmux.md): tema, sessão por terminal, visão geral, instalação segura com backup

@@ -7,6 +7,7 @@ background-blur = {{term_blur}}
 window-padding-x = {{term_padding}}
 window-padding-y = {{term_padding}}
 window-decoration = false
+{{tmux_term_ghostty}}
 
 background = {{bg}}
 foreground = {{text}}

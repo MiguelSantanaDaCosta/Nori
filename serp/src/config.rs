@@ -309,6 +309,36 @@ impl Default for Launcher {
     }
 }
 
+/// Suporte ao tmux (ver tmuxcfg.rs): tema gerado, sessão por terminal e opções que o Nori acrescenta no FIM do seu tmux.conf
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Tmux {
+    /// gera generated/tmux.conf (cores do wallpaper, barra de status, bordas) e o recarrega nos tmux abertos
+    pub enabled: bool,
+    /// cada terminal abre uma sessão NOVA do tmux, que desaparece (com suas janelas) quando o terminal fecha
+    pub auto_session: bool,
+    /// top | bottom
+    pub status_position: String,
+    /// pilulas | classico | minimalista
+    pub style: String,
+    pub mouse: bool,
+    /// teclas do vim no modo de cópia (mode-keys vi)
+    pub vi_keys: bool,
+    /// copia para a área de transferência do sistema (set-clipboard on)
+    pub clipboard: bool,
+    /// deixa imagens e escapes passarem pelo tmux (allow-passthrough on)
+    pub passthrough: bool,
+    /// título do terminal = "[sessão] janela": é como a visão geral acha o terminal certo
+    pub titles: bool,
+    /// linhas de histórico (0 = não mexe no valor do seu tmux.conf)
+    pub history: u32,
+}
+impl Default for Tmux {
+    fn default() -> Self {
+        Self { enabled: true, auto_session: false, status_position: "bottom".into(), style: "pilulas".into(), mouse: false, vi_keys: false, clipboard: true, passthrough: true, titles: true, history: 0 }
+    }
+}
+
 /// Menu de energia (ver powerpanel.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1091,6 +1121,7 @@ pub struct Settings {
     pub media: MediaPanel,
     pub overview: Overview,
     pub power: PowerMenu,
+    pub tmux: Tmux,
     pub dev: Dev,
     pub apps_theme: AppsTheme,
     pub display: Display,

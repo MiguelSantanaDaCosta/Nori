@@ -314,6 +314,18 @@ pub const SECTIONS: &[Section] = &[
         f!("power.confirm", "Pedir confirmação", Bool, "", "Encerrar sessão, reiniciar, desligar e hibernar pedem um segundo toque (Enter ou clique) para confirmar"),
         f!("power.lock_before_suspend", "Bloquear antes de suspender", Bool, "", "A tela já aparece travada quando o computador acorda"),
     ]},
+    Section { name: "Tmux", fields: &[
+        f!("tmux.enabled", "Tema do tmux", Bool, "", "Gera generated/tmux.conf com as cores do wallpaper (barra de status, bordas, seleção) e o recarrega nos tmux abertos. Só vale depois de `./install.sh tmux` (ou `nori tmux install`), que acrescenta UMA linha no fim do seu tmux.conf"),
+        f!("tmux.auto_session", "Uma sessão por terminal", Bool, "", "Cada terminal novo abre uma sessão nova do tmux, e ela some (com as janelas) quando o terminal fecha. Vale para o ghostty e o kitty (pelo arquivo de cores gerado); `nori tmux shell` faz o mesmo à mão"),
+        f!("tmux.style", "Estilo da barra de status", Choice(&["pilulas", "classico", "minimalista"]), "", "", ("tmux.enabled", "true")),
+        f!("tmux.status_position", "  posição da barra", Choice(&["bottom", "top"]), "", "", ("tmux.enabled", "true")),
+        f!("tmux.titles", "Título do terminal com a sessão", Bool, "", "O título vira \"[sessão] janela\": a visão geral do tmux (Super+Alt+Tab) usa isso para achar o terminal de cada sessão", ("tmux.enabled", "true")),
+        f!("tmux.mouse", "Mouse", Bool, "", "Clique para escolher painel/janela, arraste para redimensionar, roda para rolar", ("tmux.enabled", "true")),
+        f!("tmux.vi_keys", "Teclas do vim no modo de cópia", Bool, "", "mode-keys vi", ("tmux.enabled", "true")),
+        f!("tmux.clipboard", "Copiar para o clipboard do sistema", Bool, "", "set-clipboard on: o que você copia no tmux vai também para o clipboard (e para o histórico do Nori)", ("tmux.enabled", "true")),
+        f!("tmux.passthrough", "Passar imagens e escapes", Bool, "", "allow-passthrough on: o `nori` e o `nori fetch` mostram a Nori em alta resolução dentro do tmux (ghostty/kitty)", ("tmux.enabled", "true")),
+        f!("tmux.history", "Histórico (linhas)", Int { min: 0, max: 200000, step: 5000 }, "", "0 = não mexe no valor do seu tmux.conf", ("tmux.enabled", "true")),
+    ]},
     Section { name: "Terminal / Apps", fields: &[
         f!("terminal.command", "Terminal padrão", Program(TERMS), "", "Aberto pelo atalho do terminal"),
         f!("terminal.opacity", "Opacidade do terminal", Int { min: 30, max: 100, step: 5 }, "%", "Precisa de picom + blur para ficar bonito"),
@@ -425,7 +437,7 @@ pub const GROUPS: &[(&str, &str)] = &[("Aparência", "󰏘"), ("Desktop", "󰍹"
 pub fn group_of(name: &str) -> usize {
     match name {
         "Aparência" | "Tema" | "Tema por horário" | "Fontes" | "Ícones" | "Temas dos apps" | "Movimento" | "Tela cheia" => 0,
-        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" => 1,
+        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" => 1,
         "Bloqueio" | "Perfis" | "Bateria" | "Modo noturno" | "Clipboard" | "Capturas" | "Telas" | "Clima" | "Dev" => 2,
         _ => 3,
     }
@@ -450,6 +462,7 @@ pub fn tab_icon(name: &str) -> &'static str {
         "Visão geral" => "󰍹",
         "Menu de energia" => "󰐥",
         "Terminal / Apps" => "󰆍",
+        "Tmux" => "󰙀",
         "Bloqueio" => "󰌾",
         "Perfis" => "󰓅",
         "Bateria" => "󰁹",

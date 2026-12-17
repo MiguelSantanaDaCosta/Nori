@@ -148,6 +148,12 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         crate::night::restart(s);
         rep.reloaded.push("modo noturno");
     }
+    if touched("generated/tmux.conf") {
+        let n = crate::tmuxcfg::reload_servers();
+        if n > 0 {
+            rep.reloaded.push("tmux");
+        }
+    }
     if touched("generated/kitty-colors.conf") {
         sh("pkill -USR1 -x kitty");
         rep.reloaded.push("kitty");

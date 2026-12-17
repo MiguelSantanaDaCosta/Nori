@@ -195,6 +195,8 @@ topo reage ao que você faz (dorme se você some, fica brava num erro). Os valor
 
 O **mouse** também funciona: clique nas seções e nos campos, nas setas `◀ ▶` e nos interruptores; duplo clique edita; a roda rola.
 
+**tmux:** `nori tmux install` acrescenta uma linha no fim do seu `tmux.conf` (com backup; `nori tmux restore` desfaz). Veja `docs/manual/19-tmux.md`.
+
 Manual completo da TUI: [docs/manual/02b-serp-tui.md](docs/manual/02b-serp-tui.md).
 
 ### Comandos mais úteis
