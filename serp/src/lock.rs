@@ -179,6 +179,10 @@ pub fn release_sleep_lock() {
         }
         unsafe { std::env::remove_var("XSS_SLEEP_LOCK_FD") };
     }
+    // avisa o lock.sh: a tela está protegida, ele já pode soltar a cópia dele do descritor
+    if let Some(p) = std::env::var_os("NORI_LOCK_READY") {
+        let _ = std::fs::write(p, b"ok");
+    }
 }
 
 /// Impede que os filhos (i3lock, lock-pam) herdem o fd do xss-lock.
@@ -231,10 +235,16 @@ fn run_serp(s: &Settings, pal: &Palette, img: Option<&Path>) -> Result<()> {
             eprintln!("serp lock: tela própria falhou: {why}");
             let _ = Command::new("notify-send").args(["-a", "serp", "Bloqueio simples", "A tela de bloqueio própria falhou; usando o i3lock (digite a senha e Enter)."]).status();
             if let Some(c) = cover.as_mut().and_then(|c| matches!(c.try_wait(), Ok(None)).then_some(c)) {
+                release_sleep_lock(); // a cobertura já protege a tela
                 c.wait()?; // a cobertura ainda está de pé: ela é o bloqueio
             } else {
                 // a cobertura já tinha caído: abre um i3lock completo agora
-                let st = Command::new("i3lock").args(args(s, pal, img)).status().context("i3lock não encontrado")?;
+                let mut c = Command::new("i3lock").args(args(s, pal, img)).spawn().context("i3lock não encontrado")?;
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                if matches!(c.try_wait(), Ok(None)) {
+                    release_sleep_lock();
+                }
+                let st = c.wait()?;
                 if !st.success() {
                     bail!("i3lock saiu com erro ({st})");
                 }
