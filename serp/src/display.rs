@@ -436,12 +436,68 @@ pub fn signature(outs: &[Output]) -> String {
     v.join(",")
 }
 
-/// Vigia hotplug: ao conectar/desconectar um monitor, aplica a configuração salva
-/// (ou a política `display.on_connect` para monitores novos).
+/// Nomes das saídas conectadas.
+fn connected_names(outs: &[Output]) -> Vec<String> {
+    connected(outs).iter().map(|o| o.name.clone()).collect()
+}
+
+/// Autoconfiguração de monitores que ACABARAM de aparecer (`newly`). Função pura.
+///
+/// Um monitor recém-conectado é tratado como novo quando não tem configuração **ou** quando a configuração guardada o deixa desligado
+/// (sobra de uma desconexão ou de um teste: sem isso ele voltava a ficar apagado para sempre). Se a configuração salva já o deixa ligado,
+/// ela é respeitada. Só os monitores novos mudam: escala, rotação e posição dos que já existiam ficam como estão.
+/// `policy`: extend (padrão) | mirror | nothing. Devolve a nova lista de monitores, ou None se nada deve mudar.
+pub fn auto_configure(current: &[MonitorCfg], outs: &[Output], newly: &[String], policy: &str) -> Option<Vec<MonitorCfg>> {
+    if policy == "nothing" {
+        return None;
+    }
+    let conn = connected(outs);
+    let needs: Vec<&String> = newly.iter().filter(|n| conn.iter().any(|o| &o.name == *n)).filter(|n| current.iter().find(|c| &c.name == *n).map(|c| !c.enabled).unwrap_or(true)).collect();
+    if needs.is_empty() {
+        return None;
+    }
+    let mut v: Vec<MonitorCfg> = current.to_vec();
+    // quem já está ligado e conectado, em ordem de montagem (o principal primeiro)
+    let primary = v.iter().find(|c| c.primary && c.enabled && conn.iter().any(|o| o.name == c.name)).map(|c| c.name.clone()).or_else(|| base_primary(&conn).map(|o| o.name.clone()))?;
+    let mut chain: Vec<String> = vec![primary.clone()];
+    for c in &v {
+        if c.enabled && c.name != primary && conn.iter().any(|o| o.name == c.name) && !needs.contains(&&c.name) {
+            chain.push(c.name.clone());
+        }
+    }
+    for n in needs {
+        let position = match policy {
+            "mirror" => format!("same-as:{primary}"),
+            _ => format!("right-of:{}", chain.last().cloned().unwrap_or_else(|| primary.clone())),
+        };
+        match v.iter_mut().find(|c| &c.name == n) {
+            Some(c) => {
+                c.enabled = true;
+                c.primary = false;
+                c.position = position;
+                c.mode = "auto".into();
+            }
+            None => v.push(cfg(n, &position, false)),
+        }
+        if policy != "mirror" {
+            chain.push(n.clone());
+        }
+    }
+    if !v.iter().any(|c| c.primary) {
+        if let Some(c) = v.iter_mut().find(|c| c.name == primary) {
+            c.primary = true;
+        }
+    }
+    Some(v)
+}
+
+/// Vigia hotplug: ao conectar/desconectar um monitor, aplica a configuração salva e a autoconfiguração (`display.on_connect`) para os novos.
 pub fn watch() -> Result<()> {
-    let mut last = signature(&query()?);
+    let first = query()?;
+    let mut last = signature(&first);
+    let mut last_names = connected_names(&first);
     loop {
-        std::thread::sleep(std::time::Duration::from_secs(3));
+        std::thread::sleep(std::time::Duration::from_secs(2));
         let mut s = Settings::load()?;
         if !s.display.hotplug {
             return Ok(());
@@ -452,26 +508,40 @@ pub fn watch() -> Result<()> {
             continue;
         }
         last = sig;
-        // monitores sem configuração própria: aplica a política
-        let known = connected(&outs).iter().all(|o| cfg_of(&s, &o.name).is_some());
-        if !known {
-            let cfgs = match s.display.on_connect.as_str() {
-                "mirror" => preset_mirror(&outs),
-                "nothing" => vec![],
-                _ => preset_extend(&outs),
-            };
-            if !cfgs.is_empty() {
-                s.monitors = cfgs;
-                let _ = s.save();
-            }
+        let names = connected_names(&outs);
+        let newly: Vec<String> = names.iter().filter(|n| !last_names.contains(n)).cloned().collect();
+        last_names = names;
+        if let Some(cfgs) = auto_configure(&s.monitors, &outs, &newly, &s.display.on_connect) {
+            s.monitors = cfgs;
+            let _ = s.save();
+            let _ = Command::new("notify-send").args(["-a", "serp", "Monitor conectado", &format!("{} configurado automaticamente ({})", newly.join(", "), s.display.on_connect)]).spawn();
         }
         if apply(&s, false).is_ok() {
             std::thread::sleep(std::time::Duration::from_millis(800));
             refresh_session(&s);
             if let Ok(o) = query() {
                 last = signature(&o);
+                last_names = connected_names(&o);
             }
         }
+    }
+}
+
+/// `serp display auto`: faz agora o que o vigia faz ao plugar: todo monitor conectado que está desligado/sem configuração é ligado pela política.
+pub fn auto_now(s: &mut Settings) -> Result<Option<String>> {
+    let outs = query()?;
+    let off: Vec<String> = connected(&outs).iter().filter(|o| o.geo.is_none() || cfg_of(s, &o.name).map(|c| !c.enabled).unwrap_or(true)).map(|o| o.name.clone()).collect();
+    let policy = if s.display.on_connect == "nothing" { "extend".to_string() } else { s.display.on_connect.clone() };
+    match auto_configure(&s.monitors, &outs, &off, &policy) {
+        Some(cfgs) => {
+            s.monitors = cfgs;
+            s.save()?;
+            let line = apply(s, false)?;
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            refresh_session(s);
+            Ok(line)
+        }
+        None => Ok(None),
     }
 }
 
@@ -550,6 +620,43 @@ HDMI-A-0 connected 1920x1080+1920+0 (normal left inverted right x axis y axis) 5
    1920x1080i    60.00  
 DP-1 disconnected (normal left inverted right x axis y axis)
 ";
+
+    fn outs2(hdmi_geo: &str) -> Vec<Output> {
+        parse(&format!("eDP connected primary 1920x1080+0+0 (normal) 344mm x 194mm\n   1920x1080 60.00*+\nHDMI-A-0 connected {hdmi_geo}(normal) 0mm x 0mm\n   1600x900 60.00 +\n"))
+    }
+
+    #[test]
+    fn monitor_novo_com_config_desligada_e_ligado_pela_politica() {
+        let outs = outs2("");
+        let mut edp = cfg("eDP", "auto", true);
+        edp.scale = 125;
+        let mut hdmi = cfg("HDMI-A-0", "right-of:eDP", false);
+        hdmi.enabled = false; // sobra de desconexão/teste
+        let r = auto_configure(&[edp.clone(), hdmi], &outs, &["HDMI-A-0".into()], "extend").unwrap();
+        let h = r.iter().find(|c| c.name == "HDMI-A-0").unwrap();
+        assert!(h.enabled && h.position == "right-of:eDP" && !h.primary);
+        assert_eq!(r.iter().find(|c| c.name == "eDP").unwrap().scale, 125, "o monitor que já existia não muda");
+        // sem configuração nenhuma
+        let r = auto_configure(&[edp.clone()], &outs, &["HDMI-A-0".into()], "extend").unwrap();
+        assert_eq!(r.len(), 2);
+        // espelhar
+        let r = auto_configure(&[edp.clone()], &outs, &["HDMI-A-0".into()], "mirror").unwrap();
+        assert_eq!(r[1].position, "same-as:eDP");
+        // "nothing" e config já ligada: nada muda
+        assert!(auto_configure(&[edp.clone()], &outs, &["HDMI-A-0".into()], "nothing").is_none());
+        let on = cfg("HDMI-A-0", "left-of:eDP", false);
+        assert!(auto_configure(&[edp.clone(), on], &outs, &["HDMI-A-0".into()], "extend").is_none(), "config ligada é respeitada");
+        // monitor que não está conectado não é configurado
+        assert!(auto_configure(&[edp], &parse("eDP connected primary 1920x1080+0+0 (normal) 1mm x 1mm\n"), &["HDMI-A-0".into()], "extend").is_none());
+    }
+
+    #[test]
+    fn varios_monitores_novos_encadeiam_para_a_direita() {
+        let outs = parse("eDP connected primary 1920x1080+0+0 (normal) 1mm x 1mm\nHDMI-A-0 connected (normal) 0mm x 0mm\nDP-1 connected (normal) 0mm x 0mm\n");
+        let r = auto_configure(&[cfg("eDP", "auto", true)], &outs, &["HDMI-A-0".into(), "DP-1".into()], "extend").unwrap();
+        assert_eq!(r.iter().find(|c| c.name == "HDMI-A-0").unwrap().position, "right-of:eDP");
+        assert_eq!(r.iter().find(|c| c.name == "DP-1").unwrap().position, "right-of:HDMI-A-0");
+    }
 
     #[test]
     fn assinatura_muda_com_a_conexao_e_com_o_modo() {

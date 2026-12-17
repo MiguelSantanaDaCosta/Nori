@@ -427,6 +427,8 @@ enum DisplayCmd {
     /// Usado pelo bspwmrc no login
     /// move workspaces e janelas de monitores que o X já desligou para o monitor principal
     Consolidate,
+    /// liga agora os monitores conectados que estão desligados (o que o vigia faz ao plugar), pela política `display.on_connect`
+    Auto,
     Boot,
 }
 
@@ -589,6 +591,10 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
         DisplayCmd::Menu => d::menu()?,
         DisplayCmd::Watch => d::watch()?,
         DisplayCmd::Consolidate => d::consolidate_orphans(),
+        DisplayCmd::Auto => match d::auto_now(s)? {
+            Some(line) => println!("{line}"),
+            None => println!("nada a fazer: todos os monitores conectados já estão ligados"),
+        },
         DisplayCmd::Boot => {
             // no login: aplica o layout salvo (o X volta ao padrão a cada sessão) e inicia o vigia
             if let Err(e) = d::apply(s, false) {

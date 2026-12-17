@@ -24,6 +24,7 @@ Formato: mudanças em ordem cronológica inversa. Versão do `serp`: 0.1.0 (alph
 ### Ferramentas
 - **Módulo de áudio reescrito do zero** (`serp/src/audio.rs`): resolve a pendência de licença do arquivo (ver `NOTICE.md`). Mesmos comandos e mesmo JSON da barra; backends `wpctl` e `pactl` testados com versões falsas (`tests/audio_cli.sh`). Detalhe de comportamento: os ícones por terços de 34 % (como antes).
 - `tests/physical_sim.sh`: bloqueio com a tela crescendo, central em 1366×768 e 1920×1080 e monitor órfão, em Xvnc privado.
+- Autoconfiguração de monitores novos (também quando a configuração salva os deixava desligados) e `serp display auto`.
 - `serp apply --generate-only` (nada fora da raiz), `serp clip pause/resume/status`, licença **MIT** com `NOTICE.md` e `docs/third-party-licenses.md`, CI no GitHub Actions, testes de integração em `tests/`.
 - Retratos da Nori só são refeitos quando o tema muda.
 
