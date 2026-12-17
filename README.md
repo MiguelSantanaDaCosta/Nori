@@ -194,24 +194,30 @@ scripts e CI:
 | módulos `bspwm` `terminals` `gtk` `fastfetch` `tmux` | `terminals` inclui o tema no kitty/ghostty; `gtk` liga o `gtk.css` gerado; `fastfetch` usa a configuração do Nori; `tmux` acrescenta um bloco curto (3 linhas) no fim do seu `tmux.conf` |
 
 **Instalação reversível**: antes de substituir qualquer coisa sua (arquivo, pasta, link de outro programa), o instalador guarda o
-original em `~/.config/bspwm-serp-backup-<data>`; tudo fica num manifesto (`~/.local/state/bspwm-serp/install.manifest`); se uma etapa
-falhar, as mudanças daquela execução são desfeitas. Antes de compilar ele confere **Rust ≥ 1.90** e **Chafa ≥ 1.8**.
+original numa pasta de backup **exclusiva** (`~/.config/bspwm-serp-backup-<data>-<sufixo>`, só do dono) e **confere a cópia** antes de alterar; tudo
+fica num manifesto (`~/.local/state/bspwm-serp/install.manifest`); se uma etapa falhar (inclusive o backup), as mudanças daquela execução
+são desfeitas, e se o processo morrer no meio a próxima execução desfaz o que ficou. A remoção (`--uninstall`) só desfaz o que o Nori
+**criou**: um link que já existia antes não é removido, e os arquivos de configuração voltam **byte a byte**. Pacotes do sistema, Rust e
+eww/matugen compilados não são desfeitos. Antes de compilar ele confere **Rust ≥ 1.90** e **Chafa ≥ 1.8**.
 Escolha **bspwm** na tela de login (ou `exec bspwm` no `~/.xinitrc`).
 
 ### 4. Atualizar — sem perder o que é seu
 
 ```bash
 cd ~/.config/bspwm-serp
-./install.sh --plan        # só mostra: commits novos, arquivos por área, módulos novos e o que é seu (não altera nada)
+./install.sh --plan        # só mostra: revisão atual e alvo, commits, arquivos por área, módulos novos, o que é seu, backup e recompilação
 ./install.sh --update      # mostra, pergunta e atualiza
 ```
 
-- **Suas edições no código ficam como estão** quando a versão nova não mexe no mesmo arquivo.
-- Se a versão nova **também** muda um arquivo que você editou, a **sua versão vai para o backup** (`~/.config/bspwm-serp-backup-update-<data>/`)
-  junto com um **diff em formato git** (`conflitos.patch`); o arquivo recebe a versão nova.
-- Para trazer as suas mudanças de volta em cima da versão nova: **`./install.sh --restore-changes`** (`git apply --3way`; se houver conflito,
-  o git deixa as marcas `<<<<<<<` para você resolver).
-- Só os **módulos novos** são oferecidos; o serp só é recompilado se o código dele mudou.
+- **Suas edições no código ficam como estão** quando a versão nova não mexe no mesmo arquivo (índice, árvore e binários inclusive).
+- Se a versão nova **também** muda um arquivo que você editou, a **sua versão vai para o backup** (`~/.config/bspwm-serp-backup-update-<data>-<sufixo>/`,
+  cópia conferida byte a byte) junto com um **diff em formato git** (`conflitos.patch`, binários inclusive); o arquivo recebe a versão nova.
+- Se você tem **commits seus** que **conflitam** com a versão nova, a atualização **para antes de escrever** e diz o que fazer (nunca há
+  `reset --hard` automático); se são compatíveis, são mesclados (a simulação é feita numa cópia isolada).
+- Para trazer as suas mudanças de volta em cima da versão nova: **`./install.sh --restore-changes`** (texto em 3 vias; **binário não é mesclado**:
+  as duas versões ficam; o código de saída só é 0 se tudo foi restaurado).
+- Só os **módulos novos** são oferecidos; o serp só é recompilado se o código dele mudou. Se a compilação ou um módulo falhar, o código de
+  saída é ≠ 0, o serp anterior continua em uso e a próxima `--update` **retoma de onde parou**.
 - Nunca toca em `settings.toml`, `hooks/`, `sounds/`, presets seus nem `generated/`.
 
 Detalhes e o formato do backup: [docs/manual/22-instalador.md](docs/manual/22-instalador.md).

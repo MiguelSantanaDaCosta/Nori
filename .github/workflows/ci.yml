@@ -47,7 +47,9 @@ jobs:
       - name: Testes de integração (instalador, bloqueio, geração isolada, presets × picom, catálogo)
         run: |
           tests/installer.sh
+          tests/installer_regressoes.sh
           tests/update.sh
+          tests/update_regressoes.sh
           tests/lock_fd.sh
           tests/deps_catalog.sh
           tests/generate_only.sh

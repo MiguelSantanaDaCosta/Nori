@@ -50,7 +50,8 @@ cd ~/.config/bspwm-serp
 | `--check` | Só confere o que está instalado/faltando; sai com código ≠ 0 se faltar algo **obrigatório**. |
 | `--dry-run`, `-n` | Mostra o que seria feito (`run()` imprime `[dry-run] …` em vez de executar). |
 | `--no-build` | Não roda `cargo build --release`; usa o `serp/target/release/serp` existente. |
-| `--uninstall` | Desfaz **só o que o manifesto prova ser do Nori** (links, linhas acrescentadas, arquivos que o instalador criou) e devolve os originais do backup. O que você mudou depois é preservado e avisado. Configs e backups ficam. |
+| `--uninstall` | Desfaz **só o que o manifesto prova ser do Nori**: links que ele *criou* (os que já existiam antes ficam), linhas acrescentadas (devolve os mesmos bytes do arquivo) e arquivos que ele criou; devolve os originais do backup. O que você mudou depois é preservado e avisado. Configs, backups, pacotes do sistema, Rust e eww/matugen compilados **não** são desfeitos. |
+| `--update`, `--plan`, `--restore-changes`, … | Atualização pelo GitHub sem perder edições: ver [22-instalador.md](22-instalador.md). `--plan` e `--dry-run` não alteram nada. |
 | `--components` | Lista os componentes, com ✔/✘ e os comandos que faltam. |
 | `--component NOME` | Restringe `--check`/`--deps` a um componente. Repetível. |
 | `-y`, `--yes` | Não pergunta (afeta só a pergunta do `rustup`, função `ask`). |
@@ -148,9 +149,9 @@ Com `--component`, as checagens de Rust/bibliotecas/fonte são puladas: só vale
 - **`do_build`**: `chmod +x` em `bspwmrc`, `install.sh`, `scripts/*.sh`, `eww/scripts/*.sh`; `cargo build --release` em `serp/` (a menos que `--no-build`); links `bin/serp`, `~/.local/bin/serp`, `~/.local/bin/nori`; avisa se `~/.local/bin` não está no `PATH`; copia `settings.example.toml` → `settings.toml` se não existir; roda `bin/serp apply --no-reload` para gerar picom/eww/rofi/dunst/sxhkd etc.
 - **`do_bspwm`**: após `do_build`, se `~/.config/bspwm` já aponta para `<repo>/bspwm` não faz nada; senão faz **backup** e cria o link. Avisa se não existe `/usr/share/xsessions/bspwm.desktop` (então use `startx` com `exec bspwm`).
 
-### 3.7 Backups do instalador (`backup`, `append_once`)
+### 3.7 Backups do instalador (`bk_dir`, `safe_link`, `append_once`)
 
-Pasta `~/.config/bspwm-serp-backup-AAAAMMDD-HHMMSS` (variável `BK`, uma por execução). `backup` **move** (`mv`) o alvo para lá com o caminho achatado (`/` → `_`), por exemplo `_home_usuario_.config_bspwm`. `append_once` copia o arquivo original (`cp -n`) e só então acrescenta a linha, e é idempotente (`grep -qF`). Não confundir com os backups automáticos do **settings.toml** (`serp backup`, `serp/src/backup.rs`, pasta `backups/` do projeto).
+Pasta **exclusiva por execução**, `~/.config/bspwm-serp-backup-AAAAMMDD-HHMMSS-XXXXXX` (`mktemp -d`, modo `700`: o carimbo em segundos sozinho não garante unicidade; a pasta só nasce quando algo precisa ser guardado). `safe_link` **move** (`mv`) o alvo para lá com o caminho achatado (`/` → `_`), por exemplo `_home_usuario_.config_bspwm`, e registra o movimento no diário *antes* de mover. `append_once` (kitty/ghostty): copia o arquivo (`cp -p`, preserva modo e datas), **confere a cópia com `cmp`** e só então prepara a nova versão **num arquivo temporário na mesma pasta** (cópia + a linha) e a publica com `mv` (troca atômica). Se qualquer passo falhar — cópia, conferência, gravação, registro no manifesto — o instalador **aborta e desfaz** o que já fez nesta execução. Se o arquivo é um **link simbólico** (dotfiles), a linha entra no arquivo de destino, o link continua link e a remoção restaura o destino; link quebrado é recusado. É idempotente (`grep -qxF`). Não confundir com os backups automáticos do **settings.toml** (`serp backup`, `serp/src/backup.rs`, pasta `backups/` do projeto).
 
 ## 4. Arquivos, estado e cache
 
@@ -273,7 +274,13 @@ Observações:
 
 ### `--uninstall`
 
-`do_uninstall` remove somente: `~/.local/bin/serp` e `~/.local/bin/nori` (se forem symlinks) e `~/.config/bspwm` (se apontar para `<repo>/bspwm`). **Não** remove: os links de GTK/fastfetch, as linhas do kitty/ghostty, `bin/serp`, `settings.toml`, `generated/`, os backups, pacotes, o symlink `~/.config/bspwm-serp` (quando o repositório foi clonado fora) nem eww/matugen. A mensagem final diz que a pasta do projeto deve ser apagada à mão. Funciona com `--dry-run`.
+`do_uninstall` lê o manifesto do fim para o começo e desfaz **só o que o Nori criou**:
+
+- **links** (`~/.local/bin/{serp,nori}`, `~/.config/bspwm`, `gtk.css`, `config.jsonc` do fastfetch e `~/.config/bspwm-serp` quando o repositório está fora do padrão): remove o link **se ainda aponta para o mesmo destino** e devolve o original do backup; link trocado por você é preservado. Um link que **já existia igual** antes da instalação é registrado como `kept` e **nunca** é removido (nem depois de duas instalações e duas remoções);
+- **linhas** (kitty/ghostty): devolve os mesmos bytes do arquivo original (com ou sem quebra de linha final, CRLF…). Se você editou o arquivo depois, tira só o trecho comprovado; se há mais de uma cópia da linha e não dá para saber qual é a do Nori, **preserva o arquivo** e pede revisão manual;
+- o arquivo que o instalador criou some (e a pasta, se foi ele quem a criou) quando fica só com o trecho dele.
+
+**Não** remove: `bin/serp`, `settings.toml`, `generated/`, os backups, **pacotes do sistema** (pacman/apt/dnf), Rust/rustup, eww e matugen compilados pelo cargo nem a fonte em `~/.local/share/fonts/nori`: o instalador não consegue reverter isso com segurança (veja a tabela acima). Depois de uma remoção o manifesto é arquivado (`install.manifest.removido-XXXXXX`) e uma segunda remoção não faz nada. Sem manifesto e sem arquivo arquivado (instalação **antiga**), remove apenas links que apontam para este projeto. Funciona com `--dry-run`.
 
 ## 7. Como adicionar/alterar uma dependência ou componente
 
@@ -356,7 +363,17 @@ Opcionais manuais: `echo 'include ~/.config/bspwm-serp/generated/kitty-colors.co
 
 ## 10. Testes e desenvolvimento
 
-O instalador não tem suíte automatizada. Para testar mudanças sem arriscar o sistema:
+Suítes automatizadas (todas num HOME descartável, sem DISPLAY/D-Bus, com `cp`, `cargo`, `serp` e `git` de mentira onde preciso e um "GitHub" local; rodam no CI):
+
+| Suíte | O que cobre |
+|---|---|
+| `tests/installer.sh` | 8 cenários: duas instalações, duas remoções, dois ciclos, arquivo/link preexistente, link trocado depois, falha no meio, `--dry-run` |
+| `tests/installer_regressoes.sh` | falha de backup (todas as cópias; a segunda cópia; link simbólico e link quebrado), link da raiz fora do diretório padrão, propriedade dos links, remoção byte a byte do kitty/ghostty (LF, sem LF, CRLF, edições posteriores, duplicadas, ambíguas), backup exclusivo, trava, diário de uma execução morta |
+| `tests/update.sh` | relatório, conflito, backup, módulo novo, restauração, commits locais, menu por teclas |
+| `tests/update_regressoes.sh` | divergência sem perder edições (HEAD, índice, árvore, binário, deleção, link, colisões), código de saída e recompilação, restauração de binários, renomeações e nomes difíceis, `--plan`/`--dry-run`, referência em cache, estado que muda, menu |
+| `tests/deps_catalog.sh` | todo comando de componente tem pacote |
+
+`tests/regr_lib.sh` reúne as funções comuns; `NORI_SRC=/outra/árvore tests/…_regressoes.sh` testa outra revisão (por exemplo um `git archive` antigo, para provar que o teste falha nela). Para testar mudanças à mão sem arriscar o sistema:
 
 ```bash
 bash -n install.sh                                          # sintaxe
@@ -383,7 +400,13 @@ NORI_OS_RELEASE=/tmp/os-debian ./install.sh --components    # simula Debian (só
 
 ## Instalação reversível (manifesto)
 
-Desde esta versão o instalador registra tudo em `~/.local/state/bspwm-serp/install.manifest` (tipo, caminho, destino, backup):
+O instalador registra tudo em `~/.local/state/bspwm-serp/install.manifest`. **Formato 2** (cabeçalho `# nori-manifest v2`; campos em base64, para caminhos com espaço, tabulação ou quebra de linha): `link2` (caminho, destino, backup, `created` ou `kept`) e `line2` (arquivo, o trecho **exato** acrescentado com o separador, deslocamento, sha256 do arquivo antes, se faltava LF final, se o arquivo/pasta era novo, backup). Os registros do formato 1 (`link`, `line`, `module`, em texto puro) continuam sendo lidos. Cada execução que escreve:
+
+- toma uma **trava** (`~/.local/state/bspwm-serp/install.lock`, com o PID): uma por vez; trava de processo morto é descartada; o filho do próprio instalador (módulo novo na atualização) herda a do pai;
+- grava um **diário** em disco (`install.journal.<pid>`) *antes* de cada mudança; se a execução morrer (SIGKILL, queda de energia), a próxima desfaz o que ficou, conferindo o estado antes de cada passo;
+- usa uma pasta de backup **exclusiva** (modo 700).
+
+Regras de propriedade e remoção:
 
 - **Links** (`~/.local/bin/{serp,nori}`, `~/.config/bspwm`, `gtk.css`, `fastfetch`): se já existe algo no caminho (arquivo, pasta, link de outro programa, link quebrado), o original vai para `~/.config/bspwm-serp-backup-<data>/` **antes** de o link ser criado. O primeiro backup nunca é sobrescrito ao reinstalar.
 - **Linhas** acrescentadas (Kitty, Ghostty): registradas; se o instalador criou o arquivo, ele some na remoção quando fica vazio.
@@ -392,4 +415,4 @@ Desde esta versão o instalador registra tudo em `~/.local/state/bspwm-serp/inst
 - **`--dry-run` e `--check`** não criam arquivos nem instalam pacotes.
 - Requisitos de compilação verificados antes do build: **Rust ≥ 1.90** e **Chafa ≥ 1.8** (`libchafa-dev` no Debian/Ubuntu, `chafa-devel` no Fedora, `chafa` no Arch), usados pelas prévias de imagem da TUI.
 
-Testes: `tests/installer.sh` (8 cenários num HOME descartável: duas instalações, duas remoções, dois ciclos, arquivo/link preexistente, link trocado depois, falha no meio, `--dry-run`), `tests/deps_catalog.sh` (todo comando de componente tem pacote; `NORI_FORCE_MISSING`).
+Testes: veja a tabela da seção 10 (`tests/installer.sh`, `tests/installer_regressoes.sh`, `tests/update.sh`, `tests/update_regressoes.sh`, `tests/deps_catalog.sh`).

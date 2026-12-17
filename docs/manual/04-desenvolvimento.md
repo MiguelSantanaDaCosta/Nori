@@ -320,7 +320,9 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 |---|---|
 | Unitários (187) | `cargo test --manifest-path serp/Cargo.toml --locked` (debug e `--release`) |
 | Instalador reversível (HOME descartável) | `tests/installer.sh` |
+| Regressões do instalador: falha de backup, links, remoção byte a byte, trava, diário | `tests/installer_regressoes.sh` |
 | Atualização que preserva edições, `--restore-changes`, `--make-patch`, menu de texto | `tests/update.sh` |
+| Regressões do atualizador: divergência sem perder edições, código de saída/recompilação, binários, renomeações, `--plan`/`--dry-run`, cache | `tests/update_regressoes.sh` |
 | `serp audio` contra `wpctl`/`pactl` falsos (sem processos sobrando) | `tests/audio_cli.sh` |
 | Sons de eventos, inclusive o dunst real chamando o script | `tests/sound_cli.sh` |
 | Bloqueio com a tela crescendo, central em 768p/1080p, monitor órfão (Xvnc) | `tests/physical_sim.sh` |

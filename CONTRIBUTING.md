@@ -31,7 +31,7 @@ cd serp
 cargo test --release --locked                              # ~200 testes unitários
 cargo clippy --locked --all-targets -- -D clippy::correctness -D clippy::suspicious
 cd ..
-tests/installer.sh && tests/update.sh && tests/lock_fd.sh && tests/deps_catalog.sh \
+tests/installer.sh && tests/installer_regressoes.sh && tests/update.sh && tests/update_regressoes.sh && tests/lock_fd.sh && tests/deps_catalog.sh \
   && tests/generate_only.sh && tests/presets_matrix.sh && tests/audio_cli.sh && tests/sound_cli.sh && tests/physical_sim.sh
 shellcheck -S warning install.sh scripts/*.sh tests/*.sh
 ```
