@@ -431,6 +431,13 @@ impl Iguana {
 
     /// Retrato: a iguana INTEIRA enquadrada num quadrado (painel do launcher).
     pub fn render_portrait(path: &std::path::Path, col: &Colors, size: i32, mood: &str) -> Result<(), String> {
+        let surf = Iguana::portrait_surface(col, size, mood)?;
+        let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
+        surf.write_to_png(&mut f).map_err(|e| e.to_string())
+    }
+
+    /// O mesmo retrato, em memória (superfície ARGB32): usado pelo `nori fetch` como sprite.
+    pub fn portrait_surface(col: &Colors, size: i32, mood: &str) -> Result<cairo::ImageSurface, String> {
         let mut g = Iguana::new(600.0, 600.0, 1.25, 3);
         g.sleeping = mood == "sleep";
         for _ in 0..60 {
@@ -448,8 +455,7 @@ impl Iguana {
         g.draw(&cr, col);
         g.draw_zzz(&cr, col);
         drop(cr);
-        let mut f = std::fs::File::create(path).map_err(|e| e.to_string())?;
-        surf.write_to_png(&mut f).map_err(|e| e.to_string())
+        Ok(surf)
     }
 
     pub fn head(&self) -> (f64, f64) {

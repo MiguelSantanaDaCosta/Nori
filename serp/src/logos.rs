@@ -14,6 +14,122 @@ use std::path::Path;
 
 pub const LOGOS: &[&str] = &["nori", "arch", "linux", "arquivo"];
 
+/// Estilos de desenho: `auto` (a Nori e imagens suas em cores; Arch e pinguim em letras 3D), `cores` (sprite colorido que gira) e `letras` (letras 3D).
+pub const STYLES: &[&str] = &["auto", "cores", "letras"];
+
+/// Imagem em cores (RGBA "direto", não pré-multiplicada) para o `nori fetch` desenhar com blocos de meia altura.
+#[derive(Clone)]
+pub struct Sprite {
+    pub w: usize,
+    pub h: usize,
+    px: Vec<[u8; 4]>,
+}
+
+impl Sprite {
+    /// A Nori de verdade, em cores (o retrato da mascote, `Colors::albina`).
+    pub fn nori() -> Self {
+        const N: i32 = 360;
+        let surf = crate::lockui::mascot::Iguana::portrait_surface(&crate::lockui::mascot::Colors::albina(), N, "idle").expect("retrato da Nori");
+        let mut surf = surf;
+        surf.flush();
+        let stride = surf.stride() as usize;
+        let data = surf.data().expect("pixels");
+        let mut px = Vec::with_capacity((N * N) as usize);
+        for y in 0..N as usize {
+            for x in 0..N as usize {
+                // ARGB32 little-endian = bytes B,G,R,A com cores PRÉ-multiplicadas: desfaz a multiplicação
+                let i = y * stride + x * 4;
+                let (b, g, r, a) = (data[i] as u32, data[i + 1] as u32, data[i + 2] as u32, data[i + 3] as u32);
+                let un = |c: u32| if a == 0 { 0 } else { ((c * 255 + a / 2) / a).min(255) as u8 };
+                px.push([un(r), un(g), un(b), a as u8]);
+            }
+        }
+        Sprite { w: N as usize, h: N as usize, px }.trim()
+    }
+
+    /// Imagem do usuário: usa o alfa; sem transparência, o que difere da cor do canto vira forma e o fundo some.
+    pub fn from_image(path: &Path) -> Result<Self> {
+        let img = image::open(path).with_context(|| format!("não consegui abrir a imagem {}", path.display()))?.to_rgba8();
+        let (iw, ih) = (img.width() as usize, img.height() as usize);
+        if iw < 8 || ih < 8 || iw > 8000 || ih > 8000 {
+            bail!("imagem com tamanho inadequado ({iw}x{ih}): use algo entre 8 e 8000 px");
+        }
+        let has_alpha = img.pixels().any(|p| p[3] < 250);
+        let corner = img.get_pixel(0, 0).0;
+        let mut px = Vec::with_capacity(iw * ih);
+        for p in img.pixels() {
+            let mut q = p.0;
+            if !has_alpha {
+                let d = (0..3).map(|i| (q[i] as f64 - corner[i] as f64).abs()).sum::<f64>() / 3.0;
+                q[3] = ((d / 40.0).clamp(0.0, 1.0) * 255.0) as u8;
+            }
+            px.push(q);
+        }
+        let s = Sprite { w: iw, h: ih, px }.trim();
+        if s.px.iter().filter(|p| p[3] >= 128).count() < 40 {
+            bail!("não achei nenhuma forma na imagem (use um logo com fundo transparente ou de cor lisa)");
+        }
+        Ok(s)
+    }
+
+    /// Recorta nas bordas opacas e deixa quadrada (com margem transparente), para o ajuste de tamanho ficar previsível.
+    fn trim(self) -> Self {
+        let (mut x0, mut y0, mut x1, mut y1) = (self.w, self.h, 0usize, 0usize);
+        for y in 0..self.h {
+            for x in 0..self.w {
+                if self.px[y * self.w + x][3] >= 128 {
+                    x0 = x0.min(x);
+                    y0 = y0.min(y);
+                    x1 = x1.max(x);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x1 < x0 || y1 < y0 {
+            return self;
+        }
+        let (bw, bh) = (x1 - x0 + 1, y1 - y0 + 1);
+        let side = bw.max(bh);
+        let mut px = vec![[0u8; 4]; side * side];
+        let (ox, oy) = ((side - bw) / 2, (side - bh) / 2);
+        for y in 0..bh {
+            for x in 0..bw {
+                px[(y + oy) * side + x + ox] = self.px[(y0 + y) * self.w + x0 + x];
+            }
+        }
+        Sprite { w: side, h: side, px }
+    }
+
+    /// O sprite em `size` x `size` (média de área, com o alfa ponderado: sem franjas escuras nas bordas).
+    pub fn fit(&self, size: usize) -> Vec<[u8; 4]> {
+        let mut out = vec![[0u8; 4]; size * size];
+        let k = self.w as f64 / size as f64;
+        for y in 0..size {
+            for x in 0..size {
+                let (sx0, sx1) = ((x as f64 * k) as usize, (((x + 1) as f64 * k).ceil() as usize).min(self.w));
+                let (sy0, sy1) = ((y as f64 * k) as usize, (((y + 1) as f64 * k).ceil() as usize).min(self.h));
+                let (mut r, mut g, mut b, mut a, mut n) = (0.0, 0.0, 0.0, 0.0, 0.0);
+                for sy in sy0..sy1.max(sy0 + 1) {
+                    for sx in sx0..sx1.max(sx0 + 1) {
+                        if let Some(p) = self.px.get(sy.min(self.h - 1) * self.w + sx.min(self.w - 1)) {
+                            let al = p[3] as f64 / 255.0;
+                            r += p[0] as f64 * al;
+                            g += p[1] as f64 * al;
+                            b += p[2] as f64 * al;
+                            a += al;
+                            n += 1.0;
+                        }
+                    }
+                }
+                if a > 0.0 && n > 0.0 {
+                    out[y * size + x] = [(r / a) as u8, (g / a) as u8, (b / a) as u8, (a / n * 255.0) as u8];
+                }
+            }
+        }
+        out
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mask {
     pub w: usize,
@@ -300,7 +416,7 @@ mod tests {
             let _ = img.save(format!("/tmp/{name}-mask.png"));
         }
         for spec in ["nori", "linux"] {
-            let logo = Logo::load(spec, "").unwrap();
+            let logo = Logo::load(spec, "", "letras").unwrap();
             for yaw in [0.0f64, 0.62, 1.2, 1.57] {
                 println!("== {spec} yaw {yaw}");
                 for row in render_with(&logo, 46, 22, 0.0, yaw) {

@@ -1,6 +1,6 @@
 # 16 — Wallpaper, clipboard, capturas, terminal suspenso e `nori fetch`
 
-> **Resumo.** Cinco utilitários do dia a dia: o **seletor de wallpapers** (`Super+W`) com troca por dissolução e cores geradas pelo matugen; o **wallpaper em vídeo** (xwinwrap + mpv); o **histórico do clipboard** (`Super+V`); as **capturas de tela** (overlay GTK em Python, OCR, QR, gravação); o **terminal suspenso** (`Super+\``); e o **`nori fetch`**, um fastfetch com um logo girando em 3D (a iguana Nori por padrão; também `arch`, `linux` ou uma imagem sua).
+> **Resumo.** Cinco utilitários do dia a dia: o **seletor de wallpapers** (`Super+W`) com troca por dissolução e cores geradas pelo matugen; o **wallpaper em vídeo** (xwinwrap + mpv); o **histórico do clipboard** (`Super+V`); as **capturas de tela** (overlay GTK em Python, OCR, QR, gravação); o **terminal suspenso** (`Super+\``); e o **`nori fetch`**, um fastfetch com um logo girando (a iguana Nori em cores por padrão; também letras 3D `arch`/`linux`, ou uma imagem sua).
 
 **Índice**
 
@@ -312,12 +312,11 @@ Armadilhas:
 - [15 — Notificações e launcher](15-notificacoes-e-launcher.md)
 - [18 — Solução de problemas](18-solucao-de-problemas.md)
 
-### 2.5.1 Logos do `nori fetch` (`logos.rs`)
+### 2.5.1 Logos do `nori fetch` (`logos.rs`, `fetch.rs`)
 
-Escolha: `fetch.logo` (`nori` | `arch` | `linux` | `arquivo`) e `fetch.logo_file` (aba *Terminal / Apps*), ou `--logo` na linha de comando (aceita também o caminho direto de uma imagem). Cada logo é uma **máscara de bits** (`Mask`) que o `fetch.rs` transforma em nuvem de pontos:
+Escolha: `fetch.logo` (`nori` | `arch` | `linux` | `arquivo`), `fetch.logo_file` e `fetch.style` (`auto` | `cores` | `letras`) na aba *Terminal / Apps*, ou `--logo` / `--style` na linha de comando (`--logo` aceita também o caminho direto de uma imagem). Há dois jeitos de desenhar:
 
-- **nori**: desenhada com o cairo direto na resolução do terminal (56×56 "pixels" ≈ 46×22 letras): corpo na vertical, quatro patas abertas com dedos, cauda em S, olhos e três manchas como **buracos**. Formas grossas de propósito: detalhe fino some numa grade de letras (a versão com o desenho detalhado da mascote virava uma mancha).
-- **arch**: `logo_mask.rs` (extrusão chapada, como sempre foi). **linux**: pinguim procedural.
-- **imagem sua** (`Mask::from_image`): usa o canal alfa se houver transparência; senão, tudo que difere da cor do canto. Recorta na forma, ajusta a ~96 px de altura mantendo a proporção e vira bits. Erros (arquivo ausente, vazio, formato) caem no logo da Nori sem derrubar o `.zshrc`.
+- **Cores (padrão da Nori e das imagens suas)**: um `Sprite` (imagem RGBA) é reduzido ao tamanho do terminal e desenhado com blocos de meia altura (`▀` / `▄`: duas "pixels" por célula, o dobro da resolução vertical), em 24 bits. O giro é de **moeda**: a largura vai com `|cos(yaw)|`, quando `cos < 0` a imagem aparece espelhada e 20 % mais escura (o verso), de lado vira uma linha fina, e há uma flutuação de 1 pixel. A Nori vem do mesmo retrato da mascote (`Iguana::portrait_surface`, cores albinas); uma imagem sua usa o alfa, ou, sem transparência, tudo que difere da cor do canto. Altura máxima: 24 linhas.
+- **Letras 3D** (`arch`, `linux`, `--style letras`, e a reserva sem 24 bits): cada logo é uma **máscara de bits** (`Mask`) extrudada numa nuvem de pontos, girada com perspectiva e rasterizada com z-buffer; cada célula vira uma letra ou algarismo conforme a luz. Os logos que não são o `arch` são **"inflados"** (`Logo::inflated`): a altura cresce com a distância até a borda (perfil circular) e as normais vêm desse relevo (corpo arredondado, brilho e sombra; buracos viram covinhas). O `arch` é a extrusão chapada de sempre. A máscara da Nori em letras é um ícone desenhado com o cairo direto na resolução do terminal (56×56): o desenho detalhado da mascote não sobrevive a ~46×22 letras. Altura máxima: 30 linhas.
 
-Os logos que não são o `arch` são **"inflados"** (`Logo::inflated`): a altura de cada ponto cresce com a distância até a borda (perfil circular) e as normais vêm desse relevo, então corpo e patas ficam arredondados, com brilho e sombra, e os buracos viram covinhas. O quadro parado (`--once`, fastfetch) e o começo do giro usam `rest_yaw()` (quase de frente para a Nori; 3/4 para os demais). Em terminais grandes o logo cresce (até 30 linhas). Testes: máscara, rotação, margem na grade, imagem própria (transparente, fundo liso, vazia, inválida).
+O quadro parado (`--once`, fastfetch em `generated/nori-logo.ans`) e o começo do giro usam `rest_yaw()` (de frente para o sprite). Erros com a imagem (ausente, vazia, formato) caem no logo da Nori sem derrubar o `.zshrc`. Testes: largura exata de cada linha, giro e verso mais escuro, reserva sem 24 bits, estilos, imagem própria em cores, máscaras e a margem na grade.

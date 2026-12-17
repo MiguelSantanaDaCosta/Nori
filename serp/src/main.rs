@@ -163,6 +163,9 @@ enum Cmd {
         /// qual logo gira: nori (padrão) | arch | linux | o caminho de uma imagem (PNG com fundo transparente ou liso)
         #[arg(long)]
         logo: Option<String>,
+        /// auto | cores | letras (cores = sprite colorido que gira como moeda; letras = nuvem 3D)
+        #[arg(long)]
+        style: Option<String>,
     },
     /// Seletor de wallpapers (Super+W): grade, busca, comandos com ':' (veja :help), playlist e favoritos
     Picker,
@@ -675,7 +678,7 @@ fn main() -> Result<()> {
         Some(Cmd::Center) => controlcenter::run()?,
         Some(Cmd::Switcher { reverse }) => switcher::run(reverse)?,
         Some(Cmd::Launch { modo, arg }) => launch::run(&modo, arg.as_deref())?,
-        Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only, logo }) => fetch::run(once, seconds, fps, !no_icons, logo_only, logo.as_deref())?,
+        Some(Cmd::Fetch { once, seconds, fps, no_icons, logo_only, logo, style }) => fetch::run(once, seconds, fps, !no_icons, logo_only, logo.as_deref(), style.as_deref())?,
         Some(Cmd::Barfs) => barfs::run()?,
         Some(Cmd::WallFade { old, new, ms }) => wallfx::crossfade(std::path::Path::new(&old), std::path::Path::new(&new), ms, &mut |_| {})?,
         Some(Cmd::LockPam) => {

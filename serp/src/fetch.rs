@@ -6,7 +6,7 @@
 //! rasterizada com z-buffer em células de terminal; cada célula recebe uma letra ou um algarismo mais "pesado" quanto mais clara
 //! a luz naquele ponto. As cores vêm da paleta do tema (generated/palette.json), então o logo muda com o wallpaper.
 //! `--once` (ou saída que não é terminal) imprime um quadro só; sem isso gira até uma tecla ser apertada.
-use crate::logos::Mask;
+use crate::logos::{Mask, Sprite};
 use crate::paths;
 use anyhow::{Context as _, Result};
 use std::io::{IsTerminal, Write};
@@ -97,6 +97,9 @@ const THICK: f64 = 0.20;
 /// Um logo pronto para girar: a nuvem de pontos extrudada a partir de uma máscara (`logos.rs`).
 pub struct Logo {
     pts: Vec<P>,
+    /// versão em cores (blocos de meia altura) que gira como uma moeda; as letras 3D (`pts`) ficam de reserva (terminal sem 24 bits)
+    sprite: Option<Sprite>,
+    fitted: std::sync::Mutex<Option<(usize, Vec<[u8; 4]>)>>,
     pub name: String,
 }
 
@@ -137,7 +140,7 @@ impl Logo {
                 }
             }
         }
-        Logo { pts: v, name: name.to_string() }
+        Logo { pts: v, sprite: None, fitted: Default::default(), name: name.to_string() }
     }
 
     /// Logo "inflado": a altura de cada ponto cresce com a distância até a borda (perfil circular), e a normal vem do relevo.
@@ -202,12 +205,12 @@ impl Logo {
                 v.push(P { x: fx, y: fy, z: -z, nx: -zx / l, ny: -zy / l, nz: -1.0 / l });
             }
         }
-        Logo { pts: v, name: name.to_string() }
+        Logo { pts: v, sprite: None, fitted: Default::default(), name: name.to_string() }
     }
 
-    /// `spec`: nori | arch | linux | arquivo | caminho de uma imagem. Se falhar, devolve o erro (quem chama decide se cai no Nori).
-    pub fn load(spec: &str, file: &str) -> anyhow::Result<Self> {
-        let m = Mask::from_spec(spec, file)?;
+    /// `spec`: nori | arch | linux | arquivo | caminho de uma imagem. `style`: auto | cores | letras (veja `logos::STYLES`).
+    /// A Nori e as imagens do usuário saem em cores (sprite que gira) no `auto`; o Arch e o pinguim, em letras 3D.
+    pub fn load(spec: &str, file: &str, style: &str) -> anyhow::Result<Self> {
         let name = match spec.trim() {
             "" => "nori",
             "tux" => "linux",
@@ -215,26 +218,115 @@ impl Logo {
             o if ["nori", "arch", "linux", "arquivo"].contains(&o) => o,
             _ => "arquivo",
         };
-        Ok(Logo::from_mask(&m, name))
+        let colorable = name == "nori" || name == "arquivo";
+        let cores = colorable && matches!(style.trim(), "cores" | "" | "auto");
+        let img_path = || -> anyhow::Result<std::path::PathBuf> {
+            let raw = if spec.trim() == "arquivo" || spec.trim() == "custom" { file.trim() } else { spec.trim() };
+            if raw.is_empty() {
+                anyhow::bail!("fetch.logo = \"arquivo\" precisa de fetch.logo_file (o caminho da imagem)");
+            }
+            Ok(crate::paths::expand(raw))
+        };
+        let sprite = if cores {
+            Some(if name == "nori" { Sprite::nori() } else { Sprite::from_image(&img_path()?)? })
+        } else {
+            None
+        };
+        // letras 3D: sempre que não houver sprite e, com sprite, como reserva (se a máscara da imagem falhar, o sprite basta)
+        let mask = Mask::from_spec(spec, file);
+        let mut logo = match (mask, &sprite) {
+            (Ok(m), _) => Logo::from_mask(&m, name),
+            (Err(e), None) => return Err(e),
+            (Err(_), Some(_)) => Logo { pts: vec![], sprite: None, fitted: Default::default(), name: name.to_string() },
+        };
+        logo.sprite = sprite;
+        Ok(logo)
     }
 
     /// O logo da Nori (o padrão), guardado depois da primeira vez.
     pub fn nori() -> &'static Logo {
         static L: OnceLock<Logo> = OnceLock::new();
-        L.get_or_init(|| Logo::from_mask(&Mask::nori(), "nori"))
+        L.get_or_init(|| Logo::load("nori", "", "auto").expect("logo da Nori"))
     }
 
     /// Escolha do usuário (`fetch.logo` / `--logo`); qualquer problema com a imagem cai no logo da Nori (e fica registrado em `note`).
-    pub fn choose(spec: &str, file: &str) -> (Logo, Option<String>) {
-        match Logo::load(spec, file) {
+    pub fn choose(spec: &str, file: &str, style: &str) -> (Logo, Option<String>) {
+        match Logo::load(spec, file, style) {
             Ok(l) => (l, None),
-            Err(e) => (Logo::from_mask(&Mask::nori(), "nori"), Some(format!("{e:#}"))),
+            Err(e) => (Logo::load("nori", "", style).unwrap_or_else(|_| Logo::from_mask(&Mask::nori(), "nori")), Some(format!("{e:#}"))),
         }
+    }
+
+    /// As linhas do logo (cada uma com exatamente `cols` colunas visíveis): sprite em cores, ou letras 3D.
+    pub fn rows(&self, th: &Theme, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool) -> Vec<String> {
+        match &self.sprite {
+            Some(sp) if tc => self.sprite_rows(sp, t, yaw, cols, rows),
+            _ => render_with(self, cols, rows, t, yaw).iter().map(|r| logo_line(r, th, tc)).collect(),
+        }
+    }
+
+    /// Giro "de moeda": o sprite se estreita com cos(yaw), vira ao passar de lado (aparece o verso, mais escuro) e volta. Blocos de meia
+    /// altura (▀ ▄): cada célula mostra dois pixels, então a imagem tem o dobro da resolução vertical.
+    fn sprite_rows(&self, sp: &Sprite, t: f64, yaw: f64, cols: usize, rows: usize) -> Vec<String> {
+        let size = cols.min(rows * 2).max(8);
+        let img = {
+            let mut c = self.fitted.lock().unwrap_or_else(|e| e.into_inner());
+            if c.as_ref().map(|x| x.0) != Some(size) {
+                *c = Some((size, sp.fit(size)));
+            }
+            c.as_ref().map(|x| x.1.clone()).unwrap_or_default()
+        };
+        let c = yaw.cos();
+        let k = c.abs().max(0.06);
+        let shade = (0.52 + 0.48 * k) * if c < 0.0 { 0.80 } else { 1.0 };
+        let bob = ((t * 2.4).sin() * 0.9).round() as i64; // flutua 1 pixel
+        let (ox, oy) = ((cols.saturating_sub(size)) / 2, (rows * 2).saturating_sub(size) as i64 / 2 + bob);
+        let sample = |x: usize, y: usize| -> Option<Rgb> {
+            let yy = y as i64 - oy;
+            if x < ox || x >= ox + size || yy < 0 || yy >= size as i64 {
+                return None;
+            }
+            let u = ((x - ox) as f64 + 0.5 - size as f64 / 2.0) / k;
+            let u = if c < 0.0 { -u } else { u };
+            let sx = (u + size as f64 / 2.0).floor();
+            if sx < 0.0 || sx >= size as f64 {
+                return None;
+            }
+            let p = img[yy as usize * size + sx as usize];
+            (p[3] >= 110).then(|| [(p[0] as f64 * shade) as u8, (p[1] as f64 * shade) as u8, (p[2] as f64 * shade) as u8])
+        };
+        let f = |c: Rgb| format!("\x1b[38;2;{};{};{}m", c[0], c[1], c[2]);
+        let b = |c: Rgb| format!("\x1b[48;2;{};{};{}m", c[0], c[1], c[2]);
+        (0..rows)
+            .map(|r| {
+                let mut line = String::new();
+                for x in 0..cols {
+                    match (sample(x, 2 * r), sample(x, 2 * r + 1)) {
+                        (None, None) => line.push(' '),
+                        (Some(t), None) => line.push_str(&format!("{}▀{RESET}", f(t))),
+                        (None, Some(u)) => line.push_str(&format!("{}▄{RESET}", f(u))),
+                        (Some(t), Some(u)) => line.push_str(&format!("{}{}▀{RESET}", f(t), b(u))),
+                    }
+                }
+                line
+            })
+            .collect()
     }
 
     /// Ângulo do quadro parado (e do começo do giro): a Nori é um ícone chapado e lê melhor quase de frente; os demais ficam em 3/4.
     pub fn rest_yaw(&self) -> f64 {
-        if self.name == "nori" { 0.2 } else { 0.62 }
+        if self.sprite.is_some() {
+            0.0 // de frente
+        } else if self.name == "nori" {
+            0.2
+        } else {
+            0.62
+        }
+    }
+
+    /// Altura máxima do logo em linhas: o sprite em cores já é nítido com 24; as letras 3D ganham detalhe até 30.
+    pub fn max_rows(&self) -> usize {
+        if self.sprite.is_some() { 24 } else { 30 }
     }
 
     pub fn points(&self) -> usize {
@@ -641,9 +733,9 @@ fn term_size() -> (usize, usize) {
 }
 
 /// Tamanho do logo (colunas, linhas) conforme o terminal: o logo tem a proporção ~2:1 das células.
-fn logo_size(info: bool) -> (usize, usize) {
+fn logo_size(info: bool, max_rows: usize) -> (usize, usize) {
     let (tc, tr) = term_size();
-    let mut rows = tr.saturating_sub(2).clamp(10, 30);
+    let mut rows = tr.saturating_sub(2).clamp(10, max_rows);
     let need = |r: usize| (r as f64 * 2.1).round() as usize + if info { 4 + 52 } else { 0 };
     while rows > 10 && need(rows) > tc {
         rows -= 1;
@@ -652,12 +744,12 @@ fn logo_size(info: bool) -> (usize, usize) {
 }
 
 fn compose(logo: &Logo, th: &Theme, info: &Info, t: f64, yaw: f64, cols: usize, rows: usize, tc: bool, show_info: bool) -> Vec<String> {
-    let grid = render_with(logo, cols, rows, t, yaw);
+    let logo_rows = logo.rows(th, t, yaw, cols, rows, tc);
     let lines = if show_info { info_lines(info, th, tc) } else { vec![] };
     let top = rows.saturating_sub(lines.len()) / 2;
     (0..rows)
         .map(|r| {
-            let mut s = logo_line(&grid[r], th, tc);
+            let mut s = logo_rows[r].clone();
             if let Some(l) = lines.get(r.wrapping_sub(top)).filter(|_| r >= top) {
                 s.push_str("    ");
                 s.push_str(l);
@@ -669,31 +761,30 @@ fn compose(logo: &Logo, th: &Theme, info: &Info, t: f64, yaw: f64, cols: usize, 
 
 /// Um quadro estático do logo (sem as informações), para o fastfetch usar como logo (`generated/nori-logo.ans`).
 pub fn static_logo(th: &Theme, logo: &Logo) -> String {
-    let grid = render_with(logo, 40, 19, 0.0, logo.rest_yaw());
+    let rows = logo.rows(th, 0.0, logo.rest_yaw(), 40, 19, true);
     let mut s = String::new();
     // linhas vazias do topo e da base não entram: o fastfetch alinha pelo texto que sobra
-    let used: Vec<&Vec<Cell>> = grid.iter().filter(|r| r.iter().any(|c| c.set)).collect();
-    for row in used {
-        s.push_str(&logo_line(row, th, true));
+    for row in rows.iter().filter(|r| !strip_ansi(r).trim().is_empty()) {
+        s.push_str(row);
         s.push('\n');
     }
     s
 }
 
-pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool, logo_arg: Option<&str>) -> Result<()> {
+pub fn run(once: bool, seconds: f64, fps: u32, icons: bool, logo_only: bool, logo_arg: Option<&str>, style_arg: Option<&str>) -> Result<()> {
     let mut th = Theme::load();
     // logo: --logo na linha de comando, senão fetch.logo / fetch.logo_file das configurações
     let cfg = crate::config::Settings::load().map(|s| s.fetch).unwrap_or_default();
     let logo = match logo_arg {
-        Some(spec) => Logo::load(spec, &cfg.logo_file).with_context(|| format!("--logo {spec}"))?,
-        None => Logo::choose(&cfg.logo, &cfg.logo_file).0, // problema com a imagem: cai no logo da Nori, sem barulho (isto roda no .zshrc)
+        Some(spec) => Logo::load(spec, &cfg.logo_file, style_arg.unwrap_or(&cfg.style)).with_context(|| format!("--logo {spec}"))?,
+        None => Logo::choose(&cfg.logo, &cfg.logo_file, style_arg.unwrap_or(&cfg.style)).0, // problema com a imagem: cai no logo da Nori, sem barulho (isto roda no .zshrc)
     };
     let (cap, charging) = battery_numbers().map(|(c, ch)| (Some(c), ch)).unwrap_or((None, true));
     th.alarm = battery_alarm(cap, charging);
     let tc = truecolor();
     let interactive = std::io::stdout().is_terminal() && !once;
     let info = collect(&th, icons, tc);
-    let (cols, rows) = logo_size(!logo_only);
+    let (cols, rows) = logo_size(!logo_only, logo.max_rows());
     let mut out = std::io::stdout().lock();
     if !interactive {
         let plain = !std::io::stdout().is_terminal(); // redirecionado para arquivo/pipe: sem códigos de cor
@@ -790,7 +881,7 @@ mod tests {
     #[test]
     fn cada_logo_gira_e_cabe_na_grade() {
         for spec in ["nori", "arch", "linux"] {
-            let logo = Logo::load(spec, "").unwrap();
+            let logo = Logo::load(spec, "", "letras").unwrap();
             for yaw in [0.0, 0.9, 1.6, 3.2] {
                 let g = render_with(&logo, 44, 21, 0.4, yaw);
                 let n = g.iter().flatten().filter(|c| c.set).count();
@@ -802,16 +893,80 @@ mod tests {
             }
         }
         // os três desenhos são diferentes entre si
-        let f = |s: &str| render_with(&Logo::load(s, "").unwrap(), 44, 21, 0.0, 0.0).iter().flatten().map(|c| c.set).collect::<Vec<_>>();
+        let f = |s: &str| render_with(&Logo::load(s, "", "letras").unwrap(), 44, 21, 0.0, 0.0).iter().flatten().map(|c| c.set).collect::<Vec<_>>();
         assert!(f("nori") != f("arch") && f("arch") != f("linux") && f("nori") != f("linux"));
+    }
+
+    fn vis(s: &str) -> usize {
+        strip_ansi(s).chars().count()
+    }
+
+    #[test]
+    fn sprite_da_nori_tem_cores_e_a_largura_certa() {
+        let logo = Logo::nori();
+        assert!(logo.sprite.is_some(), "o padrão é o sprite em cores");
+        assert_eq!(logo.rest_yaw(), 0.0);
+        let rows = logo.rows(&th(), 0.0, 0.0, 50, 24, true);
+        assert_eq!(rows.len(), 24);
+        assert!(rows.iter().all(|r| vis(r) == 50), "toda linha ocupa exatamente as colunas pedidas");
+        assert!(rows.iter().any(|r| r.contains("\x1b[38;2;") && r.contains('▀')), "blocos de meia altura em 24 bits");
+        let ink = rows.iter().map(|r| strip_ansi(r).chars().filter(|c| *c != ' ').count()).sum::<usize>();
+        assert!(ink > 150, "a Nori quase não aparece: {ink} células");
+    }
+
+    #[test]
+    fn sprite_gira_como_moeda_e_o_verso_e_mais_escuro() {
+        let logo = Logo::nori();
+        let width = |yaw: f64| {
+            let rows = logo.rows(&th(), 0.0, yaw, 50, 24, true);
+            (0..50).filter(|&c| rows.iter().any(|r| strip_ansi(r).chars().nth(c).is_some_and(|x| x != ' '))).count()
+        };
+        let (front, quarter, edge) = (width(0.0), width(1.0), width(std::f64::consts::FRAC_PI_2));
+        assert!(front > quarter && quarter > edge, "estreita ao girar: {front} {quarter} {edge}");
+        assert!(edge <= 4, "de lado vira uma linha fina: {edge}");
+        // o verso (cos < 0) é a imagem espelhada e mais escura
+        let lum = |yaw: f64| -> u64 {
+            logo.rows(&th(), 0.0, yaw, 50, 24, true).iter().flat_map(|r| r.split("\x1b[38;2;").skip(1).map(|p| p.split('m').next().unwrap_or("").split(';').filter_map(|n| n.parse::<u64>().ok()).sum::<u64>()).collect::<Vec<_>>()).sum()
+        };
+        let (f, b) = (lum(0.3), lum(std::f64::consts::PI - 0.3));
+        assert!(b < f, "o verso deveria ser mais escuro: {b} >= {f}");
+    }
+
+    #[test]
+    fn sem_24_bits_cai_nas_letras_3d() {
+        let rows = Logo::nori().rows(&th(), 0.0, 0.3, 46, 22, false);
+        assert!(rows.iter().all(|r| !r.contains('▀')), "sem 24 bits não usa os blocos coloridos");
+        assert!(rows.iter().any(|r| strip_ansi(r).chars().any(|c| c.is_ascii_alphanumeric())));
+    }
+
+    #[test]
+    fn estilo_letras_forca_as_letras_e_cores_vale_para_imagem_propria() {
+        assert!(Logo::load("nori", "", "letras").unwrap().sprite.is_none());
+        assert!(Logo::load("arch", "", "auto").unwrap().sprite.is_none(), "arch é só letras");
+        assert!(Logo::load("arch", "", "cores").unwrap().sprite.is_none());
+        let d = std::env::temp_dir().join(format!("nori-sprite-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mut img = image::RgbaImage::from_pixel(120, 90, image::Rgba([0, 0, 0, 0]));
+        for y in 10..80 {
+            for x in 20..100 {
+                img.put_pixel(x, y, image::Rgba([200, 40, 40, 255]));
+            }
+        }
+        let p = d.join("logo.png");
+        img.save(&p).unwrap();
+        let l = Logo::load(p.to_str().unwrap(), "", "auto").unwrap();
+        let rows = l.rows(&th(), 0.0, 0.0, 40, 20, true);
+        assert!(rows.iter().any(|r| r.contains("200;40;40")), "a cor da imagem aparece");
+        assert!(Logo::load(p.to_str().unwrap(), "", "letras").unwrap().sprite.is_none());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
     fn logo_com_problema_cai_no_da_nori() {
-        let (l, note) = Logo::choose("/nao/existe.png", "");
+        let (l, note) = Logo::choose("/nao/existe.png", "", "auto");
         assert_eq!(l.name, "nori");
         assert!(note.is_some());
-        assert!(Logo::choose("", "").1.is_none());
+        assert!(Logo::choose("", "", "auto").1.is_none());
     }
 
     #[test]

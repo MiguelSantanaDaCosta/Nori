@@ -310,6 +310,7 @@ variant = ""
 [fetch]
 logo = "nori"
 logo_file = ""
+style = "auto"
 
 [sounds]
 enabled = false

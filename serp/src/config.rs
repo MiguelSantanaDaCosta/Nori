@@ -414,10 +414,12 @@ pub struct Fetch {
     pub logo: String,
     /// imagem do seu logo (PNG com fundo transparente, ou fundo liso): vale com `logo = "arquivo"`
     pub logo_file: String,
+    /// auto (a Nori e imagens suas em cores, girando como moeda; Arch e pinguim em letras 3D) | cores | letras
+    pub style: String,
 }
 impl Default for Fetch {
     fn default() -> Self {
-        Self { logo: "nori".into(), logo_file: String::new() }
+        Self { logo: "nori".into(), logo_file: String::new(), style: "auto".into() }
     }
 }
 
