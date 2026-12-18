@@ -312,6 +312,10 @@ pub const SECTIONS: &[Section] = &[
         f!("media.width", "Largura", Int { min: 420, max: 1000, step: 10 }, "px", "Largura do painel que abre ao clicar no título da faixa (player + equalizador)"),
         f!("media.height", "Altura", Int { min: 540, max: 900, step: 10 }, "px", "Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher"),
     ]},
+    Section { name: "Central de controle", fields: &[
+        f!("central.cards", "Cartões (ordem e visibilidade)", Text, "", "Lista separada por vírgula, na ordem em que aparecem: wifi, bluetooth, dnd, caffeine, night, power. O que não estiver na lista fica escondido. Padrão: todos. (Não é o som de abrir: isso é sounds.control_center)"),
+        f!("central.compact", "Modo compacto", Bool, "", "Cartões e linhas mais baixos: cabe mais em telas pequenas (768p)"),
+    ]},
     Section { name: "Visão geral", fields: &[
         f!("overview.columns", "Colunas da grade", Int { min: 1, max: 10, step: 1 }, "", "Quantos workspaces por linha na visão geral (Super+Ctrl+Tab ou botão direito nos workspaces da barra)"),
         f!("overview.thumbnails", "Miniaturas dos workspaces escondidos", Bool, "", "Guarda a imagem de cada janela ao sair do workspace, para a visão geral e o Alt+Tab mostrarem as janelas de outros workspaces. Desligue se não quiser que imagens das janelas fiquem em ~/.cache/bspwm-serp/ws-thumbs"),
@@ -471,7 +475,7 @@ pub const GROUPS: &[(&str, &str)] = &[("Aparência", "󰏘"), ("Desktop", "󰍹"
 pub fn group_of(name: &str) -> usize {
     match name {
         "Aparência" | "Tema" | "Tema por horário" | "Fontes" | "Ícones" | "Temas dos apps" | "Movimento" | "Tela cheia" => 0,
-        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" | "Teclado" | "Sons" => 1,
+        "Barra" | "Canvas" | "Launcher" | "Notificações" | "Painel de mídia" | "Central de controle" | "Visão geral" | "Menu de energia" | "Terminal / Apps" | "Tmux" | "Teclado" | "Sons" => 1,
         "Bloqueio" | "Perfis" | "Bateria" | "Modo noturno" | "Clipboard" | "Capturas" | "Telas" | "Clima" | "Dev" => 2,
         _ => 3,
     }
@@ -493,6 +497,7 @@ pub fn tab_icon(name: &str) -> &'static str {
         "Launcher" => "󰍉",
         "Notificações" => "󰂚",
         "Painel de mídia" => "󰎆",
+        "Central de controle" => "󰕮",
         "Visão geral" => "󰍹",
         "Menu de energia" => "󰐥",
         "Terminal / Apps" => "󰆍",

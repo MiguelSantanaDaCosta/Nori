@@ -281,6 +281,10 @@ night_light = true
 width = 540
 height = 612
 
+[central]
+cards = "wifi,bluetooth,dnd,caffeine,night,power"
+compact = false
+
 [overview]
 columns = 5
 thumbnails = true

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Nori contributors
 use crate::{
-    apply, clip,
+    apply, clip, edits, txn,
     config::{AutoEntry, MonitorCfg, Settings},
     display, motion, night,
     fonts,
@@ -59,6 +59,16 @@ enum Mode {
     Cmd { buf: String },
     /// tela alterada: confirmar em N segundos ou reverte sozinho
     DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg> },
+    /// o settings.toml mudou no disco depois de aberto: recarregar, ver as diferenças ou sobrescrever
+    External { disk: String },
+    /// a combinação nova colide com outra(s) ação(ões): escolher outra tecla, trocar as duas ou cancelar
+    KeyConflict { id: &'static str, combo: String, conflicts: Vec<keybinds::Conflict> },
+    /// `:diff`: o que mudou em relação ao último salvamento, com a ação de desfazer um item (x / Enter)
+    Diff { items: Vec<edits::Change>, files: Vec<String>, sel: usize },
+    /// `:defaults`: confirmar a restauração do padrão da aba atual
+    ConfirmDefaults { tab: usize },
+    /// visualizador de texto só de leitura (:diff, :history, diferenças); ↑↓ PgUp PgDn, Esc fecha
+    Info { title: String, lines: Vec<String>, top: usize },
 }
 
 struct App {
@@ -97,6 +107,20 @@ struct App {
     preset_cache: HashMap<String, Settings>,
     /// wallpaper de um perfil completo carregado: aplicado ao salvar
     pending_wall: Option<String>,
+    /// o texto do settings.toml quando foi lido (None = não existia): base para detectar edição externa
+    base_text: Option<String>,
+    /// salvamento que publicou os arquivos mas cuja recarga falhou: `:w` repete só a recarga
+    pending_reload: Option<txn::Pending>,
+    /// `:wq` espera a confirmação de tela antes de sair
+    quit_after: bool,
+    /// valores lidos do disco para o desenho (relidos a cada 1,5 s, não a cada quadro)
+    vcache: RefCell<HashMap<&'static str, (Instant, String)>>,
+    /// desfazer/refazer em memória (uma entrada por operação do usuário)
+    hist: edits::History,
+    /// a operação em curso já cuidou do histórico (desfazer/refazer/recarregar): não registrar de novo
+    skip_hist: bool,
+    /// quantas propriedades diferem do último estado salvo (+1 se há wallpaper pendente)
+    changes: usize,
     /// marco zero da demonstração animada de Movimento
     t0: Instant,
     /// saídas do xrandr (vazio se não houver servidor X)
@@ -156,6 +180,48 @@ fn keysym(code: KeyCode) -> Option<String> {
             '[' => "bracketleft".into(),
             ']' => "bracketright".into(),
             '`' => "grave".into(),
+            '!' => "exclam".into(),
+            '@' => "at".into(),
+            '#' => "numbersign".into(),
+            '$' => "dollar".into(),
+            '%' => "percent".into(),
+            '&' => "ampersand".into(),
+            '*' => "asterisk".into(),
+            '(' => "parenleft".into(),
+            ')' => "parenright".into(),
+            '_' => "underscore".into(),
+            '+' => "plus".into(),
+            '{' => "braceleft".into(),
+            '}' => "braceright".into(),
+            '|' => "bar".into(),
+            ':' => "colon".into(),
+            '"' => "quotedbl".into(),
+            '<' => "less".into(),
+            '>' => "greater".into(),
+            '?' => "question".into(),
+            '~' => "asciitilde".into(),
+            '^' => "asciicircum".into(),
+            // teclado ABNT2: ç, acentos, trema, grau e seção
+            'ç' | 'Ç' => "ccedilla".into(),
+            'á' | 'Á' => "aacute".into(),
+            'à' | 'À' => "agrave".into(),
+            'â' | 'Â' => "acircumflex".into(),
+            'ã' | 'Ã' => "atilde".into(),
+            'é' | 'É' => "eacute".into(),
+            'ê' | 'Ê' => "ecircumflex".into(),
+            'í' | 'Í' => "iacute".into(),
+            'ó' | 'Ó' => "oacute".into(),
+            'ô' | 'Ô' => "ocircumflex".into(),
+            'õ' | 'Õ' => "otilde".into(),
+            'ú' | 'Ú' => "uacute".into(),
+            'ü' | 'Ü' => "udiaeresis".into(),
+            '´' => "acute".into(),
+            '¨' => "diaeresis".into(),
+            '°' => "degree".into(),
+            '§' => "section".into(),
+            '¹' => "onesuperior".into(),
+            '²' => "twosuperior".into(),
+            '³' => "threesuperior".into(),
             c => c.to_lowercase().to_string(),
         },
         KeyCode::Enter => "Return".into(),
@@ -210,6 +276,9 @@ fn mascot_lines(file: &str, cols: u32, rows: u32) -> Vec<Line<'static>> {
         .collect()
 }
 
+#[cfg(test)]
+mod regressoes;
+
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
@@ -224,8 +293,9 @@ fn pad(s: &str, n: usize) -> String {
 impl App {
     fn new(prev: Previews) -> Result<Self> {
         let s = Settings::load()?;
+        let base_text = std::fs::read_to_string(paths::settings_file()).ok();
         let (accent, swatches, pal) = load_palette();
-        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), focus_side: false, count: 0, pending: None, main_state: RefCell::new(ListState::default()), main_area: Cell::new(Rect::default()), play_btn: Cell::new(Rect::default()), main_direct: Cell::new(false), last_click: None, presets: vec![], preset_cache: HashMap::new(), pending_wall: None, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
+        let mut a = Self { saved: s.clone(), s, tab: 0, sel: vec![0; schema::tab_count()], mode: Mode::Browse, status: None, accent, swatches, pal, prev, show_prev: true, side_rect: Rect::default(), side_rows: vec![], side_list: Rect::default(), art: None, last_input: Instant::now(), focus_side: false, count: 0, pending: None, main_state: RefCell::new(ListState::default()), main_area: Cell::new(Rect::default()), play_btn: Cell::new(Rect::default()), main_direct: Cell::new(false), last_click: None, presets: vec![], preset_cache: HashMap::new(), pending_wall: None, base_text, pending_reload: None, quit_after: false, vcache: RefCell::new(HashMap::new()), hist: edits::History::default(), skip_hist: false, changes: 0, t0: Instant::now(), outputs: display::query().unwrap_or_default(), quit: false };
         a.reload_presets();
         a.refresh_accent();
         Ok(a)
@@ -268,7 +338,7 @@ impl App {
     }
 
     fn dirty(&self) -> bool {
-        self.s != self.saved
+        self.s != self.saved || self.pending_wall.is_some()
     }
     fn is_keys(&self) -> bool {
         self.tab == SECTIONS.len()
@@ -339,13 +409,43 @@ impl App {
     fn revert_display(&mut self, revert: Vec<MonitorCfg>) {
         let mut tmp = self.s.clone();
         tmp.monitors = revert;
-        let _ = display::apply(&tmp, false);
+        let applied = display::apply(&tmp, false);
         std::thread::sleep(Duration::from_millis(800));
         display::refresh_session(&self.s);
+        // só a TELA volta: as demais edições do rascunho continuam onde estavam
         self.s.monitors = self.saved.monitors.clone();
-        let _ = self.s.save();
+        // e o disco volta ao último estado CONFIRMADO (não grava as outras edições do rascunho)
+        let committed = self.saved.clone();
+        let wrote = {
+            let req = txn::CommitReq { draft: &committed, saved: &committed, base_text: self.base_text.as_deref(), wallpaper: None, reload: false, soft: false, force: false };
+            txn::commit(&txn::RealIo, &req)
+        };
+        let mut problems: Vec<String> = vec![];
+        match wrote {
+            txn::Outcome::Applied { text, .. } | txn::Outcome::ReloadPending { text, .. } => self.base_text = Some(text),
+            txn::Outcome::Failed(e) => problems.push(format!("não consegui regravar o settings.toml: {e}")),
+            txn::Outcome::External { .. } => problems.push("o settings.toml mudou por fora durante a confirmação: não regravei (revise com :w)".into()),
+            txn::Outcome::Nothing => {}
+        }
+        if let Err(e) = applied {
+            problems.push(format!("xrandr: {e:#}"));
+        }
         self.outputs = display::query().unwrap_or_default();
-        self.say("Configuração de tela revertida", false);
+        // confere o resultado REAL, em vez de presumir que o xrandr obedeceu
+        problems.extend(display::mismatches(&self.saved, &self.outputs));
+        if problems.is_empty() {
+            self.say("Configuração de tela revertida (as demais edições continuam no rascunho)", true);
+        } else {
+            self.say(format!("Reversão de tela incompleta: {}", problems.join("; ")), false);
+        }
+        self.finish_quit_after();
+    }
+
+    /// Terminou a confirmação de tela: se o `:wq` estava esperando, sai agora (só se não sobrou nada por salvar).
+    fn finish_quit_after(&mut self) {
+        if std::mem::take(&mut self.quit_after) && !self.dirty() && !matches!(self.status, Some((_, false))) && self.pending_reload.is_none() {
+            self.quit = true;
+        }
     }
 
     /// Chamado a cada ciclo do laço: expira a confirmação de tela. Devolve true se mudou algo.
@@ -388,33 +488,134 @@ impl App {
     }
 
     // ── salvar / aplicar ────────────────────────────────────────────────────
+    /// `:w`, `s`: valida, planeja, confere se o settings.toml mudou por fora, faz backup, publica arquivo por arquivo e só então recarrega.
+    /// O rascunho (`self.s`) e o wallpaper pendente só são dados como salvos depois da publicação.
     fn save_apply(&mut self) {
-        if let Some(w) = self.pending_wall.take() {
-            if let Err(e) = apply::set_wallpaper(&w) {
-                self.say(format!("wallpaper do perfil: {e:#}"), false);
+        self.save_with(false);
+    }
+
+    fn save_with(&mut self, force: bool) {
+        // sem nada novo: só havia recarga pendente → repete APENAS a recarga (nada é regravado)
+        if !self.dirty() {
+            if let Some(p) = self.pending_reload.take() {
+                let (rep, failures) = txn::retry_reload(&p, false);
+                if failures.is_empty() {
+                    self.say(format!("Recarga concluída{}", if rep.reloaded.is_empty() { String::new() } else { format!(": {}", rep.reloaded.join(", ")) }), true);
+                } else {
+                    self.say(format!("Recarga ainda pendente: {} (use :w para tentar de novo)", failures.join("; ")), false);
+                    self.pending_reload = Some(p);
+                }
+                return;
             }
         }
         let prev_mon = self.saved.monitors.clone();
         let mon_changed = self.s.monitors != self.saved.monitors;
-        let r = self.s.save().and_then(|_| apply::run(&self.s, true));
-        match r {
-            Ok(rep) => {
-                self.saved = self.s.clone();
-                self.saved.monitors = prev_mon.clone();
-                if !mon_changed {
-                    self.saved.monitors = self.s.monitors.clone();
-                }
-                let (a, sw, pal) = load_palette();
-                self.accent = a;
-                self.swatches = sw;
-                self.pal = pal;
-                let extra = if rep.reloaded.is_empty() { "arquivos gerados (sem sessão bspwm ativa)".to_string() } else { format!("recarregado: {}", rep.reloaded.join(", ")) };
-                self.say(format!("Salvo e aplicado — paleta {} — {extra}", rep.palette_name), true);
-                if mon_changed {
-                    self.apply_display(prev_mon);
+        let out = {
+            let req = txn::CommitReq { draft: &self.s, saved: &self.saved, base_text: self.base_text.as_deref(), wallpaper: self.pending_wall.as_deref(), reload: true, soft: false, force };
+            txn::commit(&txn::RealIo, &req)
+        };
+        match out {
+            txn::Outcome::Nothing => self.say("Nada a salvar: o disco já está igual ao rascunho", true),
+            txn::Outcome::Applied { report, text } => {
+                self.committed(text, prev_mon, mon_changed);
+                let extra = if report.reloaded.is_empty() { "arquivos gerados (sem sessão bspwm ativa)".to_string() } else { format!("recarregado: {}", report.reloaded.join(", ")) };
+                self.say(format!("Salvo e aplicado — paleta {} — {extra}", report.palette_name), true);
+                self.after_monitors(mon_changed);
+            }
+            txn::Outcome::ReloadPending { report, failures, text, pending } => {
+                self.committed(text, prev_mon, mon_changed);
+                self.pending_reload = Some(pending);
+                self.say(format!("Salvo, mas a recarga falhou: {} — a configuração está no disco; :w tenta só a recarga (já recarregado: {})", failures.join("; "), if report.reloaded.is_empty() { "nada".to_string() } else { report.reloaded.join(", ") }), false);
+                self.after_monitors(mon_changed);
+            }
+            txn::Outcome::External { disk } => self.mode = Mode::External { disk },
+            txn::Outcome::Failed(e) => {
+                // o rascunho e o wallpaper pendente continuam como estavam: dá para tentar de novo
+                self.say(format!("NÃO salvo — {e}"), false);
+            }
+        }
+    }
+
+    /// Edição externa: guarda o rascunho num arquivo, recarrega o settings.toml do disco e descarta o rascunho da memória.
+    fn reload_from_disk(&mut self) {
+        let dir = crate::backup::dir();
+        let path = dir.join(format!("rascunho-{}.toml", crate::backup::now()));
+        let text = self.s.to_toml_text().unwrap_or_default();
+        let saved_copy = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, &text)).and_then(|_| std::fs::read_to_string(&path));
+        if saved_copy.as_deref().ok() != Some(text.as_str()) {
+            self.say(format!("NÃO recarreguei: não consegui guardar o seu rascunho em {}", path.display()), false);
+            return;
+        }
+        match Settings::load() {
+            Ok(ns) => {
+                self.base_text = std::fs::read_to_string(paths::settings_file()).ok();
+                self.hist.clear(); // o rascunho antigo saiu de cena: desfazer não pode trazê-lo de volta por engano
+                self.skip_hist = true;
+                self.s = ns.clone();
+                self.saved = ns;
+                self.pending_wall = None;
+                self.say(format!("Recarregado do disco. O seu rascunho ficou em {}", path.display()), true);
+            }
+            Err(e) => self.say(format!("O rascunho está em {}, mas o settings.toml do disco não carrega: {e:#}", path.display()), false),
+        }
+    }
+
+    /// Atualiza o estado confirmado depois de uma publicação bem-sucedida.
+    fn committed(&mut self, text: String, prev_mon: Vec<MonitorCfg>, mon_changed: bool) {
+        self.saved = self.s.clone();
+        if mon_changed {
+            self.saved.monitors = prev_mon; // a tela só vira "confirmada" depois dos 15 s de confirmação
+        }
+        self.base_text = Some(text);
+        self.pending_wall = None;
+        let (a, sw, pal) = load_palette();
+        self.accent = a;
+        self.swatches = sw;
+        self.pal = pal;
+    }
+
+    fn after_monitors(&mut self, mon_changed: bool) {
+        if mon_changed {
+            let prev = self.saved.monitors.clone();
+            self.apply_display(prev);
+        }
+    }
+
+    /// Sai depois de salvar: espera a confirmação de tela (15 s) e só sai se tudo foi salvo.
+    fn quit_if_saved(&mut self) {
+        match self.mode {
+            Mode::DisplayConfirm { .. } => self.quit_after = true,
+            Mode::External { .. } => {}
+            _ => {
+                if !self.dirty() && !matches!(self.status, Some((_, false))) && self.pending_reload.is_none() {
+                    self.quit = true;
                 }
             }
-            Err(e) => self.say(format!("Erro: {e:#}"), false),
+        }
+    }
+
+    /// Grava SÓ a mudança de monitores (presets m/e/x/i e `a`), sem levar junto as outras edições do rascunho.
+    fn commit_monitors_only(&mut self) -> bool {
+        let mut mono = self.saved.clone();
+        mono.monitors = self.s.monitors.clone();
+        let out = {
+            let req = txn::CommitReq { draft: &mono, saved: &self.saved, base_text: self.base_text.as_deref(), wallpaper: None, reload: false, soft: false, force: false };
+            txn::commit(&txn::RealIo, &req)
+        };
+        match out {
+            txn::Outcome::Nothing => true,
+            txn::Outcome::Applied { text, .. } | txn::Outcome::ReloadPending { text, .. } => {
+                self.base_text = Some(text);
+                true
+            }
+            txn::Outcome::External { disk } => {
+                self.mode = Mode::External { disk };
+                false
+            }
+            txn::Outcome::Failed(e) => {
+                self.say(format!("NÃO salvo — {e}"), false);
+                false
+            }
         }
     }
 
@@ -593,16 +794,7 @@ impl App {
 
     /// Índices de BINDS que casam com o texto (descrição, grupo ou combinação atual), até 12.
     fn find_binds(&self, q: &str) -> Vec<usize> {
-        let q = q.trim().to_lowercase();
-        BINDS
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| {
-                q.is_empty() || b.desc.to_lowercase().contains(&q) || b.group.to_lowercase().contains(&q) || keybinds::key_of(&self.s, b).to_lowercase().contains(&q)
-            })
-            .map(|(i, _)| i)
-            .take(12)
-            .collect()
+        keybinds::search(&self.s, q)
     }
 
     fn start_capture(&mut self) {
@@ -620,23 +812,118 @@ impl App {
         self.mode = Mode::Capture(Capture { id: b.id, mods, pattern, suffix });
     }
 
-    fn set_keybind(&mut self, id: &'static str, combo: String) {
-        let default = BINDS.iter().find(|b| b.id == id).map(|b| b.key).unwrap_or("");
-        if keybinds::normalize(&combo) == keybinds::normalize(default) {
-            self.s.keybinds.remove(id);
-        } else {
-            self.s.keybinds.insert(id.to_string(), combo);
+    /// Valida (a MESMA validação do diálogo, da digitação manual e da persistência) e aplica. Devolve `false` e explica se recusou; o valor
+    /// anterior fica intacto. Se a combinação colide com outra ação, abre o diálogo de escolha em vez de aplicar.
+    fn set_keybind(&mut self, id: &'static str, combo: String) -> bool {
+        let Some(b) = BINDS.iter().find(|b| b.id == id) else { return false };
+        let combo = combo.trim().to_string();
+        if let Err(e) = keybinds::validate_combo(&combo) {
+            self.say(format!("Atalho recusado: {e}. O valor anterior foi mantido."), false);
+            return false;
         }
-        let c = keybinds::conflicts(&self.s, id);
-        if c.is_empty() {
+        if keybinds::is_pattern(b) != combo.contains('{') {
+            self.say(format!("Atalho recusado: «{}» usa um padrão {{a,b}}; mantenha as chaves e mude só os modificadores. O valor anterior foi mantido.", b.desc), false);
+            return false;
+        }
+        let mut t = self.s.clone();
+        keybinds::set_override(&mut t, b, &combo);
+        let conflicts = keybinds::conflicts_detail(&t, id);
+        if !conflicts.is_empty() {
+            self.mode = Mode::KeyConflict { id, combo, conflicts };
+            return false;
+        }
+        keybinds::set_override(&mut self.s, b, &combo);
+        if keybinds::unanalyzable(&self.s).contains(&id) {
+            self.say("Atalho alterado — sintaxe avançada: o Nori não analisa colisões nela (salve com 's' para aplicar)", true);
+        } else {
             self.say("Atalho alterado (salve com 's' para aplicar)", true);
-        } else {
-            self.say(format!("Atenção: mesma combinação de {} — um deles vai parar de funcionar", c.join(", ")), false);
         }
+        true
     }
 
     // ── teclado ─────────────────────────────────────────────────────────────
+    /// Toda tecla passa por aqui: se ela mudou o rascunho (ou o wallpaper pendente), vira UMA entrada do histórico.
+    /// Navegar, rolar, pré-visualizar e cancelar não mudam nada e portanto não criam entrada.
     fn on_key(&mut self, k: KeyEvent) {
+        let before = (self.s.clone(), self.pending_wall.clone());
+        self.on_key_inner(k);
+        self.record_history(before);
+    }
+
+    fn on_mouse(&mut self, m: MouseEvent) {
+        let before = (self.s.clone(), self.pending_wall.clone());
+        self.on_mouse_inner(m);
+        self.record_history(before);
+    }
+
+    fn record_history(&mut self, before: (Settings, Option<String>)) {
+        if !std::mem::take(&mut self.skip_hist) && (self.s != before.0 || self.pending_wall != before.1) {
+            let ch = edits::diff(&before.0, &self.s);
+            let mut label = edits::label(&ch);
+            if self.pending_wall != before.1 {
+                label = if ch.is_empty() { "wallpaper pendente".into() } else { format!("{label} + wallpaper") };
+            }
+            let after = edits::Snap { s: self.s.clone(), wall: self.pending_wall.clone() };
+            self.hist.push(edits::Entry { label, before: edits::Snap { s: before.0, wall: before.1 }, after });
+        }
+        self.refresh_changes();
+    }
+
+    fn refresh_changes(&mut self) {
+        self.changes = edits::diff(&self.saved, &self.s).len() + usize::from(self.pending_wall.is_some());
+    }
+
+    fn undo(&mut self) {
+        match self.hist.undo() {
+            Some((snap, label)) => {
+                self.s = snap.s;
+                self.pending_wall = snap.wall;
+                self.skip_hist = true;
+                self.say(format!("Desfeito: {label}  ({} para desfazer · Ctrl+R refaz)", self.hist.undo.len()), true);
+            }
+            None => self.say("Nada a desfazer", false),
+        }
+    }
+
+    fn redo(&mut self) {
+        match self.hist.redo() {
+            Some((snap, label)) => {
+                self.s = snap.s;
+                self.pending_wall = snap.wall;
+                self.skip_hist = true;
+                self.say(format!("Refeito: {label}"), true);
+            }
+            None => self.say("Nada a refazer", false),
+        }
+    }
+
+    /// `:diff`: monta a lista de mudanças e os arquivos que o salvamento tocaria (só leitura).
+    fn open_diff(&mut self) {
+        let items = edits::diff(&self.saved, &self.s);
+        let mut files: Vec<String> = vec![];
+        if !items.is_empty() || self.pending_wall.is_some() {
+            if self.s.to_toml_text().ok().as_deref() != self.base_text.as_deref() {
+                files.push(paths::settings_file().display().to_string());
+            }
+            match apply::plan(&self.s, self.pending_wall.as_deref()) {
+                Ok(p) => {
+                    for (path, content) in p.files.iter().chain(std::iter::once(&p.palette_json)) {
+                        if std::fs::read_to_string(path).ok().as_deref() != Some(content.as_str()) {
+                            files.push(path.display().to_string());
+                        }
+                    }
+                }
+                Err(e) => files.push(format!("(não consegui calcular os arquivos gerados: {e:#})")),
+            }
+        }
+        if items.is_empty() && self.pending_wall.is_none() {
+            self.say("Sem alterações em relação ao último salvamento", true);
+        } else {
+            self.mode = Mode::Diff { items, files, sel: 0 };
+        }
+    }
+
+    fn on_key_inner(&mut self, k: KeyEvent) {
         self.last_input = Instant::now();
         if k.modifiers.contains(KeyModifiers::CONTROL) && k.code == KeyCode::Char('c') {
             self.request_quit();
@@ -820,14 +1107,110 @@ impl App {
                 KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('y') | KeyCode::Enter => {
                     self.saved.monitors = self.s.monitors.clone();
                     self.say("Configuração de tela mantida", true);
+                    self.finish_quit_after();
                 }
                 KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self.revert_display(revert),
                 _ => self.mode = Mode::DisplayConfirm { deadline, revert },
             },
+            Mode::Diff { mut items, files, mut sel } => {
+                match k.code {
+                    KeyCode::Esc | KeyCode::Char('q') => return,
+                    KeyCode::Down | KeyCode::Char('j') => sel = (sel + 1).min(items.len().saturating_sub(1)),
+                    KeyCode::Up | KeyCode::Char('k') => sel = sel.saturating_sub(1),
+                    KeyCode::Enter | KeyCode::Char('x') | KeyCode::Char('u') => {
+                        if let Some(c) = items.get(sel).cloned() {
+                            match c.revert(&mut self.s) {
+                                Ok(()) => self.say(format!("Revertido: {}", c.path), true),
+                                Err(e) => self.say(format!("Não consegui reverter {}: {e:#}", c.path), false),
+                            }
+                            items = edits::diff(&self.saved, &self.s);
+                            sel = sel.min(items.len().saturating_sub(1));
+                            if items.is_empty() {
+                                return;
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                self.mode = Mode::Diff { items, files, sel };
+            }
+            Mode::ConfirmDefaults { tab } => {
+                if matches!(k.code, KeyCode::Char('s') | KeyCode::Char('S')) {
+                    let d = Settings::default();
+                    if tab < SECTIONS.len() {
+                        let nome = SECTIONS[tab].name;
+                        for f in SECTIONS[tab].fields {
+                            if f.path.is_empty() {
+                                continue;
+                            }
+                            if let Some(v) = d.get(f.path) {
+                                if self.s.get(f.path).as_deref() != Some(v.as_str()) {
+                                    let _ = self.s.set(f.path, &v);
+                                }
+                            }
+                        }
+                        self.say(format!("Seção «{nome}» voltou ao padrão (rascunho; u desfaz, :w confirma)"), true);
+                    } else {
+                        self.s.keybinds.clear();
+                        self.say("Todos os atalhos voltaram ao padrão (rascunho; u desfaz, :w confirma)", true);
+                    }
+                } else {
+                    self.say("Restauração cancelada: nada mudou", true);
+                }
+            }
+            Mode::KeyConflict { id, combo, conflicts } => match k.code {
+                KeyCode::Char('o') | KeyCode::Char('O') => self.start_capture(),
+                KeyCode::Char('t') | KeyCode::Char('T') => {
+                    let other = conflicts[0].id;
+                    let same = BINDS.iter().find(|b| b.id == other).is_some_and(|b| keybinds::normalize(keybinds::key_of(&self.s, b)) == keybinds::normalize(&combo));
+                    if conflicts.len() != 1 || !same {
+                        self.say("Só dá para trocar quando UMA outra ação usa exatamente essa combinação", false);
+                        self.mode = Mode::KeyConflict { id, combo, conflicts };
+                    } else {
+                        match keybinds::swap(&mut self.s, id, other) {
+                            Ok(()) => self.say("Combinações trocadas entre as duas ações (salve com 's' para aplicar)", true),
+                            Err(e) => {
+                                self.say(format!("Troca recusada: {e}"), false);
+                                self.mode = Mode::KeyConflict { id, combo, conflicts };
+                            }
+                        }
+                    }
+                }
+                KeyCode::Char('c') | KeyCode::Char('C') | KeyCode::Esc => {
+                    let cur = BINDS.iter().find(|b| b.id == id).map(|b| keybinds::key_of(&self.s, b).to_string()).unwrap_or_default();
+                    self.say(format!("Mudança cancelada: o atalho continua {cur}"), true);
+                }
+                _ => self.mode = Mode::KeyConflict { id, combo, conflicts },
+            },
+            Mode::External { disk } => match k.code {
+                KeyCode::Char('r') | KeyCode::Char('R') => self.reload_from_disk(),
+                KeyCode::Char('d') | KeyCode::Char('D') => {
+                    let mine = self.s.to_toml_text().unwrap_or_default();
+                    let lines = line_diff(&disk, &mine);
+                    self.mode = Mode::Info { title: "settings.toml: disco (-) × seu rascunho (+)".into(), lines, top: 0 };
+                }
+                KeyCode::Char('s') | KeyCode::Char('S') => self.save_with(true),
+                KeyCode::Esc => self.say("Salvamento cancelado: nada foi gravado (o rascunho continua aqui)", true),
+                _ => self.mode = Mode::External { disk },
+            },
+            Mode::Info { title, lines, mut top } => {
+                let max = lines.len().saturating_sub(1);
+                match k.code {
+                    KeyCode::Esc | KeyCode::Char('q') => return,
+                    KeyCode::Down | KeyCode::Char('j') => top = (top + 1).min(max),
+                    KeyCode::Up | KeyCode::Char('k') => top = top.saturating_sub(1),
+                    KeyCode::PageDown | KeyCode::Char(' ') => top = (top + 15).min(max),
+                    KeyCode::PageUp => top = top.saturating_sub(15),
+                    KeyCode::Home | KeyCode::Char('g') => top = 0,
+                    KeyCode::End | KeyCode::Char('G') => top = max,
+                    _ => {}
+                }
+                self.mode = Mode::Info { title, lines, top };
+            }
             Mode::ConfirmQuit => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') => {
                     self.save_apply();
-                    self.quit = !self.dirty();
+                    self.quit_if_saved();
                 }
                 KeyCode::Char('d') | KeyCode::Char('D') => self.quit = true,
                 _ => {}
@@ -972,8 +1355,9 @@ impl App {
                             self.say("Esse atalho precisa de pelo menos um modificador", false);
                         } else {
                             let combo = combine(&c.mods, &c.suffix);
-                            self.set_keybind(c.id, combo);
-                            return;
+                            if self.set_keybind(c.id, combo) || matches!(self.mode, Mode::KeyConflict { .. }) {
+                                return;
+                            }
                         }
                     }
                 } else if let Some(sym) = keysym(code) {
@@ -987,10 +1371,8 @@ impl App {
                     if k.modifiers.contains(KeyModifiers::SHIFT) || code == KeyCode::BackTab || matches!(code, KeyCode::Char(ch) if ch.is_uppercase()) {
                         mods[3] = true;
                     }
-                    if mods.iter().all(|m| !m) && !sym.starts_with('F') && !sym.starts_with("XF86") && sym != "Print" {
-                        self.say("Sem modificador a tecla ficaria roubada do sistema inteiro — marque Super/Ctrl/Alt (1-3) antes", false);
-                    } else {
-                        self.set_keybind(c.id, combine(&mods, &sym));
+                    // a validação única recusa (e explica) letra solta; conflito abre o diálogo
+                    if self.set_keybind(c.id, combine(&mods, &sym)) || matches!(self.mode, Mode::KeyConflict { .. }) {
                         return;
                     }
                 } else {
@@ -1009,7 +1391,7 @@ impl App {
 
     /// Mouse: clique na barra lateral escolhe a seção; clique nos campos seleciona a linha, ◀ ▶ mudam o valor, o interruptor liga/desliga e
     /// um duplo clique edita; a roda rola a lista (sobre a lateral, troca de seção).
-    fn on_mouse(&mut self, m: MouseEvent) {
+    fn on_mouse_inner(&mut self, m: MouseEvent) {
         self.last_input = Instant::now();
         if let (Mode::Pick { items, filter, idx, .. }, MouseEventKind::Down(MouseButton::Left)) = (&self.mode, m.kind) {
             let b = self.play_btn.get();
@@ -1181,6 +1563,9 @@ impl App {
             KeyCode::Char('G') => self.goto_row(if had_count { n - 1 } else { usize::MAX / 2 }),
             KeyCode::Char('d') if ctrl => self.move_rows(10),
             KeyCode::Char('u') if ctrl => self.move_rows(-10),
+            // desfazer/refazer só na navegação (nos campos de texto as letras são do texto); Ctrl+R vem ANTES de r (restaurar)
+            KeyCode::Char('r') if ctrl => self.redo(),
+            KeyCode::Char('u') if k.modifiers.is_empty() => self.undo(),
             KeyCode::Char('f') if ctrl => self.move_rows(20),
             KeyCode::Char('b') if ctrl => self.move_rows(-20),
             KeyCode::PageDown => self.move_rows(10),
@@ -1229,9 +1614,7 @@ impl App {
             "q!" | "quit!" => self.quit = true,
             "wq" | "x" => {
                 self.save_apply();
-                if !matches!(self.status, Some((_, false))) {
-                    self.quit = true;
-                }
+                self.quit_if_saved();
             }
             "set" => match rest.split_once(char::is_whitespace) {
                 Some((path, val)) => self.set(path, val.trim()),
@@ -1251,7 +1634,68 @@ impl App {
                     None => self.say(format!("nenhuma seção com '{rest}'"), false),
                 }
             }
-            "h" | "help" => self.say(":w salva+aplica · :q sai · :q! descarta · :wq · :set chave valor · :get chave · :tab nome · :N vai à linha N", true),
+            "diff" => self.open_diff(),
+            "check" => {
+                let r = edits::check(&self.s, &self.saved);
+                let lines: Vec<String> = r.iter().map(|(l, m)| format!("{} {m}", match l { edits::Level::Error => "- ✘", edits::Level::Warn => "  !", edits::Level::Info => "  ✔" })).collect();
+                let errs = r.iter().filter(|(l, _)| *l == edits::Level::Error).count();
+                let warns = r.iter().filter(|(l, _)| *l == edits::Level::Warn).count();
+                let mut all = vec![format!("  {errs} erro(s) · {warns} aviso(s) — nada foi gravado nem executado"), String::new()];
+                all.extend(lines);
+                self.mode = Mode::Info { title: ":check".into(), lines: all, top: 0 };
+            }
+            "history" => {
+                let bks = crate::backup::list();
+                if bks.is_empty() {
+                    self.say("Ainda não há backups do settings.toml", false);
+                } else if let Ok(n) = rest.parse::<usize>() {
+                    match crate::backup::nth(n).and_then(|b| crate::backup::read(&b).map(|s| (b, s))) {
+                        Ok((b, old)) => {
+                            let mut lines = vec![format!("  Backup {n} ({}, há {}) → rascunho atual: o que mudaria ao carregá-lo", b.path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default(), crate::backup::age(b.ts)), String::new()];
+                            let d = edits::diff(&self.s, &old);
+                            if d.is_empty() {
+                                lines.push("  (idêntico ao rascunho)".into());
+                            }
+                            lines.extend(d.iter().map(|c| format!("  {}", c.line())));
+                            lines.push(String::new());
+                            lines.push(format!("  :restore {n} carrega no rascunho (só :w confirma)"));
+                            self.mode = Mode::Info { title: format!(":history {n}"), lines, top: 0 };
+                        }
+                        Err(e) => self.say(format!("{e:#}"), false),
+                    }
+                } else {
+                    let mut lines = vec!["  N   quando              alterações vs rascunho   (:history N compara · :restore N carrega)".to_string(), String::new()];
+                    for (i, b) in bks.iter().enumerate() {
+                        let d = crate::backup::read(b).map(|s| edits::diff(&self.s, &s).len().to_string()).unwrap_or_else(|_| "inválido".into());
+                        lines.push(format!("  {:<3} há {:<16} {d}", i + 1, crate::backup::age(b.ts)));
+                    }
+                    self.mode = Mode::Info { title: ":history".into(), lines, top: 0 };
+                }
+            }
+            "restore" => match rest.parse::<usize>() {
+                Err(_) => self.say("uso: :restore N   (N = número em :history; 1 = o mais recente)", false),
+                Ok(n) => match crate::backup::nth(n).and_then(|b| crate::backup::read(&b)) {
+                    Err(e) => self.say(format!("{e:#}"), false),
+                    Ok(old) => {
+                        let before: std::collections::HashSet<String> = self.saved.validate().into_iter().collect();
+                        let bad: Vec<String> = old.validate().into_iter().filter(|e| !before.contains(e)).collect();
+                        if !bad.is_empty() {
+                            self.say(format!("Backup {n} recusado (inválido): {}", bad.join("; ")), false);
+                        } else {
+                            self.s = old;
+                            self.say(format!("Backup {n} carregado no RASCUNHO. Nada foi gravado: :w confirma, u desfaz."), true);
+                        }
+                    }
+                },
+            },
+            "defaults" => {
+                if self.tab < SECTIONS.len() || self.is_keys() {
+                    self.mode = Mode::ConfirmDefaults { tab: self.tab };
+                } else {
+                    self.say("Esta aba não tem um padrão por seção (use as ações da própria aba)", false);
+                }
+            }
+            "h" | "help" => self.say(":w salva+aplica · :q sai · :q! descarta · :wq · :diff · :check · :history · :restore N · :defaults · u desfaz · Ctrl+R refaz · :set chave valor · :tab nome", true),
             n if n.parse::<usize>().is_ok() => {
                 let r = n.parse::<usize>().unwrap_or(1).max(1) - 1;
                 self.goto_row(r);
@@ -1305,18 +1749,15 @@ impl App {
                 } else {
                     let prev = self.saved.monitors.clone();
                     self.s.monitors = cfgs;
-                    if let Err(e) = self.s.save() {
-                        self.say(format!("{e:#}"), false);
-                    } else {
+                    if self.commit_monitors_only() {
                         self.apply_display(prev);
                     }
                 }
             }
             KeyCode::Char('a') if self.is_monitors() => {
                 let prev = self.saved.monitors.clone();
-                match self.s.save() {
-                    Ok(()) => self.apply_display(prev),
-                    Err(e) => self.say(format!("{e:#}"), false),
+                if self.commit_monitors_only() {
+                    self.apply_display(prev);
                 }
             }
             KeyCode::Char('r') => self.reset(),
@@ -1366,7 +1807,7 @@ impl App {
         let [title, body, foot] = Layout::vertical([Constraint::Length(1), Constraint::Min(5), Constraint::Length(3)]).areas(area);
         let acc = Style::new().fg(self.accent);
 
-        let dirty = if self.dirty() { Span::styled("  ● alterações não salvas", Style::new().fg(Color::Yellow)) } else { Span::raw("") };
+        let dirty = if self.dirty() { Span::styled(format!("  ● {} alteração(ões) não salva(s)", self.changes.max(1)), Style::new().fg(Color::Yellow)) } else { Span::raw("") };
         let crumb = if self.tab < schema::tab_count() { format!("{} › {}", schema::GROUPS[schema::group_of(schema::tab_name(self.tab))].0, schema::tab_name(self.tab)) } else { String::new() };
         f.render_widget(Paragraph::new(Line::from(vec![Span::styled(" nori ", acc.add_modifier(Modifier::BOLD | Modifier::REVERSED)), Span::raw(format!(" configurador · {crumb}")), dirty])), title);
 
@@ -1454,13 +1895,16 @@ impl App {
             }
             Mode::KeyFind { buf, idx } => {
                 let found = self.find_binds(buf);
-                let r = centered(area, 78, (found.len() as u16).clamp(1, 12) + 4);
+                let win = 12usize;
+                let r = centered(area, 78, found.len().clamp(1, win) as u16 + 4);
                 f.render_widget(Clear, r);
-                let mut lines = vec![Line::from(vec![Span::styled(" 󰍉 ", acc), Span::raw(format!("{buf}█"))]), Line::raw("")];
+                let mut lines = vec![Line::from(vec![Span::styled(" 󰍉 ", acc), Span::raw(format!("{buf}█")), Span::styled(format!("   {} resultado(s)", found.len()), Style::new().add_modifier(Modifier::DIM))]), Line::raw("")];
+                // a janela acompanha a seleção: todos os resultados são alcançáveis, só 12 aparecem por vez
+                let start = (*idx).saturating_sub(win - 1).min(found.len().saturating_sub(win.min(found.len())));
                 if found.is_empty() {
                     lines.push(Line::styled(" nada encontrado — tente o nome da ação ou a tecla (ex.: terminal, volume, super)", Style::new().add_modifier(Modifier::DIM)));
                 }
-                for (n, &i) in found.iter().enumerate() {
+                for (n, &i) in found.iter().enumerate().skip(start).take(win) {
                     let b = &BINDS[i];
                     let st = if n == *idx { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
                     lines.push(Line::styled(format!(" {} {}", pad(b.desc, 40), keybinds::key_of(&self.s, b)), st));
@@ -1478,6 +1922,64 @@ impl App {
                 let r = centered(area, 64, 7);
                 f.render_widget(Clear, r);
                 f.render_widget(Paragraph::new(vec![Line::raw(" A configuração de tela mudou."), Line::raw(" Se você não está enxergando isto, espere: ela volta sozinha."), Line::raw(""), Line::styled(format!(" Revertendo em {left} s se não confirmar"), Style::new().fg(Color::Yellow).add_modifier(Modifier::BOLD)), Line::raw(" [s] manter   [n] reverter agora")]).block(Block::bordered().title(" Manter esta tela? ").border_style(Style::new().fg(Color::Yellow))), r);
+            }
+            Mode::Diff { items, files, sel } => {
+                f.render_widget(Clear, area);
+                let mut lines: Vec<Line> = vec![Line::styled(format!(" {} alteração(ões) desde o último salvamento{}", items.len(), if self.pending_wall.is_some() { " · wallpaper pendente" } else { "" }), Style::new().add_modifier(Modifier::BOLD)), Line::raw("")];
+                for (i, c) in items.iter().enumerate() {
+                    let st = if i == *sel { Style::new().fg(Color::Black).bg(self.accent) } else { Style::new() };
+                    lines.push(Line::styled(format!("  {}", c.line()), st));
+                }
+                lines.push(Line::raw(""));
+                lines.push(Line::styled(" Arquivos que o salvamento tocaria:", Style::new().add_modifier(Modifier::BOLD)));
+                for p in files.iter().take(30) {
+                    lines.push(Line::styled(format!("   {p}"), Style::new().add_modifier(Modifier::DIM)));
+                }
+                if files.is_empty() {
+                    lines.push(Line::styled("   (nenhum: o disco já está igual)", Style::new().add_modifier(Modifier::DIM)));
+                }
+                f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" :diff · ↑↓ escolhe · x/Enter desfaz ESTE item · Esc fecha ").border_style(Style::new().fg(self.accent))), area);
+            }
+            Mode::ConfirmDefaults { tab } => {
+                let r = centered(area, 64, 5);
+                f.render_widget(Clear, r);
+                let nome = if *tab < SECTIONS.len() { SECTIONS[*tab].name.to_string() } else { "Atalhos".to_string() };
+                f.render_widget(Paragraph::new(vec![Line::raw(format!(" Restaurar a seção «{nome}» ao padrão?")), Line::raw(" As outras seções ficam como estão."), Line::raw(" [s] restaurar   [outra tecla] cancelar")]).block(Block::bordered().title(" Padrões ").border_style(Style::new().fg(Color::Yellow))), r);
+            }
+            Mode::KeyConflict { id, combo, conflicts } => {
+                let me = BINDS.iter().find(|b| b.id == *id).map(|b| b.desc).unwrap_or("");
+                let r = centered(area, 86, (conflicts.len() as u16).min(6) + 7);
+                f.render_widget(Clear, r);
+                let mut lines = vec![Line::raw(format!(" «{me}» ({id}) ficaria com  {combo}")), Line::raw(" mas essa combinação já é de:"), Line::raw("")];
+                for c in conflicts.iter().take(6) {
+                    lines.push(Line::styled(format!("   • «{}»  ({})  ·  em  {}", c.desc, c.id, c.combo), Style::new().fg(Color::Yellow)));
+                }
+                lines.push(Line::raw(""));
+                lines.push(Line::raw(" [o] escolher outra tecla   [t] trocar as duas   [c] cancelar (nada muda)"));
+                f.render_widget(Paragraph::new(lines).block(Block::bordered().title(" Atalho em conflito ").border_style(Style::new().fg(Color::Yellow))), r);
+            }
+            Mode::External { .. } => {
+                let r = centered(area, 76, 9);
+                f.render_widget(Clear, r);
+                f.render_widget(
+                    Paragraph::new(vec![
+                        Line::raw(" O settings.toml mudou no disco depois que você abriu o configurador."),
+                        Line::raw(" Nada foi gravado. Escolha:"),
+                        Line::raw(""),
+                        Line::raw(" [r] recarregar do disco (o seu rascunho vai para backups/rascunho-<hora>.toml)"),
+                        Line::raw(" [d] ver as diferenças (disco × rascunho)"),
+                        Line::raw(" [s] sobrescrever com o rascunho (a versão do disco vai para o backup)"),
+                        Line::raw(" [Esc] cancelar"),
+                    ])
+                    .block(Block::bordered().title(" Edição externa ").border_style(Style::new().fg(Color::Yellow))),
+                    r,
+                );
+            }
+            Mode::Info { title, lines, top } => {
+                f.render_widget(Clear, area);
+                let h = area.height.saturating_sub(2) as usize;
+                let body: Vec<Line> = lines.iter().skip(*top).take(h).map(|l| { let st = match l.chars().next() { Some('+') => Style::new().fg(Color::Green), Some('-') => Style::new().fg(Color::Red), _ => Style::new() }; Line::styled(l.clone(), st) }).collect();
+                f.render_widget(Paragraph::new(body).block(Block::bordered().title(format!(" {title} · ↑↓ PgUp PgDn · Esc fecha ")).border_style(Style::new().fg(self.accent))), area);
             }
             Mode::ConfirmQuit => {
                 let r = centered(area, 56, 5);
@@ -1794,6 +2296,32 @@ impl App {
         }
     }
 
+    /// Valor que vem do disco, relido no máximo a cada 1,5 s (o desenho roda a cada 60 ms).
+    fn cached(&self, key: &'static str, f: impl FnOnce() -> String) -> String {
+        let mut c = self.vcache.borrow_mut();
+        if let Some((t, v)) = c.get(key) {
+            if t.elapsed() < Duration::from_millis(1500) {
+                return v.clone();
+            }
+        }
+        let v = f();
+        c.insert(key, (Instant::now(), v.clone()));
+        v
+    }
+
+    /// Ajuda do campo; se ele está INATIVO por causa de uma dependência, diz qual e como resolver.
+    fn field_help(&self, x: &Field) -> String {
+        let mut t = format!(" {}", x.help);
+        if !schema::is_active(&self.s, x) {
+            if let Some((p, v)) = x.needs {
+                let pai = SECTIONS.iter().flat_map(|sec| sec.fields.iter().map(move |f| (sec.name, f))).find(|(_, f)| f.path == p);
+                let onde = pai.map(|(sec, f)| format!(" — mude «{}» na aba {sec}", f.label.trim())).unwrap_or_default();
+                t.push_str(&format!("  ·  INATIVO: precisa de {p} = {v}{onde}"));
+            }
+        }
+        t
+    }
+
     fn value_text(&self, f: &Field) -> (String, Style) {
         let v = self.s.get(f.path).unwrap_or_default();
         if f.path == "fonts.mono" {
@@ -1824,15 +2352,19 @@ impl App {
             Kind::NightPreview => ("Enter para ver".into(), Style::new().fg(self.accent)),
             Kind::ClipClear => ("Enter para apagar tudo".into(), Style::new().fg(Color::Red)),
             Kind::ClipStats => {
-                let (n, b, old) = clip::stats();
-                (format!("{n} itens · {} KB · mais antigo há {}", b / 1024, clip::age(old)), Style::new().fg(self.accent))
+                // lê o disco no máximo a cada 1,5 s: o laço de desenho não pode fazer I/O a cada quadro
+                let t = self.cached("clipstats", || {
+                    let (n, b, old) = clip::stats();
+                    format!("{n} itens · {} KB · mais antigo há {}", b / 1024, clip::age(old))
+                });
+                (t, Style::new().fg(self.accent))
             }
             Kind::InstallFonts => ("Enter para instalar".into(), Style::new().fg(self.accent)),
             Kind::AddSound => ("Enter para adicionar".into(), Style::new().fg(self.accent)),
             Kind::Sound => (if v.trim().is_empty() { "(desligado)".to_string() } else { format!("▶ {v}") }, Style::new().fg(if v.trim().is_empty() { Color::DarkGray } else { self.accent })),
             Kind::Wallpaper => {
-                let cur = std::fs::read_to_string(paths::wallpaper_state()).ok().and_then(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string()));
-                (cur.unwrap_or_else(|| "(nenhum)".into()), Style::new().fg(self.accent))
+                let cur = self.cached("wallpaper", || std::fs::read_to_string(paths::wallpaper_state()).ok().and_then(|p| std::path::Path::new(p.trim()).file_name().map(|n| n.to_string_lossy().to_string())).unwrap_or_else(|| "(nenhum)".into()));
+                (cur, Style::new().fg(self.accent))
             }
             _ => (v, Style::new().fg(self.accent)),
         }
@@ -1857,7 +2389,7 @@ impl App {
                 format!(" ⚠ Mesma combinação de: {}   ·   Enter muda o atalho · r volta ao padrão ({})", c.join(", "), b.key)
             }
         } else {
-            self.field().map(|x| format!(" {}", x.help)).unwrap_or_default()
+            self.field().map(|x| self.field_help(x)).unwrap_or_default()
         };
         let status = match &self.status {
             Some((m, true)) => Line::styled(format!(" ✓ {m}"), Style::new().fg(Color::Green)),
@@ -1894,6 +2426,45 @@ fn list_images(dir: &std::path::Path) -> Vec<String> {
         .unwrap_or_default();
     v.sort();
     v
+}
+
+/// Diferença por linhas entre dois textos: "- " só em `a`, "+ " só em `b`, "  " contexto próximo (LCS; limitado para textos enormes).
+fn line_diff(a: &str, b: &str) -> Vec<String> {
+    let (x, y): (Vec<&str>, Vec<&str>) = (a.lines().take(3000).collect(), b.lines().take(3000).collect());
+    let (n, m) = (x.len(), y.len());
+    let mut t = vec![vec![0u16; m + 1]; n + 1];
+    for i in (0..n).rev() {
+        for j in (0..m).rev() {
+            t[i][j] = if x[i] == y[j] { t[i + 1][j + 1] + 1 } else { t[i + 1][j].max(t[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j) = (0, 0);
+    let mut raw: Vec<(char, &str)> = vec![];
+    while i < n || j < m {
+        if i < n && j < m && x[i] == y[j] {
+            raw.push((' ', x[i]));
+            i += 1;
+            j += 1;
+        } else if j < m && (i == n || t[i][j + 1] >= t[i + 1][j]) {
+            raw.push(('+', y[j]));
+            j += 1;
+        } else {
+            raw.push(('-', x[i]));
+            i += 1;
+        }
+    }
+    // só as mudanças, com 1 linha de contexto
+    let mut out = vec![];
+    for (k, (c, l)) in raw.iter().enumerate() {
+        let near = |d: isize| { let q = k as isize + d; q >= 0 && (q as usize) < raw.len() && raw[q as usize].0 != ' ' };
+        if *c != ' ' || near(-1) || near(1) {
+            out.push(format!("{c} {l}"));
+        }
+    }
+    if out.is_empty() {
+        out.push("(sem diferenças)".into());
+    }
+    out
 }
 
 pub fn run() -> Result<()> {

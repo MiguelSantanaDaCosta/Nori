@@ -483,6 +483,39 @@ impl Default for MediaPanel {
     }
 }
 
+/// Cartões da central de controle, na ordem padrão.
+pub const CENTRAL_CARDS: [&str; 6] = ["wifi", "bluetooth", "dnd", "caffeine", "night", "power"];
+
+/// Central de controle (Super+C): ordem e visibilidade dos cartões e modo compacto. Não confundir com `sounds.control_center` (o som de abrir).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(default)]
+pub struct Central {
+    /// ids dos cartões, separados por vírgula, na ordem em que aparecem; o que não estiver na lista fica escondido
+    pub cards: String,
+    /// linhas mais baixas (cabe mais em telas pequenas)
+    pub compact: bool,
+}
+impl Default for Central {
+    fn default() -> Self {
+        Self { cards: CENTRAL_CARDS.join(","), compact: false }
+    }
+}
+impl Central {
+    /// Os cartões válidos, sem repetição, na ordem escolhida (id desconhecido é ignorado; lista vazia vira a padrão).
+    pub fn order(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        for id in self.cards.split(',').map(|s| s.trim().to_lowercase()) {
+            if CENTRAL_CARDS.contains(&id.as_str()) && !out.contains(&id) {
+                out.push(id);
+            }
+        }
+        if out.is_empty() && !self.cards.trim().is_empty() {
+            return CENTRAL_CARDS.iter().map(|s| s.to_string()).collect();
+        }
+        out
+    }
+}
+
 /// Tema por horário (ver schedule.rs)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(default)]
@@ -1222,6 +1255,7 @@ pub struct Settings {
     pub perf: Perf,
     pub schedule: Schedule,
     pub media: MediaPanel,
+    pub central: Central,
     pub overview: Overview,
     pub power: PowerMenu,
     pub tmux: Tmux,
@@ -1259,12 +1293,19 @@ impl Settings {
         toml::from_str(&txt).with_context(|| format!("parse de {}", f.display()))
     }
 
+    /// O texto exato do settings.toml que `save` gravaria (a pasta do wallpaper pendente nunca vai para o arquivo).
+    pub fn to_toml_text(&self) -> Result<String> {
+        let mut clean = self.clone();
+        clean.wallpaper.clear();
+        Ok(toml::to_string_pretty(&clean)?)
+    }
+
     pub fn save(&self) -> Result<()> {
         let f = paths::settings_file();
         let mut clean = self.clone();
         clean.wallpaper.clear();
         let txt = toml::to_string_pretty(&clean)?;
-        crate::backup::snapshot_before(&txt);
+        crate::backup::snapshot_before(&txt)?;
         // gravação atômica: arquivo temporário na MESMA pasta e troca por rename (um corte no meio nunca deixa o settings.toml pela metade)
         let tmp = f.with_extension(format!("toml.tmp-{}", std::process::id()));
         std::fs::write(&tmp, txt).with_context(|| format!("gravando {}", tmp.display()))?;
@@ -1278,6 +1319,30 @@ impl Settings {
     /// Os mesmos limites do configurador e do `serp set`: a importação e o carregamento usam esta função.
     pub fn validate(&self) -> Vec<String> {
         let mut errs = vec![];
+        {
+            let mut seen: Vec<String> = vec![];
+            for id in self.central.cards.split(',').map(|s| s.trim().to_lowercase()).filter(|s| !s.is_empty()) {
+                if !CENTRAL_CARDS.contains(&id.as_str()) {
+                    errs.push(format!("central.cards: cartão desconhecido «{id}» (use: {})", CENTRAL_CARDS.join(", ")));
+                } else if seen.contains(&id) {
+                    errs.push(format!("central.cards: «{id}» aparece mais de uma vez"));
+                } else {
+                    seen.push(id);
+                }
+            }
+        }
+        for (id, v) in &self.keybinds {
+            match crate::keybinds::BINDS.iter().find(|b| b.id == id.as_str()) {
+                None => errs.push(format!("keybinds.{id}: atalho desconhecido")),
+                Some(b) => {
+                    if let Err(e) = crate::keybinds::validate_combo(v) {
+                        errs.push(format!("keybinds.{id}: {e}"));
+                    } else if crate::keybinds::is_pattern(b) != v.contains('{') {
+                        errs.push(format!("keybinds.{id}: «{}» usa um padrão {{a,b}} e a combinação nova {}", b.desc, if v.contains('{') { "tem chaves" } else { "não tem as chaves do padrão" }));
+                    }
+                }
+            }
+        }
         for sec in crate::schema::SECTIONS {
             for f in sec.fields {
                 let Some(v) = self.get(f.path) else { continue };
@@ -1298,7 +1363,7 @@ impl Settings {
         errs
     }
 
-    fn to_value(&self) -> Value {
+    pub(crate) fn to_value(&self) -> Value {
         serde_json::to_value(self).expect("settings serializáveis")
     }
 
@@ -1326,6 +1391,12 @@ impl Settings {
         }
         let obj = cur.as_object_mut().context("caminho não aponta para uma seção")?;
         let is_keybind = parents.first() == Some(&"keybinds");
+        if is_keybind {
+            if !crate::keybinds::BINDS.iter().any(|b| b.id == *last) {
+                bail!("atalho desconhecido: {last} (veja `serp keys list`)");
+            }
+            crate::keybinds::validate_combo(val).map_err(|e| anyhow::anyhow!("atalho «{last}» inválido: {e}"))?;
+        }
         let new = match obj.get(*last) {
             Some(Value::Bool(_)) => Value::Bool(val.parse().with_context(|| format!("'{val}' não é true/false"))?),
             Some(Value::Number(n)) if n.is_f64() => serde_json::json!(val.parse::<f64>()?),

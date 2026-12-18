@@ -762,3 +762,18 @@ default connected 1280x720+0+0 (normal left inverted right x axis y axis) 0mm x 
         assert!(cmdline(&p.args).contains("--rotate left"));
     }
 }
+
+/// Confere a tela REAL contra o que a configuração pede (posição de cada saída ligada). Vazio = bate.
+pub fn mismatches(s: &Settings, outs: &[Output]) -> Vec<String> {
+    let Some(p) = plan(s, outs) else { return vec![] };
+    let mut v = vec![];
+    for placed in &p.layout {
+        match outs.iter().find(|o| o.name == placed.name) {
+            Some(Output { geo: Some((_, _, x, y)), .. }) if (*x, *y) == (placed.x, placed.y) => {}
+            Some(Output { geo: Some((_, _, x, y)), .. }) => v.push(format!("{} está em {x},{y} e devia estar em {},{}", placed.name, placed.x, placed.y)),
+            Some(_) => v.push(format!("{} deveria estar ligada e está desligada", placed.name)),
+            None => v.push(format!("{} não aparece no xrandr", placed.name)),
+        }
+    }
+    v
+}

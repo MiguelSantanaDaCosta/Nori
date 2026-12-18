@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 Nori contributors
-use crate::{config::Settings, palette, paths, render};
+use crate::{config::Settings, palette, paths, render, txn};
 use anyhow::Result;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
+
+/// Só para os testes: força uma falha de recarga em `finish`.
+#[cfg(test)]
+pub static FAIL_RELOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 pub struct Report {
     pub palette_name: String,
@@ -16,11 +20,17 @@ fn running(name: &str) -> bool {
 }
 
 fn sh(cmd: &str) {
-    let _ = Command::new("sh").args(["-c", cmd]).stdout(Stdio::null()).stderr(Stdio::null()).status();
+    let _ = sh_ok(cmd);
 }
 
-fn spawn(cmd: &str) {
-    let _ = Command::new("sh").args(["-c", cmd]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+/// Roda o comando e diz se terminou com sucesso.
+fn sh_ok(cmd: &str) -> bool {
+    Command::new("sh").args(["-c", cmd]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false)
+}
+
+/// Inicia em segundo plano; `false` se nem conseguiu iniciar.
+fn spawn(cmd: &str) -> bool {
+    Command::new("sh").args(["-c", cmd]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().is_ok()
 }
 
 /// Versão do desenho da mascote: some 1 quando o desenho mudar, para os retratos serem refeitos.
@@ -62,6 +72,42 @@ pub fn render_portraits(pal: &palette::Palette) {
 }
 
 /// Gera todos os arquivos e, se `reload` e houver uma sessão bspwm, recarrega o que mudou.
+/// Plano de aplicação: tudo o que um `apply` vai gravar, calculado SEM escrever nada em configs (a única escrita é o cache de paletas do
+/// matugen, que é derivado e descartável). Auditoria dos helpers de preparação: `perf::effective_settings` e `schedule::overlay` só lêem;
+/// `palette::resolve_with` só grava o cache; `render::render_all` só lê modelos e o fastfetch.user.jsonc.
+pub struct Plan {
+    pub eff: Settings,
+    pub pal: palette::Palette,
+    pub name: String,
+    pub files: Vec<(PathBuf, String)>,
+    pub palette_json: (PathBuf, String),
+}
+
+/// `wallpaper`: wallpaper PENDENTE (ainda não gravado como atual) — a paleta do matugen sai dele.
+pub fn plan(s: &Settings, wallpaper: Option<&str>) -> Result<Plan> {
+    // o perfil de desempenho entra só aqui, por cima das configurações (o settings.toml fica intacto)
+    let mut eff = crate::perf::effective_settings(s);
+    crate::schedule::overlay(&mut eff);
+    let wall = wallpaper.map(|w| std::fs::canonicalize(paths::expand(w)).map(|p| p.display().to_string()).unwrap_or_else(|_| w.to_string()));
+    let (pal, name) = palette::resolve_with(&eff, wall.as_deref())?;
+    let files = render::render_all(&eff, &pal)?;
+    let pjs = serde_json::to_string_pretty(&serde_json::json!({ "name": name, "colors": pal }))?;
+    Ok(Plan { eff, pal, name, files, palette_json: (paths::root().join("generated/palette.json"), pjs) })
+}
+
+impl Plan {
+    /// Operações de arquivo, na ordem de publicação (palette.json por último entre os gerados).
+    pub fn ops(&self) -> Vec<txn::FileOp> {
+        let mut v: Vec<txn::FileOp> = self.files.iter().map(|(p, c)| txn::FileOp { path: p.clone(), content: c.clone().into_bytes() }).collect();
+        v.push(txn::FileOp { path: self.palette_json.0.clone(), content: self.palette_json.1.clone().into_bytes() });
+        v
+    }
+}
+
+pub fn recover_root() -> PathBuf {
+    paths::root().join("backups")
+}
+
 pub fn run(s: &Settings, reload: bool) -> Result<Report> {
     run_with(s, reload, false)
 }
@@ -69,38 +115,41 @@ pub fn run(s: &Settings, reload: bool) -> Result<Report> {
 /// `soft` = troca de wallpaper com dissolução: as bordas do bspwm são animadas por fora e o dunst recarrega sem reiniciar
 /// (nada some nem pisca enquanto a imagem se dissolve).
 pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
-    // o perfil de desempenho entra só aqui, por cima das configurações (o settings.toml fica intacto)
-    let mut eff = crate::perf::effective_settings(s);
-    crate::schedule::overlay(&mut eff);
-    let s = &eff;
-    let (pal, name) = palette::resolve(s)?;
-    let files = render::render_all(s, &pal)?;
-    let mut changed = render::write_all(files)?;
-    let pj = paths::root().join("generated/palette.json");
-    std::fs::create_dir_all(pj.parent().unwrap())?;
-    let pjs = serde_json::to_string_pretty(&serde_json::json!({ "name": name, "colors": pal }))?;
-    if std::fs::read_to_string(&pj).map(|o| o != pjs).unwrap_or(true) {
-        std::fs::write(&pj, pjs)?;
+    let plan = plan(s, None)?;
+    let published = txn::publish(&txn::RealIo, &plan.ops(), &recover_root())?;
+    let (rep, failures) = finish(&plan, published.changed, reload, soft);
+    for f in failures {
+        eprintln!("aviso: {f}");
+    }
+    Ok(rep)
+}
+
+/// Depois de PUBLICAR: integrações (sons embutidos, retratos, temas dos apps) e recarga dos serviços. Nada aqui altera os arquivos já
+/// publicados, então pode ser repetido (`:reload` na TUI) sem reaplicar o que já foi concluído. Devolve o relatório e as falhas.
+pub fn finish(plan: &Plan, changed: Vec<PathBuf>, reload: bool, soft: bool) -> (Report, Vec<String>) {
+    let s = &plan.eff;
+    let mut failures: Vec<String> = vec![];
+    #[cfg(test)]
+    if FAIL_RELOAD.load(std::sync::atomic::Ordering::SeqCst) {
+        failures.push("recarga simulada falhou".into());
     }
     for sub in ["rofi", "dunst", "generated"] {
         let _ = std::fs::create_dir_all(paths::root().join(sub));
     }
-
     // sons embutidos (sintetizados): gravados se ainda não existirem
     crate::sound::ensure_builtin();
-
     // avatar da Nori (notificações / login): refeito quando o tema muda (ou falta algum arquivo), não a cada apply
-    render_portraits(&pal);
-
-    let mut rep = Report { palette_name: name, changed: changed.clone(), reloaded: vec![] };
+    render_portraits(&plan.pal);
+    let mut changed = changed;
+    let mut rep = Report { palette_name: plan.name.clone(), changed: changed.clone(), reloaded: vec![] };
     // nvim / VS Code / Qt / GTK: arquivos nas ferramentas e claro/escuro (nunca recarrega processos)
     if std::env::var_os("SERP_NO_THEMES").is_none() {
-        rep.reloaded.extend(crate::themes::install(s, &pal));
+        rep.reloaded.extend(crate::themes::install(s, &plan.pal));
     }
     // nunca mexe em processos fora de uma sessão bspwm (ex.: você testando no Hyprland)
     // SERP_NO_RELOAD=1: nunca recarrega nada (testes e scripts); fora de uma sessão bspwm também não
     if !reload || std::env::var_os("SERP_NO_RELOAD").is_some() || !running("bspwm") {
-        return Ok(rep);
+        return (rep, failures);
     }
     // serviços em segundo plano conforme as configurações
     if s.clipboard.enabled {
@@ -147,8 +196,11 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     let r = root.display();
 
     if touched("generated/bspwm.sh") && !soft {
-        sh(&format!("bash {r}/generated/bspwm.sh"));
-        rep.reloaded.push("bspwm");
+        if sh_ok(&format!("bash {r}/generated/bspwm.sh")) {
+            rep.reloaded.push("bspwm");
+        } else {
+            failures.push("bspwm: generated/bspwm.sh terminou com erro".into());
+        }
     }
     if touched("sxhkd/sxhkdrc") {
         sh("pkill -u $(id -u) -USR1 -x sxhkd");
@@ -156,16 +208,22 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
     }
     if touched("picom/picom.conf") {
         sh("pkill -u $(id -u) -x picom");
-        spawn(&format!("sleep 0.3; picom --config {r}/picom/picom.conf -b"));
-        rep.reloaded.push("picom");
+        if spawn(&format!("sleep 0.3; picom --config {r}/picom/picom.conf -b")) {
+            rep.reloaded.push("picom");
+        } else {
+            failures.push("picom: não consegui iniciar".into());
+        }
     }
     if touched("dunst/dunstrc") {
         if soft && Command::new("dunstctl").args(["reload", &format!("{r}/dunst/dunstrc")]).stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false) {
             rep.reloaded.push("dunst");
         } else {
             sh("pkill -u $(id -u) -x dunst");
-            spawn(&format!("dunst -conf {r}/dunst/dunstrc"));
-            rep.reloaded.push("dunst");
+            if spawn(&format!("dunst -conf {r}/dunst/dunstrc")) {
+                rep.reloaded.push("dunst");
+            } else {
+                failures.push("dunst: não consegui iniciar".into());
+            }
         }
     }
     if touched("eww/eww.yuck") || touched("eww/vars.scss") {
@@ -174,10 +232,11 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         let only_colors = soft && !touched("eww/eww.yuck");
         let ok = only_colors
             && Command::new("eww").args(["-c", &format!("{r}/eww"), "reload"]).env("XDG_SESSION_TYPE", "x11").stdout(Stdio::null()).stderr(Stdio::null()).status().map(|s| s.success()).unwrap_or(false);
-        if !ok {
-            spawn(&format!("{r}/scripts/bar.sh"));
+        if ok || spawn(&format!("{r}/scripts/bar.sh")) {
+            rep.reloaded.push("barra");
+        } else {
+            failures.push("barra: não consegui iniciar scripts/bar.sh".into());
         }
-        rep.reloaded.push("barra");
     }
     if touched("generated/redshift.conf") {
         crate::night::restart(s);
@@ -197,7 +256,7 @@ pub fn run_with(s: &Settings, reload: bool, soft: bool) -> Result<Report> {
         sh("pkill -u $(id -u) -USR2 -x ghostty");
         rep.reloaded.push("ghostty");
     }
-    Ok(rep)
+    (rep, failures)
 }
 
 fn hex3(h: &str) -> [f64; 3] {

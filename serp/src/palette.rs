@@ -158,8 +158,17 @@ fn from_matugen_uncached(image: &str, s: &Settings) -> Result<Palette> {
 
 /// Paleta efetiva: matugen (se ligado e houver wallpaper) ou tema embutido.
 pub fn resolve(s: &Settings) -> Result<(Palette, String)> {
+    resolve_with(s, None)
+}
+
+/// Como `resolve`, mas com um wallpaper pendente (ainda não gravado como atual) no lugar do que está em estado.
+pub fn resolve_with(s: &Settings, wallpaper: Option<&str>) -> Result<(Palette, String)> {
     if s.theme.matugen {
-        if let Ok(img) = std::fs::read_to_string(paths::wallpaper_state()) {
+        let cur = match wallpaper {
+            Some(w) => Some(w.to_string()),
+            None => std::fs::read_to_string(paths::wallpaper_state()).ok(),
+        };
+        if let Some(img) = cur {
             // vídeo/GIF: a paleta vem de um quadro do vídeo
             if let Some(still) = crate::vidwall::still(std::path::Path::new(img.trim())) {
                 return Ok((from_matugen(&still.display().to_string(), s)?, "matugen".into()));

@@ -39,26 +39,41 @@ pub fn list() -> Vec<Backup> {
     v
 }
 
-/// Chamado por `Settings::save` ANTES de sobrescrever: guarda o conteúdo atual se for diferente do novo.
-pub fn snapshot_before(new_text: &str) {
+/// Chamado ANTES de sobrescrever o settings.toml: guarda o conteúdo atual se for diferente do novo. A cópia é relida para conferir;
+/// se não puder ser feita, devolve erro (o salvamento NÃO segue sem backup). `Ok(None)` = nada a guardar.
+pub fn snapshot_checked(new_text: &str) -> Result<Option<PathBuf>> {
     let cur = paths::settings_file();
-    let Ok(old) = std::fs::read_to_string(&cur) else { return };
-    if old == new_text || old.trim().is_empty() {
-        return;
+    let old = match std::fs::read(&cur) {
+        Ok(b) => b,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e).with_context(|| format!("lendo {} para o backup", cur.display())),
+    };
+    if old == new_text.as_bytes() || old.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(None);
     }
     // não duplica se o último backup já é idêntico
-    if list().first().and_then(|b| std::fs::read_to_string(&b.path).ok()).as_deref() == Some(old.as_str()) {
-        return;
+    if list().first().and_then(|b| std::fs::read(&b.path).ok()).as_deref() == Some(old.as_slice()) {
+        return Ok(None);
     }
-    let _ = std::fs::create_dir_all(dir());
+    std::fs::create_dir_all(dir()).with_context(|| format!("criando {}", dir().display()))?;
     let mut ts = now();
     while dir().join(format!("settings-{ts}.toml")).exists() {
         ts += 1;
     }
-    let _ = std::fs::write(dir().join(format!("settings-{ts}.toml")), old);
+    let dest = dir().join(format!("settings-{ts}.toml"));
+    std::fs::write(&dest, &old).with_context(|| format!("gravando o backup {}", dest.display()))?;
+    if std::fs::read(&dest).ok().as_deref() != Some(old.as_slice()) {
+        let _ = std::fs::remove_file(&dest);
+        bail!("o backup {} não confere com o original", dest.display());
+    }
     for b in list().into_iter().skip(KEEP) {
         let _ = std::fs::remove_file(b.path);
     }
+    Ok(Some(dest))
+}
+
+pub fn snapshot_before(new_text: &str) -> Result<()> {
+    snapshot_checked(new_text).map(|_| ())
 }
 
 pub fn read(b: &Backup) -> Result<Settings> {

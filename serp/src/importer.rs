@@ -204,7 +204,7 @@ pub fn import(file: &str) -> Result<()> {
         let warns = validate_stage(&stage)?;
         // só agora o estado atual é guardado e a publicação começa
         if let Ok(cur) = fs::read_to_string(paths::settings_file()) {
-            crate::backup::snapshot_before(&format!("{cur}\n# importado\n"));
+            crate::backup::snapshot_before(&format!("{cur}\n# importado\n"))?; // sem backup conferido a importação não segue
         }
         let hooks = publish(&stage, &root, &presets::dir())?;
         for w in warns {

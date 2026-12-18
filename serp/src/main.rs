@@ -11,6 +11,7 @@ mod controlcenter;
 mod clip;
 mod config;
 mod display;
+mod edits;
 mod night;
 mod vidwall;
 mod lock;
@@ -58,6 +59,7 @@ mod preview;
 mod render;
 mod schema;
 mod tui;
+mod txn;
 mod weather;
 
 use anyhow::{Context, Result, bail};
@@ -820,10 +822,10 @@ fn main() -> Result<()> {
                 if !keybinds::BINDS.iter().any(|b| b.id == id) {
                     bail!("atalho desconhecido: {id} (veja `serp keys list`)");
                 }
+                let key = keybinds::validate_combo(&key).map(|_| key.clone()).map_err(|e| anyhow::anyhow!("combinação recusada: {e}"))?;
                 s.keybinds.insert(id.clone(), key);
-                let c = keybinds::conflicts(&s, &id);
-                if !c.is_empty() {
-                    eprintln!("aviso: mesma combinação de: {}", c.join(", "));
+                for c in keybinds::conflicts_detail(&s, &id) {
+                    eprintln!("aviso: {} usa a mesma combinação ({}): «{}» ({})", c.id, c.combo, c.desc, c.id);
                 }
                 s.save()?;
                 apply_and_report(&s, true)?;

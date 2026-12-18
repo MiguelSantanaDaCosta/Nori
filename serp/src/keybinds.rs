@@ -107,16 +107,253 @@ pub fn is_pattern(b: &Bind) -> bool {
     b.key.contains('{')
 }
 
-/// Normaliza espaços e caixa dos modificadores para comparar duplicatas.
-pub fn normalize(key: &str) -> String {
-    key.split('+').map(|p| p.trim().to_lowercase()).collect::<Vec<_>>().join("+")
+// ───────────────────────── análise de combinações (sintaxe do sxhkd) ─────────────────────────
+/// Mais expansões do que isto numa só linha (`{a-z}{a-z}{a-z}`…) não são analisadas.
+pub const MAX_EXPANSION: usize = 128;
+const MOD_ORDER: [&str; 4] = ["super", "ctrl", "alt", "shift"];
+
+/// Uma combinação concreta: modificadores como CONJUNTO (ordem canônica) e a tecla final.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Combo {
+    pub mods: Vec<String>,
+    pub key: String,
 }
 
-/// Ids de atalhos que colidem com `id` (mesma combinação; padrões `{}` comparam o texto inteiro).
-pub fn conflicts(s: &Settings, id: &str) -> Vec<&'static str> {
+impl std::fmt::Display for Combo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for m in &self.mods {
+            write!(f, "{m} + ")?;
+        }
+        write!(f, "{}", self.key)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Parsed {
+    Combos(Vec<Combo>),
+    /// sintaxe que o Nori não analisa (acordes `a ; b`, `:` …): só compara o texto
+    Advanced(String),
+}
+
+fn canon_mod(m: &str) -> String {
+    match m.to_lowercase().as_str() {
+        "super" | "mod4" => "super".into(),
+        "ctrl" | "control" => "ctrl".into(),
+        "alt" | "mod1" => "alt".into(),
+        "shift" => "shift".into(),
+        o => o.to_string(),
+    }
+}
+
+/// Expande `{a,b}` e intervalos `{1-9,0}` (sem aninhar). Erro explica o limite ou o problema.
+pub fn expand_braces(s: &str) -> Result<Vec<String>, String> {
+    let Some(open) = s.find('{') else { return Ok(vec![s.to_string()]) };
+    let Some(close_rel) = s[open..].find('}') else { return Err("chave '{' sem '}'".into()) };
+    let close = open + close_rel;
+    if s[open + 1..close].contains('{') {
+        return Err("chaves aninhadas não são analisadas".into());
+    }
+    let mut items: Vec<String> = vec![];
+    for it in s[open + 1..close].split(',') {
+        let it = it.trim();
+        let cs: Vec<char> = it.chars().collect();
+        if cs.len() == 3 && cs[1] == '-' && cs[0].is_ascii_alphanumeric() && cs[2].is_ascii_alphanumeric() && cs[0] <= cs[2] {
+            items.extend((cs[0]..=cs[2]).map(|c| c.to_string()));
+        } else {
+            items.push(it.to_string());
+        }
+        if items.len() > MAX_EXPANSION {
+            return Err(format!("expansão com mais de {MAX_EXPANSION} combinações"));
+        }
+    }
+    let rest = expand_braces(&s[close + 1..])?;
+    if items.len() * rest.len() > MAX_EXPANSION {
+        return Err(format!("expansão com mais de {MAX_EXPANSION} combinações"));
+    }
+    let mut out = vec![];
+    for i in &items {
+        for r in &rest {
+            out.push(format!("{}{}{}", &s[..open], i, r));
+        }
+    }
+    Ok(out)
+}
+
+/// Lê a combinação. `Err` = sintaxe inválida ou grande demais; `Advanced` = existe, mas não é analisada.
+pub fn parse(key: &str) -> Result<Parsed, String> {
+    let key = key.trim();
+    if key.is_empty() {
+        return Err("a combinação está vazia".into());
+    }
+    if key.contains(';') || key.contains(':') {
+        return Ok(Parsed::Advanced(key.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()));
+    }
+    let mut out = vec![];
+    for e in expand_braces(key)? {
+        let parts: Vec<&str> = e.split('+').map(str::trim).collect();
+        let (last, mods) = parts.split_last().ok_or("combinação vazia")?;
+        if last.is_empty() {
+            return Err("falta a tecla principal depois do último '+'".into());
+        }
+        let mut ms: Vec<String> = mods.iter().filter(|m| !m.is_empty()).map(|m| canon_mod(m)).collect();
+        ms.sort_by_key(|m| (MOD_ORDER.iter().position(|o| o == m).unwrap_or(usize::MAX), m.clone()));
+        ms.dedup();
+        // `@` (soltar) e `~` (repetir o evento) não mudam QUAL tecla é; ficam fora da comparação
+        let k = last.trim_start_matches(['@', '~']);
+        let k = if k.chars().count() == 1 && k.chars().all(|c| c.is_ascii_alphabetic()) { k.to_lowercase() } else { k.to_string() };
+        out.push(Combo { mods: ms, key: k });
+    }
+    Ok(Parsed::Combos(out))
+}
+
+/// Forma canônica para comparar/mostrar: modificadores em ordem fixa, caixa uniforme (para sintaxe avançada, o texto normalizado).
+pub fn normalize(key: &str) -> String {
+    match parse(key) {
+        Ok(Parsed::Combos(v)) => v.iter().map(|c| c.to_string()).collect::<Vec<_>>().join(" | "),
+        Ok(Parsed::Advanced(t)) => t,
+        Err(_) => key.split('+').map(|p| p.trim().to_lowercase()).collect::<Vec<_>>().join(" + "),
+    }
+}
+
+/// Teclas que valem SEM modificador: função, multimídia (XF86…), Print e poucas de sistema.
+fn bare_ok(k: &str) -> bool {
+    k.starts_with("XF86") || k == "Print" || k == "Pause" || k == "Menu" || k == "Scroll_Lock" || (k.starts_with('F') && k[1..].parse::<u8>().is_ok_and(|n| (1..=24).contains(&n)))
+}
+
+/// A UMA validação (diálogo, digitação manual, `serp keys set`, `serp set`, persistência): devolve a forma canônica ou o motivo.
+pub fn validate_combo(key: &str) -> Result<String, String> {
+    match parse(key)? {
+        Parsed::Advanced(t) => Ok(t),
+        Parsed::Combos(v) => {
+            for c in &v {
+                if MOD_ORDER.contains(&c.key.as_str()) {
+                    return Err(format!("«{}» é um modificador: falta a tecla principal", c.key));
+                }
+                if c.mods.is_empty() && !bare_ok(&c.key) {
+                    return Err(format!("«{}» sozinha roubaria a tecla do sistema inteiro: use um modificador (Super, Ctrl, Alt) — só F1–F24, multimídia (XF86…) e Print valem sem modificador", c.key));
+                }
+            }
+            Ok(normalize(key))
+        }
+    }
+}
+
+/// Dois atalhos colidem quando alguma expansão de um é igual a alguma do outro (ou, em sintaxe avançada, quando o texto é igual).
+fn collide(a: &Parsed, b: &Parsed) -> Option<String> {
+    match (a, b) {
+        (Parsed::Combos(x), Parsed::Combos(y)) => x.iter().find(|c| y.contains(c)).map(|c| c.to_string()),
+        (Parsed::Advanced(x), Parsed::Advanced(y)) => (x == y).then(|| x.clone()),
+        _ => None,
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Conflict {
+    pub id: &'static str,
+    pub desc: &'static str,
+    /// a combinação em que colidem (canônica)
+    pub combo: String,
+}
+
+fn parsed_of(s: &Settings, b: &Bind) -> Parsed {
+    parse(key_of(s, b)).unwrap_or_else(|_| Parsed::Advanced(key_of(s, b).to_lowercase()))
+}
+
+/// Quem colide com `id`, com a ação, a combinação e o identificador.
+pub fn conflicts_detail(s: &Settings, id: &str) -> Vec<Conflict> {
     let Some(me) = BINDS.iter().find(|b| b.id == id) else { return vec![] };
-    let mine = normalize(key_of(s, me));
-    BINDS.iter().filter(|b| b.id != id && normalize(key_of(s, b)) == mine).map(|b| b.id).collect()
+    let mine = parsed_of(s, me);
+    BINDS.iter().filter(|b| b.id != id).filter_map(|b| collide(&mine, &parsed_of(s, b)).map(|combo| Conflict { id: b.id, desc: b.desc, combo })).collect()
+}
+
+/// Ids de atalhos que colidem com `id`.
+pub fn conflicts(s: &Settings, id: &str) -> Vec<&'static str> {
+    conflicts_detail(s, id).into_iter().map(|c| c.id).collect()
+}
+
+/// Atalhos (ids) cuja sintaxe o Nori não consegue analisar: ficam fora da detecção de colisões.
+pub fn unanalyzable(s: &Settings) -> Vec<&'static str> {
+    BINDS.iter().filter(|b| matches!(parse(key_of(s, b)), Ok(Parsed::Advanced(_)) | Err(_))).map(|b| b.id).collect()
+}
+
+/// Troca as combinações de `a` e `b` numa única edição. Erro se surgir um terceiro conflito (nada é alterado).
+pub fn swap(s: &mut Settings, a: &str, b: &str) -> Result<(), String> {
+    let (ba, bb) = (BINDS.iter().find(|x| x.id == a).ok_or("ação desconhecida")?, BINDS.iter().find(|x| x.id == b).ok_or("ação desconhecida")?);
+    let (ka, kb) = (key_of(s, ba).to_string(), key_of(s, bb).to_string());
+    for (bind, newk) in [(ba, &kb), (bb, &ka)] {
+        if is_pattern(bind) != newk.contains('{') {
+            return Err(format!("«{}» não pode receber «{newk}» (um é padrão {{a,b}} e o outro não)", bind.desc));
+        }
+    }
+    let mut t = s.clone();
+    set_override(&mut t, ba, &kb);
+    set_override(&mut t, bb, &ka);
+    for id in [a, b] {
+        let others: Vec<Conflict> = conflicts_detail(&t, id).into_iter().filter(|c| c.id != a && c.id != b).collect();
+        if let Some(c) = others.first() {
+            return Err(format!("a troca criaria outro conflito: «{}» ({}) já usa {}", c.desc, c.id, c.combo));
+        }
+    }
+    *s = t;
+    Ok(())
+}
+
+/// Grava a combinação como override (some se for igual ao padrão).
+pub fn set_override(s: &mut Settings, b: &Bind, combo: &str) {
+    if normalize(combo) == normalize(b.key) {
+        s.keybinds.remove(b.id);
+    } else {
+        s.keybinds.insert(b.id.to_string(), combo.to_string());
+    }
+}
+
+// ───────────────────────── busca ─────────────────────────
+/// minúsculas, sem acento e sem espaços ao redor de `+`: «Super + C» e «super+c» viram a mesma coisa
+pub fn fold(s: &str) -> String {
+    let mut o = String::new();
+    for c in s.chars().flat_map(char::to_lowercase) {
+        o.push(match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            o => o,
+        });
+    }
+    o
+}
+
+/// Índices de BINDS que casam com a busca, os melhores primeiro (combinação exata → descrição começando → contém). Sem limite de quantidade.
+pub fn search(s: &Settings, q: &str) -> Vec<usize> {
+    let q = fold(q.trim());
+    if q.is_empty() {
+        return (0..BINDS.len()).collect();
+    }
+    let qn: String = q.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut hits: Vec<(u8, usize)> = vec![];
+    for (i, b) in BINDS.iter().enumerate() {
+        let key = fold(key_of(s, b));
+        let keyn: String = key.chars().filter(|c| !c.is_whitespace()).collect();
+        let desc = fold(b.desc);
+        let rank = if keyn == qn || normalize(&fold(key_of(s, b))).replace(' ', "") == qn {
+            0
+        } else if desc == q {
+            1
+        } else if desc.starts_with(&q) {
+            2
+        } else if desc.contains(&q) || fold(b.group).contains(&q) {
+            3
+        } else if keyn.contains(&qn) {
+            4
+        } else {
+            continue;
+        };
+        hits.push((rank, i));
+    }
+    hits.sort();
+    hits.into_iter().map(|(_, i)| i).collect()
 }
 
 pub fn render_sxhkdrc(s: &Settings) -> String {
@@ -147,4 +384,122 @@ pub fn render_sxhkdrc(s: &Settings) -> String {
         out.push_str(&format!("# {}\n{}\n\t{}\n", b.desc, key_of(s, b), cmd));
     }
     out
+}
+
+#[cfg(test)]
+mod tests_analise {
+    use super::*;
+
+    fn s_with(over: &[(&str, &str)]) -> Settings {
+        let mut s = Settings::default();
+        for (k, v) in over {
+            s.keybinds.insert((*k).into(), (*v).into());
+        }
+        s
+    }
+
+    #[test]
+    fn modificadores_sao_conjunto_e_a_tecla_final_e_preservada() {
+        assert_eq!(normalize("ctrl + super + c"), normalize("super + ctrl + c"));
+        assert_eq!(normalize("Super+Ctrl+C"), "super + ctrl + c");
+        assert_ne!(normalize("super + ctrl + c"), normalize("super + ctrl + v"), "a tecla final não é misturada com os modificadores");
+        assert_eq!(normalize("mod4 + control + c"), "super + ctrl + c", "apelidos do X");
+    }
+
+    #[test]
+    fn colisao_independe_da_ordem_dos_modificadores() {
+        let s = s_with(&[("terminal", "super + ctrl + p")]); // perf_menu usa super + ctrl + p
+        let c = conflicts_detail(&s, "terminal");
+        assert!(c.iter().any(|c| c.combo == "super + ctrl + p"), "{c:?}");
+        let s = s_with(&[("terminal", "ctrl + super + p")]);
+        assert!(!conflicts(&s, "terminal").is_empty(), "ordem trocada continua colidindo");
+    }
+
+    #[test]
+    fn atalho_unico_colide_com_o_padrao_expandido() {
+        let s = s_with(&[("terminal", "super + 5")]);
+        let c = conflicts_detail(&s, "terminal");
+        assert!(c.iter().any(|c| c.id == "ws_goto" && c.combo == "super + 5"), "{c:?}");
+        let s = s_with(&[("terminal", "super + 0")]);
+        assert!(conflicts(&s, "terminal").contains(&"ws_goto"), "o 0 de {{1-9,0}}");
+        let s = s_with(&[("terminal", "super + 11")]);
+        assert!(!conflicts(&s, "terminal").contains(&"ws_goto"));
+    }
+
+    #[test]
+    fn expansao_tem_limite_e_sintaxe_avancada_e_sinalizada() {
+        assert!(expand_braces("super + {a-z}").is_ok());
+        assert_eq!(expand_braces("super + {a-z}").unwrap().len(), 26);
+        let e = expand_braces("super + {a-z}{a-z}{a-z}").unwrap_err();
+        assert!(e.contains("128"), "{e}");
+        assert!(parse("super + {a-z}{a-z}{a-z}").is_err());
+        assert!(expand_braces("a {b {c,d}}").is_err(), "aninhado");
+        assert!(matches!(parse("super + a ; b"), Ok(Parsed::Advanced(_))), "acorde");
+        let s = s_with(&[("terminal", "super + a ; b")]);
+        assert!(unanalyzable(&s).contains(&"terminal"));
+        assert!(!unanalyzable(&Settings::default()).iter().any(|i| *i == "ws_goto"), "os padrões legítimos são analisados");
+    }
+
+    #[test]
+    fn validacao_unica_recusa_letra_solta_e_mantem_o_que_e_legitimo() {
+        assert!(validate_combo("x").unwrap_err().contains("sozinha"));
+        assert!(validate_combo("super +").is_err());
+        assert!(validate_combo("super + shift").unwrap_err().contains("modificador"));
+        assert!(validate_combo("").is_err());
+        for ok in ["F5", "F24", "Print", "XF86AudioMute", "XF86MonBrightnessUp", "super + {1-9,0}", "super + button{4,5}", "super + ctrl + {Left,Down,Up,Right}", "~Print"] {
+            assert!(validate_combo(ok).is_ok(), "{ok}: {:?}", validate_combo(ok));
+        }
+        assert!(validate_combo("F25").is_err(), "só F1–F24");
+        // todos os padrões do projeto passam na validação
+        for b in BINDS {
+            assert!(validate_combo(b.key).is_ok(), "{}: {:?}", b.id, validate_combo(b.key));
+        }
+    }
+
+    #[test]
+    fn persistencia_usa_a_mesma_validacao() {
+        let mut s = Settings::default();
+        assert!(s.set("keybinds.central", "x").is_err() || s.set("keybinds.central", "x").is_err());
+        let id = BINDS.iter().find(|b| b.desc.contains("Central")).unwrap().id;
+        assert!(s.set(&format!("keybinds.{id}"), "x").is_err(), "letra solta recusada ao gravar");
+        assert!(s.set(&format!("keybinds.{id}"), "super + ctrl + k").is_ok());
+        assert!(s.set("keybinds.nao_existe", "super + k").is_err());
+        let mut bad = Settings::default();
+        bad.keybinds.insert(id.into(), "x".into());
+        assert!(bad.validate().iter().any(|e| e.contains("sozinha")), "{:?}", bad.validate());
+    }
+
+    #[test]
+    fn busca_aceita_as_duas_formas_ignora_acento_e_nao_corta() {
+        let s = Settings::default();
+        let central = BINDS.iter().position(|b| b.desc.contains("Central de controle")).unwrap();
+        for q in ["super+c", "super + c", "SUPER + C", "central", "CENTRAL DE CONTROLE"] {
+            assert!(search(&s, q).contains(&central), "{q}");
+        }
+        assert_eq!(search(&s, "super+c")[0], central, "a combinação exata vem primeiro");
+        assert_eq!(fold("Área de Transferência ç"), "area de transferencia c");
+        assert!(search(&s, "xyznada").is_empty());
+        let prog = search(&s, "programas");
+        assert!(prog.len() > 12, "o grupo inteiro, sem corte em 12: {}", prog.len());
+        assert_eq!(search(&s, "").len(), BINDS.len());
+    }
+
+    #[test]
+    fn troca_de_duas_combinacoes_numa_operacao() {
+        let mut s = Settings::default();
+        let (t, f) = (BINDS.iter().find(|b| b.id == "terminal").unwrap().key, BINDS.iter().find(|b| b.id == "files").unwrap().key);
+        swap(&mut s, "terminal", "files").unwrap();
+        assert_eq!(key_of(&s, BINDS.iter().find(|b| b.id == "terminal").unwrap()), f);
+        assert_eq!(key_of(&s, BINDS.iter().find(|b| b.id == "files").unwrap()), t);
+        assert!(conflicts(&s, "terminal").is_empty() && conflicts(&s, "files").is_empty());
+        swap(&mut s, "terminal", "files").unwrap();
+        assert!(s.keybinds.is_empty(), "voltou ao padrão: sem overrides");
+        // terceiro conflito: o navegador já usa o que o terminal receberia → nada muda
+        let mut s2 = s_with(&[("browser", f)]);
+        let before = s2.clone();
+        assert!(swap(&mut s2, "terminal", "files").unwrap_err().contains("outro conflito"));
+        assert_eq!(s2, before);
+        // padrão não troca com não padrão
+        assert!(swap(&mut Settings::default(), "terminal", "ws_goto").is_err());
+    }
 }
