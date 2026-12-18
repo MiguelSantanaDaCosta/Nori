@@ -58,7 +58,7 @@ enum Mode {
     /// linha de comando estilo vim (tecla :)
     Cmd { buf: String },
     /// tela alterada: confirmar em N segundos ou reverte sozinho
-    DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg> },
+    DisplayConfirm { deadline: Instant, revert: Vec<MonitorCfg>, token: String },
     /// o settings.toml mudou no disco depois de aberto: recarregar, ver as diferenças ou sobrescrever
     External { disk: String },
     /// a combinação nova colide com outra(s) ação(ões): escolher outra tecla, trocar as duas ou cancelar
@@ -390,47 +390,44 @@ impl App {
         self.say(if self.outputs.is_empty() { "Sem servidor X: abra o serp dentro da sessão gráfica".to_string() } else { format!("{n} saída(s) detectada(s)") }, !self.outputs.is_empty());
     }
 
-    /// Aplica a configuração de tela e pede confirmação (reverte em 15 s se ninguém confirmar).
-    fn apply_display(&mut self, prev: Vec<MonitorCfg>) {
+    /// Aplica a configuração de tela (conferida pelo `display::apply`) e pede confirmação: Enter mantém e grava; Esc ou
+    /// 15 s revertem. Nada é gravado antes da confirmação; o vigia em `display::start_confirm` devolve as telas mesmo se a TUI morrer.
+    fn apply_display(&mut self, _prev: Vec<MonitorCfg>) {
         let before = display::query().unwrap_or_default();
-        let revert = if prev.is_empty() { display::snapshot(&before) } else { prev };
+        let revert = display::snapshot(&before);
         match display::apply(&self.s, false) {
             Ok(Some(_)) => {
                 std::thread::sleep(Duration::from_millis(800));
                 display::refresh_session(&self.s);
                 self.outputs = display::query().unwrap_or_default();
-                self.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert };
+                let token = display::start_confirm(15_000).unwrap_or_default();
+                self.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert, token };
             }
             Ok(None) => self.say("Nada a aplicar: configure um monitor primeiro", false),
-            Err(e) => self.say(format!("{e:#}"), false),
+            Err(e) => {
+                // o apply já devolveu as telas (ou avisou que não conseguiu); a configuração continua sendo a confirmada
+                self.s.monitors = self.saved.monitors.clone();
+                self.outputs = display::query().unwrap_or_default();
+                self.say(format!("{e:#}"), false);
+            }
         }
     }
 
-    fn revert_display(&mut self, revert: Vec<MonitorCfg>) {
+    /// Devolve as telas ao estado real de antes SEM gravar nada (nada foi persistido antes de aplicar). Só a tela volta:
+    /// as demais edições do rascunho continuam onde estavam.
+    fn revert_display(&mut self, revert: Vec<MonitorCfg>, token: &str) {
+        display::confirm_ok(token);
         let mut tmp = self.s.clone();
         tmp.monitors = revert;
         let applied = display::apply(&tmp, false);
         std::thread::sleep(Duration::from_millis(800));
         display::refresh_session(&self.s);
-        // só a TELA volta: as demais edições do rascunho continuam onde estavam
         self.s.monitors = self.saved.monitors.clone();
-        // e o disco volta ao último estado CONFIRMADO (não grava as outras edições do rascunho)
-        let committed = self.saved.clone();
-        let wrote = {
-            let req = txn::CommitReq { draft: &committed, saved: &committed, base_text: self.base_text.as_deref(), wallpaper: None, reload: false, soft: false, force: false };
-            txn::commit(&txn::RealIo, &req)
-        };
+        self.outputs = display::query().unwrap_or_default();
         let mut problems: Vec<String> = vec![];
-        match wrote {
-            txn::Outcome::Applied { text, .. } | txn::Outcome::ReloadPending { text, .. } => self.base_text = Some(text),
-            txn::Outcome::Failed(e) => problems.push(format!("não consegui regravar o settings.toml: {e}")),
-            txn::Outcome::External { .. } => problems.push("o settings.toml mudou por fora durante a confirmação: não regravei (revise com :w)".into()),
-            txn::Outcome::Nothing => {}
-        }
         if let Err(e) = applied {
             problems.push(format!("xrandr: {e:#}"));
         }
-        self.outputs = display::query().unwrap_or_default();
         // confere o resultado REAL, em vez de presumir que o xrandr obedeceu
         problems.extend(display::mismatches(&self.saved, &self.outputs));
         if problems.is_empty() {
@@ -457,8 +454,8 @@ impl App {
         }
         if let Mode::DisplayConfirm { deadline, .. } = &self.mode {
             if Instant::now() >= *deadline {
-                if let Mode::DisplayConfirm { revert, .. } = std::mem::replace(&mut self.mode, Mode::Browse) {
-                    self.revert_display(revert);
+                if let Mode::DisplayConfirm { revert, token, .. } = std::mem::replace(&mut self.mode, Mode::Browse) {
+                    self.revert_display(revert, &token);
                 }
                 return true;
             }
@@ -510,8 +507,13 @@ impl App {
         }
         let prev_mon = self.saved.monitors.clone();
         let mon_changed = self.s.monitors != self.saved.monitors;
+        // monitores só são persistidos DEPOIS da confirmação de tela: o :w grava o resto com os monitores antigos
+        let mut draft = self.s.clone();
+        if mon_changed {
+            draft.monitors = prev_mon.clone();
+        }
         let out = {
-            let req = txn::CommitReq { draft: &self.s, saved: &self.saved, base_text: self.base_text.as_deref(), wallpaper: self.pending_wall.as_deref(), reload: true, soft: false, force };
+            let req = txn::CommitReq { draft: &draft, saved: &self.saved, base_text: self.base_text.as_deref(), wallpaper: self.pending_wall.as_deref(), reload: true, soft: false, force };
             txn::commit(&txn::RealIo, &req)
         };
         match out {
@@ -1103,15 +1105,29 @@ impl App {
                 },
                 _ => {}
             },
-            Mode::DisplayConfirm { deadline, revert } => match k.code {
+            Mode::DisplayConfirm { deadline, revert, token } => match k.code {
                 KeyCode::Char('s') | KeyCode::Char('S') | KeyCode::Char('y') | KeyCode::Enter => {
-                    self.saved.monitors = self.s.monitors.clone();
-                    self.say("Configuração de tela mantida", true);
+                    if self.s.monitors == self.saved.monitors {
+                        display::confirm_ok(&token);
+                        self.say("Configuração de tela mantida", true);
+                    } else if self.commit_monitors_only() {
+                        display::confirm_ok(&token);
+                        self.saved.monitors = self.s.monitors.clone();
+                        self.say("Configuração de tela mantida", true);
+                    } else {
+                        // não deu para gravar: a tela volta ao estado anterior
+                        let erro = self.status.as_ref().map(|(m, _)| m.clone()).unwrap_or_default();
+                        self.revert_display(revert, &token);
+                        if !self.status.as_ref().map(|(_, ok)| *ok).unwrap_or(false) {
+                            self.say(format!("A configuração de tela NÃO foi gravada e as telas voltaram ao estado anterior: {erro}"), false);
+                        }
+                    }
                     self.finish_quit_after();
                 }
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self.revert_display(revert),
-                _ => self.mode = Mode::DisplayConfirm { deadline, revert },
+                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => self.revert_display(revert, &token),
+                _ => self.mode = Mode::DisplayConfirm { deadline, revert, token },
             },
+
             Mode::Diff { mut items, files, mut sel } => {
                 match k.code {
                     KeyCode::Esc | KeyCode::Char('q') => return,
@@ -1749,16 +1765,13 @@ impl App {
                 } else {
                     let prev = self.saved.monitors.clone();
                     self.s.monitors = cfgs;
-                    if self.commit_monitors_only() {
-                        self.apply_display(prev);
-                    }
+                    // nada de gravar antes: `apply_display` aplica, confere e só o Enter da confirmação persiste
+                    self.apply_display(prev);
                 }
             }
             KeyCode::Char('a') if self.is_monitors() => {
                 let prev = self.saved.monitors.clone();
-                if self.commit_monitors_only() {
-                    self.apply_display(prev);
-                }
+                self.apply_display(prev);
             }
             KeyCode::Char('r') => self.reset(),
             KeyCode::Char('s') => self.save_apply(),

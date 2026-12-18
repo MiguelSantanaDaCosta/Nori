@@ -445,6 +445,8 @@ enum DisplayCmd {
     Consolidate,
     /// liga agora os monitores conectados que estão desligados (o que o vigia faz ao plugar), pela política `display.on_connect`
     Auto,
+    /// (interno) repoe as telas depois do prazo de confirmacao; usa o token para nao desfazer um layout novo
+    ConfirmWatch { token: String },
     Boot,
 }
 
@@ -528,19 +530,24 @@ enum FontsCmd {
 enum KeysCmd {
     List,
     /// serp keys set terminal "super + Return"
-    Set { id: String, key: String },
+    Set {
+        id: String,
+        key: String,
+        /// aceita a combinação mesmo que outra ação use a mesma (as duas ficam; a última a ser carregada pelo sxhkd vence)
+        #[arg(long)]
+        force: bool,
+        /// em caso de conflito, troca as combinações das duas ações (uma operação só)
+        #[arg(long)]
+        swap: bool,
+    },
     Reset { id: String },
 }
 
 fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
     use display as d;
     let set_and_apply = |s: &mut Settings, cfgs: Vec<config::MonitorCfg>| -> Result<()> {
-        if cfgs.is_empty() {
-            bail!("nenhum monitor conectado");
-        }
-        s.monitors = cfgs;
-        s.save()?;
-        let line = d::apply(s, false)?.unwrap_or_default();
+        // aplica, confere a tela real e SÓ ENTÃO grava (recusa do xrandr = settings.toml intacto)
+        let line = d::commit(s, cfgs)?;
         println!("{line}");
         std::thread::sleep(std::time::Duration::from_millis(800));
         d::refresh_session(s);
@@ -574,15 +581,21 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
         DisplayCmd::Extend => set_and_apply(s, d::preset_extend(&d::query()?))?,
         DisplayCmd::External => set_and_apply(s, d::preset_external(&d::query()?))?,
         DisplayCmd::Internal => set_and_apply(s, d::preset_internal(&d::query()?))?,
-        DisplayCmd::Only { name } => set_and_apply(s, d::preset_only(&d::query()?, &name))?,
+        DisplayCmd::Only { name } => {
+            let outs = d::query()?;
+            if !d::connected(&outs).iter().any(|o| o.name == name) {
+                let avail: Vec<String> = d::connected(&outs).iter().map(|o| o.name.clone()).collect();
+                bail!("a saída «{name}» não está conectada (disponíveis: {}); nada foi alterado", avail.join(", "));
+            }
+            set_and_apply(s, d::preset_only(&outs, &name))?
+        }
         DisplayCmd::Set { name, field, value } => {
-            if s.monitors.is_empty() {
-                s.monitors = d::preset_extend(&d::query()?);
+            // trabalha numa CÓPIA da lista: só vira configuração depois de aplicada e conferida
+            let mut cand = if s.monitors.is_empty() { d::preset_extend(&d::query()?) } else { s.monitors.clone() };
+            if !cand.iter().any(|m| m.name == name) {
+                cand.push(config::MonitorCfg { name: name.clone(), ..Default::default() });
             }
-            if !s.monitors.iter().any(|m| m.name == name) {
-                s.monitors.push(config::MonitorCfg { name: name.clone(), ..Default::default() });
-            }
-            let m = s.monitors.iter_mut().find(|m| m.name == name).unwrap();
+            let m = cand.iter_mut().find(|m| m.name == name).unwrap();
             match field.as_str() {
                 "enabled" => m.enabled = value.parse()?,
                 "primary" => m.primary = value.parse()?,
@@ -594,12 +607,11 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
                 _ => bail!("campo desconhecido: {field} (enabled primary mode rate scale rotate position)"),
             }
             if field == "primary" && m.primary {
-                for o in s.monitors.iter_mut().filter(|o| o.name != name) {
+                for o in cand.iter_mut().filter(|o| o.name != name) {
                     o.primary = false;
                 }
             }
-            s.save()?;
-            let line = d::apply(s, false)?.unwrap_or_default();
+            let line = d::commit(s, cand)?;
             println!("{line}");
             std::thread::sleep(std::time::Duration::from_millis(800));
             d::refresh_session(s);
@@ -611,6 +623,7 @@ fn display_cmd(cmd: DisplayCmd, s: &mut Settings) -> Result<()> {
             Some(line) => println!("{line}"),
             None => println!("nada a fazer: todos os monitores conectados já estão ligados"),
         },
+        DisplayCmd::ConfirmWatch { token } => d::confirm_watch(&token)?,
         DisplayCmd::Boot => {
             // no login: aplica o layout salvo (o X volta ao padrão a cada sessão) e inicia o vigia
             if let Err(e) = d::apply(s, false) {
@@ -819,12 +832,33 @@ fn main() -> Result<()> {
                     println!("{mark} {:<14} {:<34} {}", b.id, k, b.desc);
                 }
             }
-            KeysCmd::Set { id, key } => {
+            KeysCmd::Set { id, key, force, swap } => {
                 if !keybinds::BINDS.iter().any(|b| b.id == id) {
                     bail!("atalho desconhecido: {id} (veja `serp keys list`)");
                 }
                 let key = keybinds::validate_combo(&key).map(|_| key.clone()).map_err(|e| anyhow::anyhow!("combinação recusada: {e}"))?;
-                s.keybinds.insert(id.clone(), key);
+                let before = s.clone();
+                s.keybinds.insert(id.clone(), key.clone());
+                let conf = keybinds::conflicts_detail(&s, &id);
+                if !conf.is_empty() && !force {
+                    let lista: Vec<String> = conf.iter().map(|c| format!("  - {} ({}) usa «{}»", c.desc, c.id, c.combo)).collect();
+                    if swap && conf.len() == 1 {
+                        let other = conf[0].id.clone();
+                        let ob = keybinds::BINDS.iter().find(|b| b.id == other).unwrap();
+                        if keybinds::normalize(keybinds::key_of(&before, ob)) != keybinds::normalize(&key) {
+                            bail!("--swap troca as duas ações: «{key}» precisa ser a combinação que «{}» usa hoje ({}); senão use sem --swap ou --force. Nada foi alterado", ob.desc, keybinds::key_of(&before, ob));
+                        }
+                        let mut t = before.clone();
+                        keybinds::swap(&mut t, &id, &other).map_err(|e| anyhow::anyhow!("não deu para trocar: {e}; nada foi alterado"))?;
+                        let b = keybinds::BINDS.iter().find(|b| b.id == id).unwrap();
+                        if keybinds::normalize(keybinds::key_of(&t, b)) != keybinds::normalize(&key) {
+                            bail!("a troca não deixaria «{key}» em {}; nada foi alterado", b.desc);
+                        }
+                        s = t;
+                    } else {
+                        bail!("a combinação colide com:\n{}\nnada foi alterado. Use outra combinação, `--swap` (troca as duas ações) ou `--force` (mantém as duas).", lista.join("\n"));
+                    }
+                }
                 for c in keybinds::conflicts_detail(&s, &id) {
                     eprintln!("aviso: {} usa a mesma combinação ({}): «{}» ({})", c.id, c.combo, c.desc, c.id);
                 }

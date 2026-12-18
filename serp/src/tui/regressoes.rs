@@ -23,6 +23,7 @@ pub fn app(tag: &str) -> (Env, App) {
         std::env::set_var("HOME", dir.join("home"));
         std::env::set_var("SERP_NO_RELOAD", "1");
         std::env::set_var("SERP_NO_THEMES", "1");
+        std::env::set_var("SERP_NO_WATCHDOG", "1");
         std::env::remove_var("DISPLAY");
         std::env::remove_var("WAYLAND_DISPLAY");
         std::env::remove_var("DBUS_SESSION_BUS_ADDRESS");
@@ -153,7 +154,7 @@ fn wq_espera_a_confirmacao_de_tela_antes_de_sair() {
     a.mode = Mode::Browse;
     // simula o que save_apply faz quando a tela mudou: abre a confirmação
     a.save_apply();
-    a.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert: vec![] };
+    a.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert: vec![], token: String::new() };
     a.quit_if_saved();
     assert!(!a.quit && a.quit_after, "espera a confirmação");
     press(&mut a, 's');
@@ -161,22 +162,34 @@ fn wq_espera_a_confirmacao_de_tela_antes_de_sair() {
 }
 
 #[test]
-fn reverter_tela_nao_grava_as_outras_edicoes() {
+fn cancelar_tela_nao_grava_nada_e_preserva_o_rascunho() {
     let (env, mut a) = app("revtela");
     cmd(&mut a, "set bar.position top"); // edição que NÃO foi salva
+    let antes = disk(&env);
     a.s.monitors = vec![MonitorCfg { name: "HDMI-A-0".into(), ..MonitorCfg::default() }];
-    assert!(a.commit_monitors_only(), "{:?}", status(&a));
-    let on_disk = |env: &Env| toml::from_str::<Settings>(&disk(env)).unwrap();
-    let d = on_disk(&env);
-    assert_eq!(d.monitors.len(), 1, "os monitores foram para o disco");
-    assert_ne!(d.bar.position, "top", "só os monitores: a outra edição NÃO foi junto");
-    a.revert_display(vec![]);
-    let d = on_disk(&env);
-    assert!(d.monitors.is_empty(), "a tela voltou ao último estado confirmado");
-    assert_ne!(d.bar.position, "top", "a reversão NÃO gravou a outra edição");
-    assert_eq!(a.s.bar.position, "top", "a edição segue no rascunho");
-    assert!(a.s.monitors.is_empty());
+    // cancelar a confirmação: nada foi persistido antes, então o disco continua byte a byte igual
+    a.revert_display(vec![], "");
+    assert_eq!(disk(&env), antes, "cancelar não pode gravar nem os monitores nem o resto");
+    assert_eq!(a.s.bar.position, "top", "a outra edição segue no rascunho");
+    assert!(a.s.monitors.is_empty(), "os monitores voltam ao último estado confirmado");
     assert!(status(&a).0.contains("tela"), "{:?}", status(&a));
+}
+
+#[test]
+fn confirmar_so_grava_os_monitores_depois_do_enter() {
+    let (env, mut a) = app("conftela");
+    cmd(&mut a, "set bar.position top");
+    a.saved.monitors = a.s.monitors.clone();
+    a.s.monitors = vec![MonitorCfg { name: "HDMI-A-0".into(), ..MonitorCfg::default() }];
+    let antes = disk(&env);
+    // enquanto não confirma, o disco não mudou
+    assert_eq!(disk(&env), antes);
+    a.mode = Mode::DisplayConfirm { deadline: Instant::now() + Duration::from_secs(15), revert: vec![], token: String::new() };
+    press(&mut a, 's');
+    let d: Settings = toml::from_str(&disk(&env)).unwrap();
+    assert_eq!(d.monitors.len(), 1, "o Enter/confirmação persiste só a mudança de monitores");
+    assert_ne!(d.bar.position, "top", "o resto do rascunho não vai junto");
+    assert_eq!(a.saved.monitors.len(), 1);
 }
 
 #[test]

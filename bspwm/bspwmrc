@@ -27,8 +27,9 @@ mons=()
 [ -n "$primary" ] && bspc query -M --names | grep -qx "$primary" && mons+=("$primary")
 for m in $(bspc query -M --names); do [ "$m" = "$primary" ] || mons+=("$m"); done
 ws_mode="$("$SERP/bin/serp" get display.workspaces 2>/dev/null)"
-if [ "$ws_mode" = split ] && [ "${#mons[@]}" -gt 1 ]; then
-  # divide os 10 workspaces entre os monitores (1-5 / 6-10…); numeração global
+if [ "$ws_mode" = split ] && [ "${#mons[@]}" -gt 1 ] && [ "${#mons[@]}" -le 10 ]; then
+  # divide os 10 workspaces entre os monitores (1-5 / 6-10…); numeração global.
+  # com mais de 10 telas não há workspace numerado para cada uma: cai no fallback abaixo (nome do monitor)
   n=${#mons[@]}; per=$((10 / n)); extra=$((10 % n)); next=1
   for m in "${mons[@]}"; do
     cnt=$per; [ "$extra" -gt 0 ] && { cnt=$((cnt + 1)); extra=$((extra - 1)); }
