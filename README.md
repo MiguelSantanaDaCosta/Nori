@@ -261,6 +261,8 @@ diferenças ou sobrescrever), faz backup conferido e publica arquivo por arquivo
 rascunho e o wallpaper pendente ficam e a mensagem diz a etapa e o caminho. "Salvo e aplicado", "Salvo, mas a recarga falhou" (`:w` repete só a recarga) e
 "NÃO salvo" são mensagens diferentes. Detalhes: [manual 02b §3.5](docs/manual/02b-serp-tui.md).
 
+**Monitores derivados do hardware.** O plano sai das saídas detectadas: cada saída só recebe um modo e uma taxa que **ela** anuncia (59,94 e 60 Hz são diferentes; sem modos não há 1920×1080 inventado), relações são resolvidas por dependência em qualquer ordem de enumeração, e aplicar é conferido: se o `xrandr` recusar ou o resultado não bater, as telas voltam ao estado anterior e o `settings.toml` fica intacto. Na TUI, confirmar em 15 s é o que grava os monitores; um vigia próprio devolve as telas no prazo mesmo se a janela for fechada.
+
 **Atalhos sem erro.** Na aba *Atalhos* a captura é em um passo (`1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla fecha o atalho); letra solta é recusada em
 todos os caminhos (diálogo, digitação manual, `serp keys set`, `:set`); combinações são comparadas como **conjunto** de modificadores (`ctrl + super + c` =
 `super + ctrl + c`, `super + 5` colide com `super + {1-9,0}`); numa colisão você escolhe outra tecla, **troca as duas** ou cancela; a busca (`/`) aceita

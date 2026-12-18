@@ -110,7 +110,7 @@ Convenções: `[x]` opcional, `<x>` obrigatório. Subcomandos marcados como *(in
 | `serp get <caminho>` | Lê um valor (`serp get bar.opacity`). Seções inteiras saem como JSON (`serp get bar.modules`). Erro `campo desconhecido` se não existir. |
 | `serp set <caminho> <valor> [--no-apply]` | Altera, salva e (por padrão) aplica. Valida lista e faixa quando o campo está no schema. |
 | `serp preset list \| load <nome> [--full] \| save <nome> [--all] \| delete <nome> [--full]` | Presets de visual e perfis completos. Detalhes em [03-configuracao.md](03-configuracao.md#7-presets-de-visual-e-perfis-completos). |
-| `serp keys list \| set <id> "<combinação>" \| reset <id>` | Atalhos do sxhkd. `list` marca com `*` os que você alterou. `set` usa a **mesma validação** do configurador: recusa letra solta (sem Super/Ctrl/Alt; valem sozinhas só F1–F24, `XF86…` e `Print`), compara modificadores como conjunto e avisa, com a ação e o id, quando a combinação colide com outra. |
+| `serp keys list \| set <id> "<combinação>" \| reset <id>` | Atalhos do sxhkd. `list` marca com `*` os que você alterou. `set` usa a **mesma validação** do configurador: recusa letra solta (sem Super/Ctrl/Alt; valem sozinhas só F1–F24, `XF86…` e `Print`), compara modificadores como conjunto. Se a combinação **colide** com outra ação, nada é alterado e o comando lista as ações afetadas e as saídas: `--swap` (troca as duas ações de uma vez; só vale se o pedido for a combinação que a outra ação usa hoje) ou `--force` (mantém as duas; lembre que no sxhkdrc a última carregada vence). |
 | `serp backup list \| restore <N>` | Backups automáticos do `settings.toml` (1 = mais recente). |
 | `serp hooks list \| run <evento>` | Ganchos do usuário. |
 | `serp export <arquivo.tar.gz>` / `serp import <arquivo>` | Leva `settings.toml`, `hooks/` e `presets/` para outra máquina. `import` valida os caminhos do pacote, guarda backup e roda `apply`. |
@@ -198,10 +198,11 @@ serp mode bateria
 | Comando | Função |
 |---|---|
 | `serp display list` | Saídas detectadas (xrandr) e a configuração salva em `[[monitors]]`. |
-| `serp display apply [--dry-run]` | Aplica o layout salvo; `--dry-run` só imprime o comando do xrandr. |
-| `serp display mirror \| extend \| external \| internal` | Presets de layout; salvam em `[[monitors]]` e aplicam. |
-| `serp display only <SAÍDA>` | Só a saída indicada. |
-| `serp display set <SAÍDA> <campo> <valor>` | Campos: `enabled primary mode rate scale rotate position`. Ex.: `serp display set HDMI-A-0 scale 150`. |
+| `serp display apply [--dry-run]` | Valida o plano contra as saídas reais (modo e taxa anunciados por cada uma, relações sem ciclos/autorreferência, saída com modos), aplica, **reconsulta** e confere posição/tamanho; se o xrandr recusar ou o resultado não bater, devolve as telas ao estado anterior e sai com erro. `--dry-run` e `SERP_DISPLAY_DRY=1` só imprimem o comando: não chamam o xrandr nem travam. |
+| `serp display mirror \| extend \| external \| internal` | Presets de layout; aplicam e só **depois** de o xrandr aceitar gravam em `[[monitors]]`. Recusa ou sem saída conectada: erro e `settings.toml` intacto. |
+| `serp display only <SAÍDA>` | Só a saída indicada, que precisa estar **conectada** (senão erro lista as disponíveis antes de qualquer gravação). |
+| `serp display set <SAÍDA> <campo> <valor>` | Campos: `enabled primary mode rate scale rotate position`. Trabalha numa cópia: aplica e confere **antes** de gravar. Ex.: `serp display set HDMI-A-0 scale 150`. |
+| `serp display confirm-watch <token>` | *(oculto, interno)* vigia de confirmação da TUI: no prazo, devolve as telas do snapshot se o token ainda for o atual. |
 | `serp display menu` | Menu rápido em rofi (Super+Shift+P). |
 | `serp display watch` / `boot` | *(automático)* vigia hotplug / aplica no login. |
 | `serp ws goto <1-10> \| next \| prev [--move] [--drop-late]` | Troca de workspace com animação. `--move` leva a janela em foco; `--drop-late` descarta o excesso da roda do mouse. Só é usado nos atalhos se o deslize estiver ligado (veja `render_sxhkdrc`). |

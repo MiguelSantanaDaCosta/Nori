@@ -210,9 +210,11 @@ Há três estados separados: o **rascunho** (`App.s`, o que você edita), o **ú
 9. relê a paleta (`load_palette`); se os monitores mudaram, passa pelo fluxo de confirmação de tela (`apply_display` → `Mode::DisplayConfirm`, 15 s).
 
 Salvar de novo sem mudanças não regrava, não faz backup e não recarrega ("Nada a salvar"). Os atalhos de monitor (`m e x i a` na aba Monitores)
-gravam **só** a mudança de monitor; cancelar ou expirar a confirmação de tela reverte **só a tela** (o disco volta ao último estado confirmado, as
-outras edições continuam no rascunho) e confere o resultado real no `xrandr`. `:wq` espera a conclusão e a confirmação de tela antes de sair e
-**não sai** se algo falhou.
+**não gravam nada antes**: aplicam e conferem pelos mesmos `display::apply`/`mismatches` da CLI e abrem a confirmação de 15 s; **Enter/s** persiste
+só os monitores (o resto do rascunho continua sem salvar), **Esc/n** ou o prazo revertem só a tela e o disco nunca chegou a mudar. Se a gravação
+falhar na confirmação, a tela volta ao estado anterior. Um `:w` com monitores alterados grava primeiro as outras edições com os monitores antigos e
+só persiste os monitores ao confirmar a tela. O vigia independente (`display::start_confirm`) continua a contagem mesmo se a TUI for fechada ou morta,
+e um temporizador antigo não desfaz um layout novo (token). `:wq` espera a conclusão e a confirmação de tela antes de sair e **não sai** se algo falhou.
 
 ### 3.5b Revisar e desfazer
 

@@ -322,6 +322,8 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 | Instalador reversível (HOME descartável) | `tests/installer.sh` |
 | Regressões do instalador: falha de backup, links, remoção byte a byte, trava, diário | `tests/installer_regressoes.sh` |
 | Salvamento recuperável (`txn.rs`), configurador (`tui/regressoes.rs`, com `TestBackend` do Ratatui), atalhos (`keybinds.rs`), histórico/`:diff`/`:check` (`edits.rs`), central sem X11 (`ccstate.rs`, `controlcenter.rs`) | `cargo test` (todos com HOME/`SERP_DIR` descartáveis e sem `DISPLAY`) |
+| Topologias de monitores (texto de `xrandr` simulado): taxa por saída/modo, 59,94 × 60, modo físico no snapshot, relações por dependência em todas as permutações de 3 telas, autorreferência/ciclo/ausente, `auto_configure` com 1 e 8 telas, zero saídas, zoom 150 % + vertical | `cargo test display::topologias` |
+| CLI com `xrandr` falso no PATH: recusa não grava o TOML, `only` inexistente, `keys set` letra solta/conflito/`--force`/`--swap`, vigia de confirmação (token antigo × prazo vencido), `--dry-run` sem efeito | `cargo test --test display_cli` (em `serp/tests/display_cli.rs`) |
 | Medição da central num X privado com ferramentas simuladas (tempo até a janela, Esc, processos ociosos/arraste, sobras após 20 ciclos). **Dados simulados, não hardware.** Precisa de Xvnc, xdotool, bc | `tests/central_medicao.sh /caminho/do/serp [rótulo]` |
 | Atualização que preserva edições, `--restore-changes`, `--make-patch`, menu de texto | `tests/update.sh` |
 | Regressões do atualizador: divergência sem perder edições, código de saída/recompilação, binários, renomeações, `--plan`/`--dry-run`, cache | `tests/update_regressoes.sh` |

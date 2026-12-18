@@ -653,6 +653,8 @@ Struct `MonitorCfg` (uma por saída do xrandr):
 
 Pela CLI: `serp display set HDMI-A-0 scale 150`, `serp display mirror`, etc. (veja [02-serp-cli.md](02-serp-cli.md)). Lista vazia (`monitors = []`) = "não mexer nos monitores".
 
+**Validação:** `mode` precisa ser anunciado **pela saída** (qualquer proporção, inclusive ultrawide/retrato); `rate` só é usada se constar nas taxas anunciadas para aquele modo daquela saída (59,94 ≠ 60; `0` = automática do driver) e um valor não anunciado é recusado com a lista das taxas disponíveis. `position` aceita as relações da tabela, resolvidas por dependência e em qualquer ordem de enumeração; `same-as` cobre a área da saída referenciada (`--scale-from`) quando a resolução difere. Saída configurada que sumiu não é apagada daqui: só fica pendente até voltar (e não impede salvar as outras).
+
 ### 6.4 `[keybinds]` — veja §11.
 
 ### 6.5 Campo sem entrada no schema
