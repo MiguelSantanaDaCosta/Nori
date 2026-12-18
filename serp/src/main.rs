@@ -7,6 +7,7 @@ mod fetch;
 mod logo_mask;
 mod logos;
 mod clippick;
+mod ccstate;
 mod controlcenter;
 mod clip;
 mod config;
