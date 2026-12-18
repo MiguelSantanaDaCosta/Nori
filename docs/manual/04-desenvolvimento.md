@@ -321,6 +321,8 @@ O instalador trabalha com **famílias** (`arch`, `debian`, `fedora`, `unknown`).
 | Unitários (187) | `cargo test --manifest-path serp/Cargo.toml --locked` (debug e `--release`) |
 | Instalador reversível (HOME descartável) | `tests/installer.sh` |
 | Regressões do instalador: falha de backup, links, remoção byte a byte, trava, diário | `tests/installer_regressoes.sh` |
+| Salvamento recuperável (`txn.rs`), configurador (`tui/regressoes.rs`, com `TestBackend` do Ratatui), atalhos (`keybinds.rs`), histórico/`:diff`/`:check` (`edits.rs`), central sem X11 (`ccstate.rs`, `controlcenter.rs`) | `cargo test` (todos com HOME/`SERP_DIR` descartáveis e sem `DISPLAY`) |
+| Medição da central num X privado com ferramentas simuladas (tempo até a janela, Esc, processos ociosos/arraste, sobras após 20 ciclos). **Dados simulados, não hardware.** Precisa de Xvnc, xdotool, bc | `tests/central_medicao.sh /caminho/do/serp [rótulo]` |
 | Atualização que preserva edições, `--restore-changes`, `--make-patch`, menu de texto | `tests/update.sh` |
 | Regressões do atualizador: divergência sem perder edições, código de saída/recompilação, binários, renomeações, `--plan`/`--dry-run`, cache | `tests/update_regressoes.sh` |
 | `serp audio` contra `wpctl`/`pactl` falsos (sem processos sobrando) | `tests/audio_cli.sh` |

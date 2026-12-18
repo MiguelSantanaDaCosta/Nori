@@ -401,6 +401,13 @@ Observações:
 | `media.width` | Largura | inteiro | `540` | 420–1000 (passo 10) px |  | Largura do painel que abre ao clicar no título da faixa (player + equalizador) |
 | `media.height` | Altura | inteiro | `612` | 540–900 (passo 10) px |  | Altura total. A capa e os faders do equalizador crescem ou encolhem juntos para preencher |
 
+### 5.13b Aba «Central de controle»
+
+| Chave | Rótulo na aba | Tipo | Padrão | Faixa / valores | Requer | Descrição |
+|---|---|---|---|---|---|---|
+| `central.cards` | Cartões (ordem e visibilidade) | texto | `wifi,bluetooth,dnd,caffeine,night,power` | ids separados por vírgula |  | Ordem em que os cartões aparecem; o que não estiver na lista fica escondido. Id desconhecido ou repetido é erro de validação. **Não** é `sounds.control_center` (o som de abrir) |
+| `central.compact` | Modo compacto | bool | `false` | true/false |  | Cartões, deslizadores e linhas de notificação mais baixos (cabe mais em 768p) |
+
 ### 5.14 Aba «Visão geral»
 
 | Chave | Rótulo na aba | Tipo | Padrão | Faixa / valores | Requer | Descrição |
@@ -818,6 +825,8 @@ O registro de atalhos é a constante **`BINDS`** em `serp/src/keybinds.rs` (stru
 - No comando, `{terminal}`, `{files}` e `{browser}` são substituídos por `terminal.command`, `apps.file_manager`, `apps.browser`.
 - Sobrescritas do usuário ficam em `[keybinds]` (`id = "combinação"`), **só as que você mudou**.
 - Atalhos cujo `key` contém `{a,b}` (`is_pattern`) só permitem trocar o modificador.
+- **Validação única** (`keybinds::validate_combo`), usada pelo diálogo da TUI, pela digitação manual, por `serp keys set`, por `serp set keybinds.ID …` e por `Settings::validate`: letra solta (sem Super/Ctrl/Alt) é recusada; valem sozinhas só `F1`–`F24`, teclas multimídia `XF86…`, `Print` e poucas de sistema; id desconhecido é erro; um padrão `{a,b}` exige as chaves.
+- **Comparação**: modificadores são um **conjunto** (`ctrl + super + c` = `super + ctrl + c`, apelidos `mod4`/`mod1`/`control`), a tecla final é preservada, `{1-9,0}` é expandido (limite de 128 combinações por linha) e `super + 5` colide com `super + {1-9,0}`. Sintaxe que o Nori não analisa (acordes `a ; b`, `:`) é sinalizada em `:check` e fica fora da detecção de colisões.
 - Com deslize de workspace ligado e picom oficial, `ws_goto/ws_prev/ws_next/ws_wheel/ws_send_wheel` passam a chamar `serp ws …` (`render_sxhkdrc`).
 
 ```bash

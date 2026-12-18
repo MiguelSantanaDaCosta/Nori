@@ -85,10 +85,11 @@ Rótulos de energia (`profile_label`): `power-saver` = Economia, `balanced` = Eq
 |------|--------|
 | `St` | instantâneo do estado do sistema: `wifi`, `ssid`, `bt`, `bt_dev`, `dnd`, `caf`, `night`, `night_manual: Option<bool>`, `prof`, `profs`, `vol`, `mute`, `bright: Option<f64>`, `apps: Vec<AppVol>`, `media: Option<Media>`, `notifs: Vec<Notif>` |
 | `AppVol`, `Notif`, `Media` | linhas de apps, notificações e faixa atual |
-| `Sl` | qual deslizador: `Master`, `Bright`, `App(i)` |
-| `Hit` | o que existe sob o mouse: `Tile(i)`, `Slider(Sl)`, `Mute`, `Prev`, `Play`, `Next`, `NotifRm(i)`, `NotifClear`, `MediaOpen` |
-| `Lay` | geometria calculada por `lay(st, slots, nslots)`: `notif_head`, `notif_rows`, `tiles`, `sliders`, `apps_header`, `h` (altura total) |
-| `App` | janela X11, superfície cairo (`frame`), paleta (`Pal`), estado `st`, canal `rx`/`tx`, `drag`, `hover`, `dirty`, `quit` |
+| `Sl` | qual deslizador: `Master`, `Bright`, `App(id do fluxo)` (identidade estável, não posição) |
+| `Tile` | cartão por **id**: `Wifi`, `Bt`, `Dnd`, `Caf`, `Night`, `Power` (`Opts` = ordem/visibilidade/compacto vindos de `[central]`) |
+| `Hit` | o que existe sob o mouse/foco: `Tile(Tile)`, `Slider(Sl)`, `Mute`, `Prev`, `Play`, `Next`, `NotifRm(i)`, `NotifClear`, `MediaOpen` |
+| `Lay` | geometria calculada por `lay(st, slots, nslots, &Opts)`: `notif_head`, `notif_rows`, `notif_h`, `tiles: Vec<(Tile, rect)>`, `sliders`, `apps_header`, `h`. A mesma geometria serve ao desenho, ao foco, ao clique e à rolagem |
+| `App` | janela X11, superfície cairo (`frame`), paleta (`Pal`), `Model` (estado + saúde de cada provedor), `Hub`, `Executor`, `rx`/`tx`, `drag`, `hover`, `focus`, `toast`, `dirty`, `quit` |
 
 ### 3.2 Layout (`struct Lay`, função `lay`)
 
@@ -110,31 +111,36 @@ h = y + PAD - 12
 - se um app some, `lay` recalcula as posições (as linhas de notificação sobem), sobrando área vazia no fim;
 - no máximo 4 notificações são visíveis, mas `parse_history` guarda até 20 e o cabeçalho mostra o total (`Notificações · N`).
 
-### 3.3 Leitura do estado (`read_state`)
+### 3.3 Estado, provedores e ações (`ccstate.rs`, sem X11)
 
-`read_state()` executa os comandos abaixo em sequência (cada um via `out()`, que descarta stderr e devolve stdout vazio se o programa não existir):
+A janela **não consulta nada antes de aparecer**: o primeiro quadro é a estrutura com "Carregando…" nos cartões (`Health::Loading`) e só depois
+cada provedor responde por conta própria. A lógica fica em `ccstate.rs`, que não depende de X11 e por isso é testada com backends simulados.
 
-| Campo | Comando / fonte | Parser |
-|-------|-----------------|--------|
-| `wifi` | `nmcli radio wifi` (== `enabled`) | — |
-| `ssid` | `nmcli -t -f active,ssid dev wifi` (linha começando com `yes:`) | — |
-| `bt` | `bluetoothctl show` contém `Powered: yes` | — |
-| `bt_dev` | `bluetoothctl devices Connected` (1º dispositivo, 3º campo) | — |
-| `dnd` | `dunstctl is-paused` == `true` | — |
-| `notifs` | `dunstctl history` | `parse_history` |
-| `caf` | `notif::caffeine_on()` (lê `~/.local/state/bspwm-serp/caffeine` e confere `/proc/PID/cmdline`) | — |
-| `night`, `night_manual` | `night::is_on(&cfg)`, `night::manual()` | — |
-| `prof`, `profs` | `powerprofilesctl get` / `list` | filtra `power-saver`, `balanced`, `performance` |
-| `vol`, `mute` | `wpctl get-volume @DEFAULT_AUDIO_SINK@` | `parse_wpctl` |
-| `bright` | `brightnessctl -m` | `parse_brightness` (4º campo, `50%` → `0.5`) |
-| `apps` | `pactl -f json list sink-inputs` | `parse_sink_inputs` (deduplica por nome; volume = `value / 65536`) |
-| `media` | `playerctl metadata --format "{{status}}␟{{artist}}␟{{title}}␟{{mpris:artUrl}}"` | só vale se `Playing`/`Paused` e título não vazio |
+| Peça | Função |
+|---|---|
+| `Backend` / `run_bounded` | todo comando externo roda com **prazo** (consulta 2,5 s, ação 4 s) e **limite de saída** (256 KB). Estourou o prazo: o processo é morto **e recolhido**. Status ≠ 0 vira erro; programa ausente vira `Missing` |
+| `Prov` | os provedores, separados: Wi-Fi, Bluetooth, áudio, brilho, energia, mídia, notificações, luz noturna, caffeine. Um serviço lento ou ausente **só afeta o seu cartão** |
+| `Data` / `ProvErr` | resposta tipada de um provedor (ou `Missing(ferramenta)` / `Failed(motivo)`) |
+| `Health` | `Loading`, `Ready`, `Unavailable("«x» não está instalado")`, `Error(motivo)`; aparece no cartão ("Carregando…", "Indisponível", "… · sem resposta") |
+| `Hub` | dispara a consulta de cada provedor numa thread e devolve `Update { prov, generation, res }`. O ciclo de 2,5 s **pula** quem ainda está respondendo (serviço travado não acumula threads). Depois de uma ação, `refresh_after` consulta só o provedor afetado |
+| `Model` | aplica as respostas: **descarta a que chegou atrasada** (geração menor que a já aplicada), mantém o último valor bom quando há erro e **segura o controle em uso** |
+| `Executor` | até 3 ações ao mesmo tempo; valores de deslizador são **coalescidos por alvo** (vale o último); ações discretas (mudo, alternar Wi-Fi…) vão **em ordem** e nunca são descartadas; fila limitada a 64 (cheia = recusa e avisa); ao fechar, o valor final pendente ainda é entregue |
 
-Notas:
+Controle em uso: ao arrastar (ou depois de clicar num cartão, até o comando terminar) o valor local vale e as respostas dos provedores não o
+sobrescrevem; **os demais controles continuam recebendo atualizações**. Se o comando falha, a indicação otimista volta ao último valor
+confirmado e um aviso aparece no rodapé da janela. Quando o comando termina com sucesso, o controle é solto e só o provedor afetado é reconsultado.
 
-- A capa vem de `cover_path`: `file://…` vira caminho local; `http…` é baixada com `curl -sL -m 4` para `~/.cache/bspwm-serp/cover-<hash>` (cache por hash da URL, sem expiração). Essa função é reutilizada pelo painel de mídia.
-- `read_state` chama `Settings::load()` a cada leitura (para `night::is_on`).
-- **Observação importante:** a *primeira* leitura (`st0`) é feita de forma **síncrona** antes de a janela existir (`run_inner`). Se um dos programas demorar (por exemplo `curl` baixando uma capa nova, até 4 s), a abertura demora junto. O "nunca trava" do comentário do módulo vale para as leituras seguintes e para as ações.
+Fontes (mesmos comandos de antes): `nmcli radio wifi` e `nmcli -t -f active,ssid dev wifi`; `bluetoothctl show` e `devices Connected`;
+`wpctl get-volume @DEFAULT_AUDIO_SINK@` + `pactl -f json list sink-inputs` (áudio e fluxos); `brightnessctl -m`; `powerprofilesctl get`/`list`;
+`playerctl metadata`; `dunstctl is-paused`/`history`; `night::is_on`/`manual`; `notif::caffeine_on`. Com `NORI_DEMO=1` todos devolvem dados de exemplo.
+
+**Aplicativos no mixer.** Cada fluxo (sink-input) é um controle próprio, identificado pelo `id` do fluxo — **não** pela posição nem pelo nome. Dois
+fluxos do mesmo aplicativo aparecem separados e numerados ("Firefox (1)", "Firefox (2)"). Se um fluxo some (ou o mesmo id vira outro aplicativo),
+a ação pendente dele é cancelada sem atingir nenhum outro.
+
+**Capa.** `Media.cover` só vale se o arquivo já existe (`file://…` ou cache `~/.cache/bspwm-serp/cover-<hash>`); a capa remota (`cover_url`) é baixada em
+segundo plano (`fetch_cover`: arquivo temporário, `--max-filesize` 5 MB, validada como imagem, `rename` para o cache) e só entra se ainda for a capa
+da música atual. O painel de mídia continua usando `cover_path` (bloqueante, em thread própria).
 
 ### 3.4 Histórico de notificações (`parse_history`)
 
@@ -170,20 +176,19 @@ Detalhes do modo noturno em [13-perfis-horario-noturno.md](13-perfis-horario-not
 
 ### 3.7 Janela, entrada e threads
 
-- Janela `override_redirect` (sem decoração, o bspwm não a gerencia), `WM_CLASS = serp-cc / SerpCC`, posição `(mx + mw − 400 − 14, my + 58)` no monitor **primário** (ou o primeiro). Não segue a posição da barra (diferente do painel de mídia e dos seletores).
-- Captura teclado (`grab_keyboard`, até 100 tentativas de 20 ms; se falhar, aborta com "não consegui capturar o teclado") e ponteiro (`grab_pointer`). Clique fora de `0..W × 0..h` fecha.
-- Teclado: apenas `Esc` (keycode 9) é tratado; não há navegação por teclas na central.
-- Mouse: botão 1 (`click`), 3 (direito: luz noturna → auto; Wi-Fi/Bluetooth → seletor), 4/5 (roda: ±0,05 no deslizador sob o cursor).
-- `hit(x, y)` testa nesta ordem: botões/área de mídia → "Limpar" → linhas de notificação → cartões → deslizadores (ícone de mudo no mestre se `x < TRACK_X0 − 6`).
-- Arrastar: `drag_to` limita o envio de comandos a um a cada **45 ms** (`last_send`); o desenho atualiza sempre; ao soltar (`finish = true`) envia o valor final e agenda releitura.
-- **Threads:**
-  1. principal: eventos X11 + desenho (laço de 10 ms);
-  2. leitor periódico: `read_state()` a cada **2500 ms**, enviando `St` por canal `mpsc`;
-  3. uma thread por ação (`act`): roda o comando e, se `refresh`, espera **450 ms** e envia um `read_state()` novo.
-  O estado recebido é descartado enquanto há arraste (`app.drag.is_some()`), para o deslizador não "pular".
-- Comandos de ação: `wpctl set-volume @DEFAULT_AUDIO_SINK@ 0.NN`, `brightnessctl -q set N%` (mínimo 1 %), `pactl set-sink-input-volume ID N%`.
-- Instância única: arquivo `$XDG_RUNTIME_DIR/serp-controlcenter.pid` (ou `/tmp/`). Na abertura, se o PID existe, `comm == "serp"` e `cmdline` contém `center`, envia `SIGTERM` e sai.
-- Desenho: cairo em `ImageSurface` RGB24; `present()` envia por `put_image` em faixas respeitando `maximum_request_bytes`.
+- Janela `override_redirect` (sem decoração, o bspwm não a gerencia), `WM_CLASS = serp-cc / SerpCC`, no monitor de `display.panel_monitor`
+  (padrão: primário), encostada à direita e **nunca antes da borda esquerda** do monitor. A altura **acompanha o conteúdo**: cresce/encolhe quando chegam ou
+  saem apps e notificações (`resize_if_needed`), até a área útil menos o que a barra reserva; o que não couber rola.
+- Captura teclado (`grab_keyboard`, até 100 tentativas de 20 ms) e ponteiro. Clique fora fecha.
+- **Teclado** (pelo mapa XKB do usuário, não por códigos fixos): `Tab`/`Shift+Tab` e `↑`/`↓` movem o **foco** (anel visível; nos cartões `↑↓` andam por linha da grade);
+  `←`/`→` ajustam o deslizador em foco em 5 % (ou movem o foco); `Enter`/`Espaço` ativam; `j`/`k`/`PageUp`/`PageDown`/`Home`/`End` rolam; `Esc` fecha.
+  O foco rola a região para ficar visível, e a última ação é alcançável por teclado e por mouse.
+- Mouse: botão 1 (`click`), 3 (direito: luz noturna → auto; Wi-Fi/Bluetooth → seletor), 4/5 (roda: ±5 % no deslizador sob o cursor, senão rola).
+- `hit(x, y)` testa: botões/área de mídia → "Limpar" → linhas de notificação → cartões (por **id**) → deslizadores (ícone de mudo no mestre).
+- **Threads** (todas com o nome `nori-cc`): a principal (eventos X11 + desenho, laço de 10 ms); uma por consulta de provedor (curtas, com prazo); até 3 do executor;
+  a da capa. Fechar o painel desenha a janela sumir primeiro, para de aceitar trabalho, entrega o valor final pendente (até 1,5 s) e encerra.
+- Instância única: `$XDG_RUNTIME_DIR/serp-controlcenter.pid`.
+- Desenho: cairo em `ImageSurface` RGB24; `present()` envia por `put_image` em faixas.
 
 ## 4. Arquivos, estado e cache
 
@@ -198,12 +203,21 @@ Detalhes do modo noturno em [13-perfis-horario-noturno.md](13-perfis-horario-not
 
 ## 5. Configuração e personalização
 
-Não há campos próprios no `settings.toml`. O que influencia a central:
+Seção opcional **`[central]`** (aba *Central de controle* do configurador). Não confundir com `sounds.control_center` (o som de abrir):
+
+| Campo | Padrão | Efeito |
+|---|---|---|
+| `central.cards` | `wifi,bluetooth,dnd,caffeine,night,power` | ids dos cartões, **na ordem em que aparecem**; o que não estiver na lista fica **escondido**. Id desconhecido ou repetido é erro de validação |
+| `central.compact` | `false` | cartões, deslizadores e linhas de notificação mais baixos (cabe mais em 768p) |
+
+O cartão é identificado pelo **id**, não pela posição: depois de mover o Wi-Fi, ele continua controlando o Wi-Fi (`Tile`, `Hit::Tile(Tile)`).
+A aparência padrão não muda. Outros fatores:
 
 | Configuração | Efeito |
 |--------------|--------|
 | `fonts.ui` | fonte dos textos |
-| tema/paleta (`palette::resolve`) | cores `bg`, `surface`, `surface_hi`, `text`, `subtext`, `primary`, `on_primary`, `error` (padrões `#181825`, `#313244`, `#45475a`, `#cdd6f4`, `#a6adc8`, `#cba6f7`, `#181825`, `#f38ba8` se a chave faltar) |
+| tema/paleta (`palette::resolve`) | cores `bg`, `surface`, `surface_hi`, `text`, `subtext`, `primary`, `on_primary`, `error` |
+| `display.panel_monitor` | em qual monitor a central abre |
 | `night.*`, `schedule.night_light` | comportamento da luz noturna |
 | atalho `control_center` | em `keybinds.rs` (editável pelo serp) |
 
@@ -211,28 +225,26 @@ Não há campos próprios no `settings.toml`. O que influencia a central:
 
 ### 5.1 Como adicionar um cartão
 
-Os cartões são fixos em 6 (`for i in 0..6` em `lay`, `[...; 6]` em `draw`). Para um sétimo:
-
-1. **Estado:** acrescente um campo a `St` e preencha-o em `read_state` com um comando em segundo plano (`out(...)`).
-2. **Geometria:** em `lay`, mude `0..6` para `0..8` (a grade tem 2 colunas; 7 cartões deixam um buraco) e ajuste `y += 3.0 * TILE_H + 2.0 * GAP` para `4.0 * TILE_H + 3.0 * GAP`. O teste `layout_cresce_com_apps_e_acha_cartoes` verifica `tiles.len() == 6`: atualize-o.
-3. **Desenho:** acrescente a tupla `(ícone, nome, subtítulo, ligado)` no array `tiles` de `draw` (mude o tamanho do array).
-4. **Ação:** adicione um braço em `match i` dentro de `click` (`Hit::Tile(i)`), usando `act(&self.tx, "programa", vec![...], true)` e invertendo o campo local para resposta imediata.
-5. Se o cartão deve abrir algo com o botão direito, estenda o `match` do `ButtonPress` botão 3 em `run_inner`.
-6. `cargo test` e `cargo build --release` em `serp/`.
+1. **Identidade:** acrescente uma variante em `Tile` (`id`, `from_id`, `prov`, `control`) e o id em `config::CENTRAL_CARDS`.
+2. **Estado:** um provedor em `ccstate::Prov` + `Data` + a consulta em `query` (com prazo, via `Backend`); aplique em `Model::merge`.
+3. **Cartão:** o ícone/nome/subtítulo em `App::tile_info`; a ação em `App::activate_tile` (use `self.m.set_local_b(...)` para a resposta imediata e
+   `self.discrete(...)` para o comando: ele reverte sozinho se falhar).
+4. A grade tem 2 colunas e se ajusta ao número de cartões (`lay`). Se o cartão abre algo com o botão direito, estenda o `match` do botão 3 em `run_inner`.
+5. `cargo test` (há testes de ordem/visibilidade em `controlcenter::tests` e de modelo/executor em `ccstate::tests`).
 
 ### 5.2 Como adicionar um deslizador
 
-1. Acrescente uma variante em `Sl` e o valor em `slider_value`.
-2. Em `lay`, empurre `(Sl::Nova, y, 40.0)` em `sliders` e some a altura em `y`.
-3. Em `set_slider` e `drag_to`, trate a variante (o comando de ação e a atualização imediata do campo).
-4. Em `draw`, acrescente um braço no `match *s` do laço dos deslizadores, chamando o *closure* `slider(...)` com ícone e valor.
+1. Variante em `Sl`, em `Target`/`Control` (`ccstate.rs`, com o comando em `Target::command`) e o valor em `slider_value`/`Model::get`/`put`.
+2. Em `lay`, empurre `(Sl::Nova, y, altura)` em `sliders`.
+3. Em `draw`, um braço no `match *s` chamando o *closure* `slider(...)`.
+4. O arraste, a coalescência e o valor final já são do `Executor`; não crie threads por conta própria.
 
 ### 5.3 Como mudar tamanho e posição
 
 - Largura: constante `W` (afeta `TRACK_X1`, que depende de `W`).
 - Posição: `let (px, py) = (mx + mw - W as i32 - 14, my + 58)` em `run_inner`.
-- Máximo de apps/notificações visíveis: `clamp(2, 5)` e `clamp(1, 4)` em `run_inner`.
-- Intervalo de atualização: `Duration::from_millis(2500)` na thread leitora.
+- Máximo de apps/notificações visíveis: `min(5)` e `clamp(1, 4)` em `App::lay`.
+- Intervalo de atualização: `Duration::from_millis(2500)` no laço de `run_inner` (`hub.tick()`).
 
 ## 6. Instalação e dependências
 

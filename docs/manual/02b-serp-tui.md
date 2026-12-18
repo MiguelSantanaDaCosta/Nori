@@ -65,7 +65,8 @@ rodapé mostra `-- SEÇÕES --` ou `-- CAMPOS --`. Setas, teclas do vim e mouse 
 | `:` | **linha de comando** (veja abaixo) |
 | `gl` / `g` + `l` | lista de todas as seções (com filtro por digitação) |
 | `F1`…`F12` | pula para a seção de mesmo número |
-| `r` | volta o campo ao valor padrão |
+| `r` | volta o campo ao valor padrão (na aba Atalhos, o atalho ao padrão) |
+| `u` · `Ctrl+R` | **desfaz** · **refaz** a última operação (só na navegação; nos campos de texto as letras são do texto; `Ctrl+U` continua rolando) |
 | `p` | liga/desliga o painel de prévia |
 | `s` | **salva e aplica** (o mesmo que `:w`) |
 | `q` / `Ctrl+C` | sai (pergunta se houver alterações não salvas) |
@@ -185,17 +186,50 @@ palavras aparecem. A ordem é por relevância: acertos no **rótulo** primeiro; 
 último o texto de ajuda. Dentro de cada nível vale a ordem das abas. `Mode::Search` desenha o popup e, no `Enter`, muda `tab` e `sel[tab]`.
 Buscas vazias não listam nada.
 
-### 3.5 Salvar e aplicar
+### 3.5 Salvar e aplicar (salvamento recuperável, `txn.rs`)
 
-`save_apply` (tecla `s`):
+Há três estados separados: o **rascunho** (`App.s`, o que você edita), o **último estado confirmado** (`App.saved`) e a configuração
+**efetiva** (o plano gerado a partir do rascunho, com o perfil de desempenho e a agenda por cima). `save_apply` (`s`, `:w`, `:wq`) faz, em ordem:
 
-1. se um perfil completo com wallpaper foi carregado (`pending_wall`), aplica o wallpaper (`apply::set_wallpaper`);
-2. grava o `settings.toml` (`Settings::save`, que antes tira um backup em `backups/`; ver [03 Configuração](03-configuracao.md)) e executa
-   `apply::run(&settings, true)` (regera templates e recarrega os serviços — equivale a `serp apply`);
-3. relê a paleta gerada (`load_palette`): a cor de destaque da própria TUI vem do `generated/palette.json`, por isso a interface "muda de
-   cor" quando você troca de wallpaper;
-4. mostra "Salvo e aplicado — paleta X — recarregado: …" (ou "arquivos gerados (sem sessão bspwm ativa)" fora de uma sessão);
-5. se os monitores mudaram, passa pelo fluxo de confirmação de tela (`apply_display` → `Mode::DisplayConfirm`).
+1. **validação**: só erros NOVOS bloqueiam (um valor antigo fora da faixa não impede salvar outra coisa);
+2. **plano sem efeitos** (`apply::plan`): paleta, arquivos gerados e a lista do que mudaria; nada é gravado (a única escrita é o cache de
+   paletas do matugen, que é descartável). O wallpaper pendente entra no plano, mas só vira o atual **depois** da publicação;
+3. **trava** (`flock` em `~/.local/state/bspwm-serp/save.lock`): um salvamento por vez; a base é **revalidada** com a trava na mão;
+4. **conferência do `settings.toml`**: se ele mudou no disco desde que foi lido, **nada é gravado** e abre o diálogo *Edição externa*:
+   `r` recarrega do disco (o seu rascunho vai para `backups/rascunho-<hora>.toml`), `d` mostra as diferenças, `s` sobrescreve (a versão do disco
+   vai para o backup), `Esc` cancela;
+5. **backup conferido** do `settings.toml` (se não der para copiar e reler, não salva) e dos arquivos que serão substituídos;
+6. **publicação**: cada arquivo é gravado num temporário **na mesma pasta do destino** (permissão preservada, link simbólico válido mantido, link
+   quebrado recusado), relido e publicado com `rename`; o `settings.toml` vai por último. Cada publicação entra num registro. Não se alega
+   atomicidade entre pastas;
+7. **se algo falhar** (preparo, backup, 2ª substituição, wallpaper): o registro é desfeito em ordem inversa, **sem sobrescrever** arquivo que
+   foi editado por fora depois; o rascunho e o wallpaper pendente **ficam**, a mensagem diz a etapa e o caminho, e dá para tentar de novo. Se a
+   reversão não conseguir restaurar algo, a mensagem lista os itens e a pasta `backups/txn-*` com as cópias é mantida;
+8. só então **integrações e recarga** (`apply::finish`): sons, retratos, temas dos apps, serviços. Três resultados distintos na barra de status:
+   *Salvo e aplicado*, *Salvo, mas a recarga falhou* (o disco está certo; `:w` repete **só** a recarga) e *NÃO salvo — falha na etapa «…»*;
+9. relê a paleta (`load_palette`); se os monitores mudaram, passa pelo fluxo de confirmação de tela (`apply_display` → `Mode::DisplayConfirm`, 15 s).
+
+Salvar de novo sem mudanças não regrava, não faz backup e não recarrega ("Nada a salvar"). Os atalhos de monitor (`m e x i a` na aba Monitores)
+gravam **só** a mudança de monitor; cancelar ou expirar a confirmação de tela reverte **só a tela** (o disco volta ao último estado confirmado, as
+outras edições continuam no rascunho) e confere o resultado real no `xrandr`. `:wq` espera a conclusão e a confirmação de tela antes de sair e
+**não sai** se algo falhou.
+
+### 3.5b Revisar e desfazer
+
+Cada tecla ou clique que muda o rascunho (ou o wallpaper pendente) vira **uma** entrada do histórico (`edits.rs`; limite de **100** operações;
+uma escolha de preset, a restauração de uma seção ou a troca de dois atalhos é uma operação só; navegar, rolar e cancelar não criam entradas).
+`u` desfaz, `Ctrl+R` refaz; uma edição nova depois de desfazer limpa só a sequência de refazer. O rodapé mostra **N alteração(ões) não salva(s)**.
+
+| Comando | O que faz |
+|---|---|
+| `:diff` | lista seção · propriedade · valor anterior → novo e os arquivos que o salvamento tocaria; `x`/`Enter` desfaz **só o item** selecionado |
+| `:check` | valida tipos, faixas, dependências (campo alterado mas inativo, com o que ligar), conflitos de atalhos e programas que faltam, **sem** gravar nem executar nada |
+| `:history` · `:history N` | lista os backups do `settings.toml` com a idade; `N` compara com o rascunho antes de carregar |
+| `:restore N` | carrega o backup N (validado) **no rascunho**; só `:w` confirma e `u` desfaz |
+| `:defaults` | restaura a seção atual ao padrão, mediante confirmação; as outras seções ficam |
+| `:q` · `:q!` · `:wq` | sair (pergunta se há alterações) · descartar e sair · salvar, esperar e sair |
+
+Campos privados (chave de API, localização, autostart, hooks) aparecem como «•••» no diff e nos rótulos do histórico.
 
 ### 3.6 Prévias
 
@@ -274,7 +308,12 @@ Instalação: nenhuma etapa própria (`./install.sh` já compila o serp). Veja [
 
 - `schema.rs::nav_tests`: toda aba tem grupo e ícone; grupos em ordem; busca (rótulo, caminho, ajuda, várias palavras, limites, consulta vazia).
 - `config.rs`: testes de presets (`launcher_preset_tests`, `bar_notif_preset_tests`).
-- A interface em si não tem teste automático. Para conferir à mão num X isolado:
+- `txn.rs`: injeção de falhas em cada passo (backup, preparo, 2ª substituição, reversão, wallpaper, recarga), edição externa, link simbólico, trava.
+- `tui/regressoes.rs` (`cargo test tui::regressoes`): comandos, eventos e persistência direto no `App`, em perfis temporários, sem `DISPLAY`
+  (obstáculo em `generated/`, edição externa, `:wq`, reversão de tela sem gravar o resto, atalhos, busca, histórico, `:diff`, `:check`, `:history`).
+  Não medem o desenho das telas.
+- `keybinds.rs`/`edits.rs`: análise de combinações (ordem dos modificadores, `{1-9,0}`, limite de expansão, sintaxe avançada), busca, troca, diff e histórico.
+- Para conferir o desenho à mão num X isolado:
 
 ```bash
 Xvnc :9 -geometry 1700x1000 -depth 24 -SecurityTypes None -localhost yes -rfbport 5969 &

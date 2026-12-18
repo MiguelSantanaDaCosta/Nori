@@ -250,10 +250,21 @@ topo reage ao que você faz (dorme se você some, fica brava num erro). Os valor
 | `Espaço` | liga/desliga um interruptor |
 | `Enter` | editar / abrir seletor (fonte, tema, wallpaper, ícone…) |
 | `/` | **buscar** qualquer configuração e ir até ela |
-| `:` | linha de comando: `:w` `:q` `:wq` `:set chave valor` `:get chave` `:tab nome` |
+| `:` | linha de comando: `:w` `:q` `:q!` `:wq` `:set chave valor` `:get chave` `:tab nome` · **revisar e desfazer:** `:diff` `:check` `:history` `:restore N` `:defaults` |
+| `u` · `Ctrl+R` | **desfaz** · **refaz** (histórico de 100 operações; uma escolha de preset ou a troca de dois atalhos é uma operação só) |
 | `r` | voltar a opção ao padrão |
 | `p` | liga/desliga a prévia |
 | `s` | **salvar e aplicar** |
+
+**Salvar é recuperável.** O salvamento valida, calcula o plano sem gravar nada, confere se o `settings.toml` mudou por fora (e pergunta: recarregar, ver as
+diferenças ou sobrescrever), faz backup conferido e publica arquivo por arquivo. Se alguma etapa falhar, o que já foi publicado é desfeito, o seu
+rascunho e o wallpaper pendente ficam e a mensagem diz a etapa e o caminho. "Salvo e aplicado", "Salvo, mas a recarga falhou" (`:w` repete só a recarga) e
+"NÃO salvo" são mensagens diferentes. Detalhes: [manual 02b §3.5](docs/manual/02b-serp-tui.md).
+
+**Atalhos sem erro.** Na aba *Atalhos* a captura é em um passo (`1`–`4` ligam Super/Ctrl/Alt/Shift, a primeira tecla fecha o atalho); letra solta é recusada em
+todos os caminhos (diálogo, digitação manual, `serp keys set`, `:set`); combinações são comparadas como **conjunto** de modificadores (`ctrl + super + c` =
+`super + ctrl + c`, `super + 5` colide com `super + {1-9,0}`); numa colisão você escolhe outra tecla, **troca as duas** ou cancela; a busca (`/`) aceita
+`super+c` e `super + c`, ignora acento e caixa e alcança todas as ações; teclado ABNT2 (ç, acentos) funciona.
 | `q` | sair |
 
 O **mouse** também funciona: clique nas seções e nos campos, nas setas `◀ ▶` e nos interruptores; duplo clique edita; a roda rola.
@@ -421,6 +432,16 @@ padrão e o `nori fetch` gira mais rápido com a CPU carregada e fica avermelhad
 Painel no canto superior direito, com a **Nori** (que dorme com o não perturbe e fica brava com notificações críticas), a saudação e a lista das **notificações recentes** (clique numa para apagar, "Limpar" esvazia o histórico). Clique nos cartões (Wi-Fi, Bluetooth, não perturbe, caffeine, luz noturna; *Energia* gira entre os
 perfis), arraste ou role sobre as barras de volume, brilho e de cada aplicativo, e controle a mídia (com a capa). `Esc` ou clicar fora
 fecha. Usa `nmcli`, `bluetoothctl`, `wpctl`, `pactl`, `brightnessctl`, `powerprofilesctl`, `playerctl` e `dunstctl`.
+
+**Responsiva por construção.** A janela aparece primeiro, com "Carregando…" nos cartões, e cada serviço (rede, Bluetooth, áudio, brilho, energia, mídia,
+notificações) responde por conta própria: um serviço lento, travado ou ausente só afeta o seu cartão ("Indisponível", "sem resposta") e `Esc` responde sempre.
+Todo comando tem prazo e limite de saída. Ao arrastar um controle, o valor local vale e o resto da central continua atualizando; 100 mudanças seguidas de
+volume viram poucas execuções e o **valor final** é o que fica; se um comando falha, a indicação volta ao último valor confirmado e um aviso aparece. Cada
+fluxo de áudio é um controle próprio (dois "Firefox" aparecem separados). Capas remotas são baixadas em segundo plano.
+
+**Teclado:** `Tab`/`Shift+Tab` e `↑↓` movem o foco (anel visível), `←→` ajustam o deslizador em foco, `Enter`/`Espaço` ativam, `j`/`k`/`PageUp`/`PageDown`
+rolam. **Personalização** (aba *Central de controle*): `central.cards` escolhe a **ordem e a visibilidade** dos cartões (`wifi,bluetooth,dnd,caffeine,night,power`)
+e `central.compact` deixa tudo mais baixo (cabe em 768p). Detalhes no [manual 08](docs/manual/08-central-de-controle.md).
 
 ### Notificações
 

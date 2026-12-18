@@ -110,7 +110,7 @@ Convenções: `[x]` opcional, `<x>` obrigatório. Subcomandos marcados como *(in
 | `serp get <caminho>` | Lê um valor (`serp get bar.opacity`). Seções inteiras saem como JSON (`serp get bar.modules`). Erro `campo desconhecido` se não existir. |
 | `serp set <caminho> <valor> [--no-apply]` | Altera, salva e (por padrão) aplica. Valida lista e faixa quando o campo está no schema. |
 | `serp preset list \| load <nome> [--full] \| save <nome> [--all] \| delete <nome> [--full]` | Presets de visual e perfis completos. Detalhes em [03-configuracao.md](03-configuracao.md#7-presets-de-visual-e-perfis-completos). |
-| `serp keys list \| set <id> "<combinação>" \| reset <id>` | Atalhos do sxhkd. `list` marca com `*` os que você alterou. |
+| `serp keys list \| set <id> "<combinação>" \| reset <id>` | Atalhos do sxhkd. `list` marca com `*` os que você alterou. `set` usa a **mesma validação** do configurador: recusa letra solta (sem Super/Ctrl/Alt; valem sozinhas só F1–F24, `XF86…` e `Print`), compara modificadores como conjunto e avisa, com a ação e o id, quando a combinação colide com outra. |
 | `serp backup list \| restore <N>` | Backups automáticos do `settings.toml` (1 = mais recente). |
 | `serp hooks list \| run <evento>` | Ganchos do usuário. |
 | `serp export <arquivo.tar.gz>` / `serp import <arquivo>` | Leva `settings.toml`, `hooks/` e `presets/` para outra máquina. `import` valida os caminhos do pacote, guarda backup e roda `apply`. |
